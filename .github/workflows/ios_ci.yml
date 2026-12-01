@@ -4,11 +4,21 @@ on:
   workflow_dispatch:
   push:
     branches: [main, fix/web-admin-panel-hash-route]
+    paths:
+      - 'mobile_app/**'
+      - '.github/workflows/ios_ci.yml'
   pull_request:
     branches: [main]
+    paths:
+      - 'mobile_app/**'
+      - '.github/workflows/ios_ci.yml'
 
 permissions:
   contents: read
+
+concurrency:
+  group: ios-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   ios:
@@ -20,6 +30,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
