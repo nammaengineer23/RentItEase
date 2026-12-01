@@ -4,11 +4,21 @@ on:
   workflow_dispatch:
   push:
     branches: ['**']
+    paths:
+      - 'mobile_app/**'
+      - '.github/workflows/flutter_ci.yml'
   pull_request:
     branches: [main]
+    paths:
+      - 'mobile_app/**'
+      - '.github/workflows/flutter_ci.yml'
 
 permissions:
   contents: read
+
+concurrency:
+  group: flutter-fast-check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
@@ -20,6 +30,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
       # Pin a supported JDK: ubuntu-latest now defaults to JDK 25, which
       # the Kotlin compiler used by this project cannot parse.
       - name: Setup Java
