@@ -93,6 +93,8 @@ jobs:
             exit 0
           fi
           git commit -m "fix(deps): update audited dependency lockfiles"
+          git fetch origin main
+          git rebase origin/main
           git push origin HEAD:main
 
   flutter:
