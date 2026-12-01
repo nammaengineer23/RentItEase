@@ -62,8 +62,6 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
-        with:
-          fetch-depth: 1
           ref: ${{ inputs.ref || 'main' }}
 
       - name: Authenticate to staging Google Cloud with Workload Identity Federation
