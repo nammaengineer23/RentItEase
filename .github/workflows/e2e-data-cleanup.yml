@@ -31,8 +31,6 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
-        with:
-          fetch-depth: 1
           ref: main
       - name: Setup Node
         uses: actions/setup-node@v4
