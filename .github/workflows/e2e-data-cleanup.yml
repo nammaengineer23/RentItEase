@@ -43,11 +43,17 @@ jobs:
           test -n "$E2E_ADMIN_EMAIL" || (echo "E2E_ADMIN_EMAIL: MISSING" && exit 1)
           test -n "$E2E_ADMIN_PASSWORD" || (echo "E2E_ADMIN_PASSWORD: MISSING" && exit 1)
           echo "Automatic E2E cleanup configuration: OK"
+      - name: Normalize production API base URL
+        shell: bash
+        run: |
+          BASE_URL="${E2E_BASE_URL%/}"
+          BASE_URL="${BASE_URL%/api/v1}"
+          echo "E2E_BASE_URL=$BASE_URL" >> "$GITHUB_ENV"
       - name: Wait for production API
         shell: bash
         run: |
           curl --fail --silent --show-error \
-            --retry 12 --retry-delay 5 --retry-all-errors \
+            --retry 12 --retry-delay 5 \
             "${E2E_BASE_URL%/}${E2E_API_PREFIX}/health"
       - name: Delete explicitly marked E2E fixtures
         working-directory: backend
