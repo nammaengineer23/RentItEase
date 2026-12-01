@@ -22,7 +22,7 @@ permissions:
 
 concurrency:
   group: rentitease-production-web
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -45,6 +45,7 @@ jobs:
       - name: Checkout tested commit
         uses: actions/checkout@v4
         with:
+          fetch-depth: 1
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
       - name: Setup Flutter
