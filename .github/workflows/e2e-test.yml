@@ -73,7 +73,7 @@ jobs:
         working-directory: backend
 
     env:
-      # Remote Railway backend
+      # Production API base URL (Cloud Run custom domain or service URL)
       E2E_BASE_URL: ${{ secrets.E2E_BASE_URL }}
       E2E_API_PREFIX: /api/v1
 
@@ -137,10 +137,12 @@ jobs:
           test -n "$E2E_OTHER_OWNER_EMAIL" && echo "E2E_OTHER_OWNER_EMAIL: configured" || (echo "E2E_OTHER_OWNER_EMAIL: MISSING (required for marketplace ownership tests)" && exit 1)
           test -n "$E2E_OTHER_OWNER_PASSWORD" && echo "E2E_OTHER_OWNER_PASSWORD: configured" || (echo "E2E_OTHER_OWNER_PASSWORD: MISSING (required for marketplace ownership tests)" && exit 1)
 
-      - name: Wait for production deployment to stabilize
+      - name: Wait for production API to become healthy
         run: |
           sleep 60
-          curl --fail --silent --show-error --retry 24 --retry-delay 5 --retry-all-errors "https://api.rentitease.com/api/v1/health"
+          test -n "$E2E_BASE_URL"
+          curl --fail --silent --show-error --retry 24 --retry-delay 5 --retry-all-errors \
+            "${E2E_BASE_URL%/}${E2E_API_PREFIX}/health"
 
       - name: Release E2E suite except property visits
         run: |
