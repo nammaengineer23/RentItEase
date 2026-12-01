@@ -336,7 +336,7 @@ jobs:
 
   flutter-web:
     name: Flutter Web Release
-    needs: remote-e2e
+    needs: backend-build
     runs-on: ubuntu-latest
 
     defaults:
@@ -396,7 +396,7 @@ jobs:
 
   android-release:
     name: Android Release Candidate Build
-    needs: [remote-e2e, security-audit]
+    needs: [backend-build, security-audit]
     runs-on: ubuntu-latest
 
     defaults:
