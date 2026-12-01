@@ -11,9 +11,6 @@ on:
   pull_request:
     branches:
       - main
-    paths:
-      - 'backend/**'
-      - '.github/workflows/backend_ci.yml'
 
 concurrency:
   group: backend-ci-${{ github.workflow }}-${{ github.ref }}
