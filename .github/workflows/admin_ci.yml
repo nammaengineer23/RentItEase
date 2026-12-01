@@ -1,3 +1,4 @@
+# Re-run after verified dependency lockfile synchronization on main.
 name: Admin Panel CI
 
 on:
