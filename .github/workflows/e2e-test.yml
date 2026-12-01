@@ -277,7 +277,6 @@ jobs:
 
   security-audit:
     name: Security / Configuration Audit
-    needs: backend-build
     runs-on: ubuntu-latest
 
     steps:
