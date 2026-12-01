@@ -9,9 +9,6 @@ on:
       - '.github/workflows/flutter_ci.yml'
   pull_request:
     branches: [main]
-    paths:
-      - 'mobile_app/**'
-      - '.github/workflows/flutter_ci.yml'
 
 permissions:
   contents: read
