@@ -45,7 +45,7 @@ export class YouTubeService {
       const channel = await youtube.channels.list({ part: ['contentDetails'], mine: true });
       const uploadsPlaylistId = channel.data.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
       if (!uploadsPlaylistId) throw new ServiceUnavailableException('YouTube uploads playlist is unavailable.');
-      const recentItems: Array<{ snippet?: { publishedAt?: string }; contentDetails?: { videoId?: string } }> = [];
+      const recentItems: Array<{ snippet?: { publishedAt?: string | null }; contentDetails?: { videoId?: string | null } }> = [];
       let pageToken: string | undefined;
       const maxPages = 5;
       for (let page = 0; page < maxPages; page += 1) {
