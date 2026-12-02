@@ -474,33 +474,78 @@ export class SocialMediaService {
     const post = await this.prisma.socialMediaPost.findUnique({ where: { id: postId } });
     if (!post) throw new NotFoundException('Social post not found.');
     let filePath: string | undefined;
+    let providerAccepted = false;
+    let publicationPersisted = false;
     try {
       const consent = await this.prisma.socialMarketingConsent.findUnique({ where: { propertyId: post.propertyId } });
       if (!consent?.approved) throw new BadRequestException('Owner marketing consent has been revoked or is missing.');
       if (!consent.preparedVideoUrl) throw new BadRequestException('No prepared reel is available. Generate and review the reel before publishing.');
-      try {
-        let providerVideoUrl: string | undefined;
-        if (post.platform === SocialPlatform.YOUTUBE) {
-          filePath = await this.storage.downloadVideo(consent.preparedVideoUrl, post.propertyId);
-        } else {
-          // Meta fetches the video asynchronously from this temporary signed URL.
-          providerVideoUrl = await this.storage.getVideoDownloadUrl(consent.preparedVideoUrl);
-        }
-        const published = await this.publishing.publish(post.platform as any, { videoUrl: providerVideoUrl, filePath, caption: post.caption || consent.preparedCaption || '', title: consent.preparedTitle || 'RentItEase property tour' });
-        const saved = await this.prisma.socialMediaPost.updateMany({ where: { id: postId, processingToken }, data: { status: SocialPostStatus.PUBLISHED, videoUrl: consent.preparedVideoUrl, externalId: published.externalId, publishedAt: new Date(), error: null, processingToken: null, processingLeaseUntil: null } });
-        if (saved.count !== 1) throw new BadRequestException('Publication claim expired before completion.');
-        const result = await this.prisma.socialMediaPost.findUnique({ where: { id: postId } });
-        await this.audit(post.propertyId, actorId, 'POST_PUBLISHED', postId, { platform: post.platform, externalId: published.externalId });
-        return this.withResolvedPostVideoUrl(result);
-      } finally { await this.storage.cleanupTempFile(filePath); }
+      let providerVideoUrl: string | undefined;
+      if (post.platform === SocialPlatform.YOUTUBE) {
+        filePath = await this.storage.downloadVideo(consent.preparedVideoUrl, post.propertyId);
+      } else {
+        // Meta fetches the video asynchronously from this temporary signed URL.
+        providerVideoUrl = await this.storage.getVideoDownloadUrl(consent.preparedVideoUrl);
+      }
+      const published = await this.publishing.publish(post.platform as any, {
+        videoUrl: providerVideoUrl,
+        filePath,
+        caption: post.caption || consent.preparedCaption || '',
+        title: consent.preparedTitle || 'RentItEase property tour',
+      });
+      // From this point on, a provider-side publication may exist. Any failure
+      // before its ID is durably stored must require reconciliation, never retry.
+      providerAccepted = true;
+      const saved = await this.prisma.socialMediaPost.updateMany({
+        where: { id: postId, processingToken },
+        data: {
+          status: SocialPostStatus.PUBLISHED,
+          videoUrl: consent.preparedVideoUrl,
+          externalId: published.externalId,
+          publishedAt: new Date(),
+          error: null,
+          nextRetryAt: null,
+          processingToken: null,
+          processingLeaseUntil: null,
+        },
+      });
+      if (saved.count !== 1) throw new SocialProviderAmbiguousError('Provider published the post, but the database publication claim could not be confirmed.');
+      publicationPersisted = true;
+      const result = await this.prisma.socialMediaPost.findUnique({ where: { id: postId } });
+      await this.audit(post.propertyId, actorId, 'POST_PUBLISHED', postId, {
+        platform: post.platform,
+        externalId: published.externalId,
+      });
+      return this.withResolvedPostVideoUrl(result);
     } catch (error) {
+      // Once PUBLISHED is persisted, a later read/audit/cleanup error must not
+      // downgrade the post to FAILED or make a second provider upload possible.
+      if (publicationPersisted) throw new BadRequestException(post.platform + ' was published, but post-processing failed.');
       const raw = error instanceof Error ? error.message : 'Social provider failure.';
-      const message = raw.replace(/https?:\/\/\S+/g, '[redacted-url]').slice(0, 500);
-      const ambiguous = error instanceof SocialProviderAmbiguousError;
-      const retryAt = !ambiguous && post.attemptCount < post.maxAttempts ? new Date(Date.now() + Math.min(60 * 60_000, 2 ** post.attemptCount * 60_000)) : null;
-      await this.prisma.socialMediaPost.updateMany({ where: { id: postId, processingToken }, data: { status: SocialPostStatus.FAILED, error: ambiguous ? 'RECONCILIATION_REQUIRED: ' + message : message, nextRetryAt: retryAt, processingToken: null, processingLeaseUntil: null } });
-      await this.audit(post.propertyId, actorId, 'POST_FAILED', postId, { attemptCount: post.attemptCount, retryAt: retryAt?.toISOString(), message });
+      const message = raw.replace(/https?:\\/\\/\\S+/g, '[redacted-url]').slice(0, 500);
+      const ambiguous = providerAccepted || error instanceof SocialProviderAmbiguousError;
+      const retryAt = !ambiguous && post.attemptCount < post.maxAttempts
+        ? new Date(Date.now() + Math.min(60 * 60_000, 2 ** post.attemptCount * 60_000))
+        : null;
+      await this.prisma.socialMediaPost.updateMany({
+        where: { id: postId, processingToken },
+        data: {
+          status: SocialPostStatus.FAILED,
+          error: ambiguous ? 'RECONCILIATION_REQUIRED: ' + message : message,
+          nextRetryAt: retryAt,
+          processingToken: null,
+          processingLeaseUntil: null,
+        },
+      });
+      await this.audit(post.propertyId, actorId, ambiguous ? 'POST_RECONCILIATION_REQUIRED' : 'POST_FAILED', postId, {
+        attemptCount: post.attemptCount,
+        retryAt: retryAt?.toISOString(),
+        message,
+        providerAccepted,
+      });
       throw new BadRequestException(post.platform + ' publish failed.');
+    } finally {
+      await this.storage.cleanupTempFile(filePath);
     }
   }
 
