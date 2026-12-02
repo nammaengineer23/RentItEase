@@ -29,4 +29,6 @@ export class YouTubeService {
       const status = (error as { response?: { status?: number } })?.response?.status;
       if (!status || status >= 500) throw new SocialProviderAmbiguousError('YouTube upload outcome is unknown; reconcile before retrying.');
       throw new Error(status === 429 ? 'YouTube rate limit rejected the upload; retry may be attempted later.' : 'YouTube provider rejected the upload.');
-    }}
+    }
+  }
+}
