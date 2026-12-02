@@ -343,7 +343,7 @@ export class SocialMediaService {
     const expiredPublishing = await this.prisma.socialMediaPost.findMany({
       where: {
         status: SocialPostStatus.PUBLISHING,
-        processingLeaseUntil: { lt: now },
+        OR: [{ processingLeaseUntil: { lt: now } }, { processingLeaseUntil: null }],
       },
       select: { id: true, propertyId: true, platform: true },
       take: 50,
@@ -354,7 +354,7 @@ export class SocialMediaService {
         where: {
           id: stale.id,
           status: SocialPostStatus.PUBLISHING,
-          processingLeaseUntil: { lt: now },
+          OR: [{ processingLeaseUntil: { lt: now } }, { processingLeaseUntil: null }],
         },
         data: {
           status: SocialPostStatus.FAILED,
