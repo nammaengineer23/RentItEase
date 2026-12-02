@@ -34,7 +34,7 @@ describe('YouTubeService publishing outcome classification', () => {
     else process.env.YOUTUBE_CLIENT_SECRET = originalEnv.YOUTUBE_CLIENT_SECRET;
   });
 
-  const params = { filePath: '/tmp/reel.mp4', title: 'title', description: 'description' };
+  const params = { filePath: __filename, title: 'title', description: 'description' };
 
   it('returns the YouTube video ID and canonical URL on success', async () => {
     mockInsert.mockResolvedValue({ data: { id: 'yt-1' } });
