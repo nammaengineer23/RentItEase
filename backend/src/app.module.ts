@@ -152,6 +152,10 @@ import { AppCheckGuard } from './firebase/app-check.guard';
           .max(900)
           .default(600),
 
+        // Keep the legacy global selector Firebase-only: R2 is never allowed
+        // to route profile, chat, or social-media storage.
+        STORAGE_DRIVER: Joi.string().valid('firebase').default('firebase'),
+
         SOCIAL_AUTOMATION_MODE: Joi.string()
           .valid('DISABLED', 'GENERATE_ONLY')
           .default('GENERATE_ONLY'),
