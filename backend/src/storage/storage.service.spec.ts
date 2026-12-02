@@ -48,7 +48,7 @@ describe('StorageService', () => {
 
     expect(firebaseService.getPublicMediaDownloadUrl).toHaveBeenCalledWith(
       'properties/photo.jpg',
-      60 * 60 * 1000,
+      15 * 60 * 1000,
     );
   });
 
