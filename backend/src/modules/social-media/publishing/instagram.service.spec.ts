@@ -71,4 +71,17 @@ describe('InstagramService publishing outcome classification', () => {
     await expect(service.publish(params)).rejects.toBeInstanceOf(SocialProviderAmbiguousError);
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
+  it('returns only recent video/Reels media for read-only reconciliation', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue(response(200, { data: [
+      { id: 'ig-1', caption: 'caption', media_type: 'VIDEO', media_product_type: 'REELS', timestamp: '2026-12-02T10:00:00+0000', permalink: 'https://instagram.example/ig-1' },
+      { id: 'ig-old', caption: 'caption', media_type: 'VIDEO', timestamp: '2026-11-01T10:00:00+0000' },
+      { id: 'ig-image', caption: 'caption', media_type: 'IMAGE', timestamp: '2026-12-02T10:00:00+0000' },
+    ] }));
+    const result = await service.findRecentPublications({
+      after: new Date('2026-12-02T09:00:00Z'),
+      before: new Date('2026-12-02T11:00:00Z'),
+    });
+    expect(result).toEqual([expect.objectContaining({ externalId: 'ig-1', text: 'caption' })]);
+  });
+
 });
