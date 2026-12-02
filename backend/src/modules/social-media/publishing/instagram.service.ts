@@ -73,6 +73,9 @@ export class InstagramService {
         results.push(...(payload.data || []));
         nextUrl = payload.paging?.next ? new URL(payload.paging.next) : undefined;
       }
+      if (nextUrl) {
+        throw new ServiceUnavailableException('Instagram reconciliation exceeded the safe pagination limit; results are incomplete.');
+      }
       return results.filter((item) => {
         if (!item.id || !item.timestamp) return false;
         const createdAt = new Date(item.timestamp);
