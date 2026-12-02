@@ -56,7 +56,7 @@ export class StorageService {
 
   getPublicMediaDownloadUrl(
     publicId: string,
-    expiresInMs = 60 * 60 * 1000,
+    expiresInMs = 15 * 60 * 1000,
   ): Promise<string> {
     return this.firebaseService.getPublicMediaDownloadUrl(
       publicId,
