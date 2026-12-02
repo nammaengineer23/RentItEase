@@ -33,18 +33,27 @@ export class PropertiesService {
     // Survey references can expose private title/document identifiers; never return them on public discovery/detail APIs.
     delete serialized.surveyReference;
 
-    // Persisted URLs are legacy-compatible metadata only. Resolve current GCS
-    // object keys into fresh URLs at response time so clients never receive an
-    // expired signed URL saved during upload.
+    // Resolve Firebase object keys using the legacy Firebase signer only.
+    // R2 media must never be sent to Firebase for signing or exposed through a
+    // persisted URL. It remains unavailable in API responses until the dedicated
+    // private R2 signer is wired into StorageService.
     if (Array.isArray(serialized.images)) {
-      serialized.images = await Promise.all(serialized.images.map(async (image: any) => ({
-        ...image,
-        imageUrl: image.publicId?.startsWith('properties/')
-          ? await this.storageService.getPublicMediaDownloadUrl(image.publicId)
-          : image.imageUrl,
-      })));
+      serialized.images = await Promise.all(serialized.images.map(async (image: any) => {
+        if (image.storageProvider === 'R2') {
+          return { ...image, imageUrl: null };
+        }
+
+        return {
+          ...image,
+          imageUrl: image.publicId?.startsWith('properties/')
+            ? await this.storageService.getPublicMediaDownloadUrl(image.publicId)
+            : image.imageUrl,
+        };
+      }));
     }
-    if (serialized.videoPublicId?.startsWith('property-videos/')) {
+    if (serialized.videoStorageProvider === 'R2') {
+      serialized.videoUrl = null;
+    } else if (serialized.videoPublicId?.startsWith('property-videos/')) {
       serialized.videoUrl = await this.storageService.getPublicMediaDownloadUrl(serialized.videoPublicId);
     }
     return serialized;
