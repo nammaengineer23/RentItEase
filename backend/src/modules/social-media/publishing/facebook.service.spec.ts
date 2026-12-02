@@ -83,6 +83,7 @@ describe('FacebookService publishing outcome classification', () => {
     });
     expect(result.map((item) => item.externalId)).toEqual(['fb-page-1', 'fb-page-2']);
     expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect((global.fetch as jest.Mock).mock.calls.every((call) => call[1]?.redirect === 'error')).toBe(true);
   });
 
   it('rejects pagination URLs outside the Facebook Graph videos edge', async () => {
