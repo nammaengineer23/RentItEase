@@ -28,7 +28,7 @@ describe('SocialMediaService social publishing security', () => {
     getVideoDownloadUrl: jest.fn(async (ref: string) => 'https://signed.example/' + encodeURIComponent(ref)),
   };
 
-  const publishing: any = { publish: jest.fn() };
+  const publishing: any = { publish: jest.fn(), findRecentPublications: jest.fn() };
   const remotion: any = { generate: jest.fn() };
   const template: any = {
     buildPlatformCaption: jest.fn(() => 'safe caption'),
@@ -604,5 +604,38 @@ describe('SocialMediaService social publishing security', () => {
     expect(prisma.socialMediaPost.updateMany).not.toHaveBeenCalled();
   });
 
+
+  it('returns read-only provider candidates without resolving an ambiguous post', async () => {
+    const attemptedAt = new Date('2026-12-02T10:00:00Z');
+    prisma.socialMediaPost.findUnique.mockResolvedValueOnce({
+      id: 'post-ambiguous',
+      platform: 'INSTAGRAM',
+      status: 'FAILED',
+      error: 'RECONCILIATION_REQUIRED: provider outcome unknown',
+      caption: 'A property caption',
+      lastAttemptAt: attemptedAt,
+      updatedAt: attemptedAt,
+    });
+    publishing.findRecentPublications.mockResolvedValueOnce([
+      { externalId: 'ig-123', text: 'A property caption', createdAt: '2026-12-02T10:01:00Z', url: 'https://instagram.example/ig-123' },
+    ]);
+
+    const result = await service.getReconciliationCandidates('post-ambiguous');
+
+    expect(result.outcome).toBe('CANDIDATES_FOUND');
+    expect(result.candidates[0].exactCaptionMatch).toBe(true);
+    expect(result.warning).toContain('not proof of publication or non-publication');
+    expect(prisma.socialMediaPost.updateMany).not.toHaveBeenCalled();
+    expect(prisma.socialMediaAuditEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('does not allow provider lookup for a post outside reconciliation state', async () => {
+    prisma.socialMediaPost.findUnique.mockResolvedValueOnce({
+      id: 'post-published', status: 'PUBLISHED',
+    });
+    await expect(service.getReconciliationCandidates('post-published'))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(publishing.findRecentPublications).not.toHaveBeenCalled();
+  });
 
 });
