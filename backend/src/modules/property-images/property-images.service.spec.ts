@@ -1,6 +1,20 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 
+import sharp from 'sharp';
+
+async function validPropertyImageFile(): Promise<Express.Multer.File> {
+  const buffer = await sharp({
+    create: { width: 2, height: 2, channels: 3, background: '#ffffff' },
+  }).png().toBuffer();
+  return {
+    buffer,
+    mimetype: 'image/png',
+    originalname: 'property.png',
+    size: buffer.length,
+  } as Express.Multer.File;
+}
+
 import { PropertyImagesService } from './property-images.service';
 
 describe('PropertyImagesService photo upload concurrency and cleanup', () => {
@@ -54,7 +68,7 @@ describe('PropertyImagesService photo upload concurrency and cleanup', () => {
   it('checks image limits inside a serializable transaction before creating metadata', async () => {
     const result = await service.uploadImages(
       'property-1',
-      [{ buffer: Buffer.from('image') } as Express.Multer.File],
+      [await validPropertyImageFile()],
       false,
       'EXTERIOR' as any,
       { id: 'owner-1', role: 'OWNER' },
