@@ -454,6 +454,32 @@ export class SocialMediaService {
     return published ? this.withResolvedPostVideoUrl(resolved) : resolved;
   }
 
+
+  async getReconciliationCandidates(postId: string) {
+    const post = await this.prisma.socialMediaPost.findUnique({ where: { id: postId } });
+    if (!post) throw new NotFoundException('Social post not found.');
+    if (post.status !== SocialPostStatus.FAILED || !post.error?.startsWith('RECONCILIATION_REQUIRED:')) {
+      throw new BadRequestException('Only posts awaiting provider reconciliation can be inspected.');
+    }
+    const attemptedAt = post.lastAttemptAt || post.updatedAt;
+    const after = new Date(attemptedAt.getTime() - 10 * 60 * 1000);
+    const before = new Date();
+    const candidates = await this.publishing.findRecentPublications(post.platform, { after, before });
+    const normalize = (value: string) => value.replace(/\\s+/g, ' ').trim().toLocaleLowerCase();
+    const expectedCaption = normalize(post.caption || '');
+    return {
+      postId: post.id,
+      platform: post.platform,
+      lookupWindow: { after: after.toISOString(), before: before.toISOString() },
+      outcome: candidates.length ? 'CANDIDATES_FOUND' : 'NO_MATCHING_MEDIA_RETURNED',
+      warning: 'This read-only lookup is not proof of publication or non-publication. Provider indexing, permissions, pagination and caption edits can affect results. An administrator must inspect the provider record before resolving the post.',
+      candidates: candidates.map((candidate) => ({
+        ...candidate,
+        exactCaptionMatch: Boolean(expectedCaption) && normalize(candidate.text).includes(expectedCaption),
+      })),
+    };
+  }
+
   async retry(postId: string, actorId: string) {
     const post = await this.prisma.socialMediaPost.findUnique({
       where: { id: postId },
