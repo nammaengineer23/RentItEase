@@ -63,7 +63,13 @@ export class YouTubeService {
             new Date(publishedAt) < params.after;
         });
         pageToken = playlist.data.nextPageToken || undefined;
-        if (!pageToken || hasOlderThanWindow) break;
+        if (hasOlderThanWindow) {
+          // The uploads playlist is newest-first; an older item closes the requested window.
+          // Do not report the lookup as incomplete just because older pages exist.
+          pageToken = undefined;
+          break;
+        }
+        if (!pageToken) break;
       }
       if (pageToken) {
         throw new ServiceUnavailableException('YouTube reconciliation exceeded the safe pagination limit; results are incomplete.');
