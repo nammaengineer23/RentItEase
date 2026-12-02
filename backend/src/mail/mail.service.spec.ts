@@ -74,6 +74,26 @@ describe('MailService permitted account emails', () => {
     );
   });
 
+  it('HTML-escapes account names in welcome emails', async () => {
+    await service.sendWelcomeEmail('tenant@example.com', '<b>Tenant</b>');
+
+    const html = sendMail.mock.calls[0][0].html as string;
+    expect(html).toContain('&lt;b&gt;Tenant&lt;/b&gt;');
+    expect(html).not.toContain('<b>Tenant</b>');
+  });
+
+  it('HTML-escapes account names in password reset emails', async () => {
+    await service.sendPasswordResetEmail(
+      'tenant@example.com',
+      '<i>Tenant</i>',
+      'https://rentitease.com/reset-password?token=test-token',
+    );
+
+    const html = sendMail.mock.calls[0][0].html as string;
+    expect(html).toContain('&lt;i&gt;Tenant&lt;/i&gt;');
+    expect(html).not.toContain('<i>Tenant</i>');
+  });
+
   it('uses a deterministic RentItEase message ID', async () => {
     await service.sendAuthenticationOtp('tenant@example.com', '123456');
 
