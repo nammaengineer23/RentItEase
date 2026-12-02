@@ -14,6 +14,7 @@ import { SocialMediaStorageService } from './social-media.storage.service';
 import { RemotionVideoService } from './video/remotion-video.service';
 import { VideoTemplateService, PropertyVideoData } from './video/video-template.service';
 import { SocialProviderAmbiguousError } from './publishing/social-provider.errors';
+import { ReconcilePostDto, SocialReconciliationOutcome } from './dto/reconcile-post.dto';
 
 @Injectable()
 export class SocialMediaService {
@@ -356,6 +357,61 @@ export class SocialMediaService {
       try { results.push(await this.publishPost(post.id, 'system')); } catch { results.push({ id: post.id, failed: true }); }
     }
     return results;
+  }
+
+  async reconcilePost(postId: string, actorId: string, dto: ReconcilePostDto) {
+    const note = dto.note?.trim();
+    if (!note || note.length < 8) throw new BadRequestException('A reconciliation note of at least 8 characters is required.');
+
+    if (dto.outcome === SocialReconciliationOutcome.PUBLISHED && !dto.externalId?.trim()) {
+      throw new BadRequestException('The provider publication ID is required when confirming a published post.');
+    }
+    if (dto.outcome === SocialReconciliationOutcome.NOT_PUBLISHED && dto.externalId) {
+      throw new BadRequestException('Do not supply a provider publication ID when confirming that no publication exists.');
+    }
+
+    const current = await this.prisma.socialMediaPost.findUnique({ where: { id: postId } });
+    if (!current) throw new NotFoundException('Social post not found.');
+    if (current.status !== SocialPostStatus.FAILED || !current.error?.startsWith('RECONCILIATION_REQUIRED:')) {
+      throw new BadRequestException('Only posts awaiting provider reconciliation can be resolved.');
+    }
+
+    const published = dto.outcome === SocialReconciliationOutcome.PUBLISHED;
+    const resolution = await this.prisma.socialMediaPost.updateMany({
+      where: {
+        id: postId,
+        status: SocialPostStatus.FAILED,
+        error: { startsWith: 'RECONCILIATION_REQUIRED:' },
+      },
+      data: published
+        ? {
+            status: SocialPostStatus.PUBLISHED,
+            externalId: dto.externalId!.trim(),
+            publishedAt: new Date(),
+            error: null,
+            nextRetryAt: null,
+            processingToken: null,
+            processingLeaseUntil: null,
+          }
+        : {
+            status: SocialPostStatus.FAILED,
+            error: 'MANUALLY_CONFIRMED_NOT_PUBLISHED: ' + note,
+            nextRetryAt: null,
+            processingToken: null,
+            processingLeaseUntil: null,
+          },
+    });
+    if (resolution.count !== 1) {
+      throw new BadRequestException('This post was changed by another operation; reload it before reconciling.');
+    }
+
+    await this.audit(current.propertyId, actorId, published ? 'POST_MANUALLY_CONFIRMED_PUBLISHED' : 'POST_MANUALLY_CONFIRMED_NOT_PUBLISHED', postId, {
+      platform: current.platform,
+      externalId: published ? dto.externalId!.trim() : undefined,
+      note,
+    });
+    const resolved = await this.prisma.socialMediaPost.findUnique({ where: { id: postId } });
+    return published ? this.withResolvedPostVideoUrl(resolved) : resolved;
   }
 
   async retry(postId: string, actorId: string) {
