@@ -22,6 +22,19 @@ export class MailService {
     });
   }
 
+  private escapeHtml(value: string): string {
+    return value.replace(/[&<>"']/g, (character) => {
+      const entities: Record<string, string> = {
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      };
+      return entities[character];
+    });
+  }
+
   // Signup email verification OTP.
   async sendAuthenticationOtp(email: string, otp: string) {
     await this.sendWithRetry(email, {
@@ -43,11 +56,12 @@ export class MailService {
 
   // Account creation welcome email.
   async sendWelcomeEmail(email: string, fullName: string) {
+    const safeName = this.escapeHtml(fullName);
     await this.sendWithRetry(email, {
       from: this.configService.get<string>('MAIL_FROM'),
       subject: 'Welcome to RentItEase 🎉',
       html: `
-        <h2>Welcome ${fullName},</h2>
+        <h2>Welcome ${safeName},</h2>
         <p>Thank you for joining <b>RentItEase</b>.</p>
         <p>Your account has been created successfully.</p>
         <br>
@@ -63,14 +77,16 @@ export class MailService {
     fullName: string,
     resetLink: string,
   ) {
+    const safeName = this.escapeHtml(fullName);
+    const safeResetLink = this.escapeHtml(resetLink);
     await this.sendWithRetry(email, {
       from: this.configService.get<string>('MAIL_FROM'),
       subject: 'Reset your RentItEase password',
       html: `
-        <h2>Hello ${fullName},</h2>
+        <h2>Hello ${safeName},</h2>
         <p>We received a request to reset your password.</p>
         <p>
-          <a href="${resetLink}">
+          <a href="${safeResetLink}">
             Click here to reset your password
           </a>
         </p>
