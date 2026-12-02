@@ -441,6 +441,7 @@ describe('PropertiesService public discovery and owner-contact privacy', () => {
       id: 'property-1',
       ownerId: 'owner-1',
       isVerified: true,
+      isAvailable: true,
       transactionType: PropertyTransactionType.RENT,
       owner: {
         id: 'owner-1',
@@ -491,6 +492,68 @@ describe('PropertiesService public discovery and owner-contact privacy', () => {
       }),
     ).resolves.toEqual({ success: true, data: owner });
   });
+  it('hides owner contact for verified but unavailable listings', async () => {
+    property.findUnique.mockResolvedValue({
+      id: 'property-1',
+      ownerId: 'owner-1',
+      isVerified: true,
+      isAvailable: false,
+      transactionType: PropertyTransactionType.RENT,
+      owner: { id: 'owner-1', fullName: 'Owner' },
+    });
+
+    await expect(
+      service.getOwnerContact('property-1', {
+        id: 'tenant-1',
+        role: UserRole.USER,
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(membership.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('does not count views for private or unavailable listings', async () => {
+    property.findUnique.mockResolvedValue({
+      id: 'property-1',
+      ownerId: 'owner-1',
+      viewCount: 4,
+      isVerified: true,
+      isAvailable: false,
+      transactionType: PropertyTransactionType.RENT,
+    });
+
+    await expect(
+      service.recordView('property-1', {
+        id: 'tenant-1',
+        role: UserRole.USER,
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(property.update).not.toHaveBeenCalled();
+  });
+
+  it('counts views only for public verified and available listings', async () => {
+    property.findUnique.mockResolvedValue({
+      id: 'property-1',
+      ownerId: 'owner-1',
+      viewCount: 4,
+      isVerified: true,
+      isAvailable: true,
+      transactionType: PropertyTransactionType.RENT,
+    });
+    property.update.mockResolvedValue({ viewCount: 5 });
+
+    await expect(
+      service.recordView('property-1', {
+        id: 'tenant-1',
+        role: UserRole.USER,
+      }),
+    ).resolves.toEqual({ views: 5, counted: true });
+    expect(property.update).toHaveBeenCalledWith({
+      where: { id: 'property-1' },
+      data: { viewCount: { increment: 1 } },
+      select: { viewCount: true },
+    });
+  });
+
   it('deletes the property record before best-effort media cleanup', async () => {
     property.findUnique.mockResolvedValue({
       id: 'property-1',
