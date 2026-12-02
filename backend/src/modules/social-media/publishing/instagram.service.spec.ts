@@ -84,4 +84,33 @@ describe('InstagramService publishing outcome classification', () => {
     expect(result).toEqual([expect.objectContaining({ externalId: 'ig-1', text: 'caption' })]);
   });
 
+  it('follows bounded Graph API pagination for reconciliation candidates', async () => {
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce(response(200, {
+        data: [{ id: 'ig-page-1', caption: 'first', media_type: 'VIDEO', timestamp: '2026-12-02T10:00:00+0000' }],
+        paging: { next: 'https://graph.facebook.com/v23.0/ig-user-1/media?after=cursor-1&access_token=token' },
+      }))
+      .mockResolvedValueOnce(response(200, {
+        data: [{ id: 'ig-page-2', caption: 'second', media_product_type: 'REELS', timestamp: '2026-12-02T10:01:00+0000' }],
+      }));
+    const result = await service.findRecentPublications({
+      after: new Date('2026-12-02T09:00:00Z'),
+      before: new Date('2026-12-02T11:00:00Z'),
+    });
+    expect(result.map((item) => item.externalId)).toEqual(['ig-page-1', 'ig-page-2']);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects pagination URLs outside the Instagram Graph media edge', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue(response(200, {
+      data: [],
+      paging: { next: 'https://attacker.example/steal-token' },
+    }));
+    await expect(service.findRecentPublications({
+      after: new Date('2026-12-02T09:00:00Z'),
+      before: new Date('2026-12-02T11:00:00Z'),
+    })).rejects.toThrow('invalid pagination URL');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
 });
