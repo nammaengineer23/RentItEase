@@ -72,6 +72,26 @@ describe('PropertyImagesService video tours', () => {
     expect(storage.uploadImage).not.toHaveBeenCalled();
   });
 
+  it('rejects videos longer than 60 seconds before storage upload', async () => {
+    property.findUnique.mockResolvedValue({
+      id: 'property-1',
+      ownerId: 'owner-1',
+    });
+    jest
+      .spyOn(service as any, 'readVideoDurationSeconds')
+      .mockResolvedValue(60.01);
+
+    await expect(
+      service.uploadVideo('property-1', videoFile(61), {
+        id: 'owner-1',
+        role: 'OWNER',
+      }),
+    ).rejects.toThrow('must not exceed 60 seconds');
+
+    expect(storage.uploadVideo).not.toHaveBeenCalled();
+    expect(property.update).not.toHaveBeenCalled();
+  });
+
   it('stores one video and removes the replaced storage object', async () => {
     property.findUnique.mockResolvedValue({
       id: 'property-1',
