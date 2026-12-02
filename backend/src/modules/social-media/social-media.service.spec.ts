@@ -175,6 +175,12 @@ describe('SocialMediaService social publishing security', () => {
         where: expect.objectContaining({
           propertyId: 'property-1',
           status: expect.objectContaining({ in: ['PENDING', 'READY', 'FAILED'] }),
+          AND: [{
+            OR: [
+              { error: null },
+              { NOT: { error: { startsWith: 'RECONCILIATION_REQUIRED:' } } },
+            ],
+          }],
         }),
       }),
     );
@@ -198,6 +204,14 @@ describe('SocialMediaService social publishing security', () => {
 
     expect(prisma.socialMediaPost.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
+        where: expect.objectContaining({
+          AND: [{
+            OR: [
+              { error: null },
+              { NOT: { error: { startsWith: 'RECONCILIATION_REQUIRED:' } } },
+            ],
+          }],
+        }),
         data: expect.objectContaining({
           status: 'CANCELLED',
           scheduledAt: null,
