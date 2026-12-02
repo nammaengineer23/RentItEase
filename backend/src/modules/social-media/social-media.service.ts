@@ -522,7 +522,7 @@ export class SocialMediaService {
       // downgrade the post to FAILED or make a second provider upload possible.
       if (publicationPersisted) throw new BadRequestException(post.platform + ' was published, but post-processing failed.');
       const raw = error instanceof Error ? error.message : 'Social provider failure.';
-      const message = raw.replace(/https?:\\/\\/\\S+/g, '[redacted-url]').slice(0, 500);
+      const message = raw.replace(/https?:\/\/\S+/g, '[redacted-url]').slice(0, 500);
       const ambiguous = providerAccepted || error instanceof SocialProviderAmbiguousError;
       const retryAt = !ambiguous && post.attemptCount < post.maxAttempts
         ? new Date(Date.now() + Math.min(60 * 60_000, 2 ** post.attemptCount * 60_000))
