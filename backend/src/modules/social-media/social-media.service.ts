@@ -185,14 +185,9 @@ export class SocialMediaService {
       generated.videoUrl,
       propertyId,
     );
-    await this.prisma.socialMarketingConsent.update({
-      where: { propertyId },
-      data: {
-        preparedVideoUrl: videoRef,
-        preparedCaption: generated.caption,
-        preparedTitle: generated.videoTitle,
-        preparedAt: new Date(),
-      },
+    await this.replacePreparedVideo(propertyId, consent.preparedVideoUrl, videoRef, {
+      preparedCaption: generated.caption,
+      preparedTitle: generated.videoTitle,
     });
     await this.audit(propertyId, 'system', 'REEL_AUTO_GENERATED', undefined, {
       videoRef,
