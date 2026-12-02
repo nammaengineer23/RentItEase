@@ -1425,16 +1425,25 @@ export class PropertiesService {
       ...(property.videoPublicId ? [property.videoPublicId] : []),
     ];
 
-    // Delete storage objects first. If a storage deletion fails, the DB row
-    // remains intact so we never report a successful deletion while media
-    // still exists due to a partial cleanup.
-    for (const publicId of storageIds) {
-      await this.storageService.deleteImage(publicId);
-    }
-
+    // Remove the database record and its cascading media references first.
+    // Object cleanup is best-effort afterward: a storage outage must not leave
+    // a live property record whose media has already been partially deleted.
+    // Failed object deletions become unreferenced candidates for the guarded
+    // storage reconciliation workflow.
     await this.prisma.property.delete({
       where: { id },
     });
+
+    await Promise.all(
+      storageIds.map((publicId) =>
+        this.storageService.deleteImage(publicId).catch((error) => {
+          console.warn(
+            'Property media cleanup deferred for an unreferenced object.',
+            error instanceof Error ? error.name : 'unknown',
+          );
+        }),
+      ),
+    );
 
     return {
       success: true,
