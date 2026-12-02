@@ -30,7 +30,7 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { RequestEmailOtpDto } from './dto/request-email-otp.dto';
 import { VerifyEmailOtpDto } from './dto/verify-email-otp.dto';
-import { RegisterDto } from './dto/register.dto';
+import { VerifiedRegisterDto } from './dto/verified-register.dto';
 import { PhoneOtpLoginDto } from './dto/phone-otp-login.dto';
 
 @ApiTags('Authentication')
@@ -67,8 +67,8 @@ export class AuthController {
     summary: 'Create an account with email and password',
   })
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
-  register(@Body() dto: RegisterDto) {
-    return this.authService.register(dto);
+  register(@Body() dto: VerifiedRegisterDto) {
+    return this.authService.registerVerified(dto);
   }
 
   @Post('login')
