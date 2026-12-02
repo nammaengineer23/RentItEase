@@ -68,4 +68,33 @@ describe('FacebookService publishing outcome classification', () => {
     expect((global.fetch as jest.Mock).mock.calls[0][1]).toBeDefined();
   });
 
+  it('follows bounded Graph API pagination for reconciliation candidates', async () => {
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce(response(200, {
+        data: [{ id: 'fb-page-1', description: 'first', created_time: '2026-12-02T10:00:00+0000' }],
+        paging: { next: 'https://graph.facebook.com/v23.0/page-1/videos?after=cursor-1&access_token=token' },
+      }))
+      .mockResolvedValueOnce(response(200, {
+        data: [{ id: 'fb-page-2', description: 'second', created_time: '2026-12-02T10:01:00+0000' }],
+      }));
+    const result = await service.findRecentPublications({
+      after: new Date('2026-12-02T09:00:00Z'),
+      before: new Date('2026-12-02T11:00:00Z'),
+    });
+    expect(result.map((item) => item.externalId)).toEqual(['fb-page-1', 'fb-page-2']);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects pagination URLs outside the Facebook Graph videos edge', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue(response(200, {
+      data: [],
+      paging: { next: 'https://attacker.example/steal-token' },
+    }));
+    await expect(service.findRecentPublications({
+      after: new Date('2026-12-02T09:00:00Z'),
+      before: new Date('2026-12-02T11:00:00Z'),
+    })).rejects.toThrow('invalid pagination URL');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
 });
