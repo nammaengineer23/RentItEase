@@ -55,12 +55,25 @@ export class InstagramService {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15_000);
     try {
-      const response = await fetch(url, { signal: controller.signal });
-      const payload = await response.json().catch(() => ({})) as {
-        data?: Array<{ id?: string; caption?: string; media_type?: string; media_product_type?: string; permalink?: string; timestamp?: string }>;
-      };
-      if (!response.ok) throw new ServiceUnavailableException('Instagram reconciliation lookup failed.');
-      return (payload.data || []).filter((item) => {
+      const results: Array<{ id?: string; caption?: string; media_type?: string; media_product_type?: string; permalink?: string; timestamp?: string }> = [];
+      let nextUrl: URL | undefined = url;
+      const maxPages = 5;
+      for (let page = 0; page < maxPages && nextUrl; page += 1) {
+        // Do not send the account token to a URL outside this Graph API media edge.
+        if (nextUrl.protocol !== 'https:' || nextUrl.hostname !== 'graph.facebook.com' ||
+          nextUrl.pathname !== url.pathname || nextUrl.username || nextUrl.password) {
+          throw new ServiceUnavailableException('Instagram reconciliation returned an invalid pagination URL.');
+        }
+        const response = await fetch(nextUrl, { signal: controller.signal });
+        const payload = await response.json().catch(() => ({})) as {
+          data?: Array<{ id?: string; caption?: string; media_type?: string; media_product_type?: string; permalink?: string; timestamp?: string }>;
+          paging?: { next?: string };
+        };
+        if (!response.ok) throw new ServiceUnavailableException('Instagram reconciliation lookup failed.');
+        results.push(...(payload.data || []));
+        nextUrl = payload.paging?.next ? new URL(payload.paging.next) : undefined;
+      }
+      return results.filter((item) => {
         if (!item.id || !item.timestamp) return false;
         const createdAt = new Date(item.timestamp);
         return Number.isFinite(createdAt.getTime()) && createdAt >= params.after && createdAt <= params.before &&
