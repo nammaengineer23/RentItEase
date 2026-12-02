@@ -1,0 +1,59 @@
+import { FacebookService } from './facebook.service';
+import { SocialProviderAmbiguousError } from './social-provider.errors';
+
+describe('FacebookService publishing outcome classification', () => {
+  const accounts: any = { getCredentials: jest.fn() };
+  const service = new FacebookService(accounts);
+  const originalFetch = global.fetch;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    accounts.getCredentials.mockResolvedValue({ accessToken: 'token', accountId: 'page-1' });
+    global.fetch = jest.fn() as jest.Mock;
+  });
+
+  afterAll(() => { global.fetch = originalFetch; });
+
+  const response = (status: number, body: unknown, ok = status >= 200 && status < 300) => ({
+    ok, status, json: jest.fn().mockResolvedValue(body),
+  });
+
+  it('returns the provider ID after a successful response', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue(response(200, { id: 'fb-1' }));
+    await expect(service.publish({ videoUrl: 'https://video.example/reel.mp4', caption: 'caption' }))
+      .resolves.toEqual({ externalId: 'fb-1' });
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([500, 502, 503])('classifies HTTP %i as ambiguous', async (status) => {
+    (global.fetch as jest.Mock).mockResolvedValue(response(status, {}));
+    await expect(service.publish({ videoUrl: 'https://video.example/reel.mp4', caption: 'caption' }))
+      .rejects.toBeInstanceOf(SocialProviderAmbiguousError);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('classifies HTTP 429 as a retryable rejection, not an ambiguous outcome', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue(response(429, {}, false));
+    await expect(service.publish({ videoUrl: 'https://video.example/reel.mp4', caption: 'caption' }))
+      .rejects.toThrow('rate limit rejected');
+  });
+
+  it.each([400, 401, 403, 404])('classifies definitive HTTP %i as provider rejection', async (status) => {
+    (global.fetch as jest.Mock).mockResolvedValue(response(status, {}, false));
+    await expect(service.publish({ videoUrl: 'https://video.example/reel.mp4', caption: 'caption' }))
+      .rejects.toThrow('provider rejected');
+  });
+
+  it('classifies success without an ID as ambiguous', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue(response(200, {}));
+    await expect(service.publish({ videoUrl: 'https://video.example/reel.mp4', caption: 'caption' }))
+      .rejects.toBeInstanceOf(SocialProviderAmbiguousError);
+  });
+
+  it('classifies transport failures as ambiguous and never retries in-process', async () => {
+    (global.fetch as jest.Mock).mockRejectedValue(new Error('socket hang up'));
+    await expect(service.publish({ videoUrl: 'https://video.example/reel.mp4', caption: 'caption' }))
+      .rejects.toBeInstanceOf(SocialProviderAmbiguousError);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+});
