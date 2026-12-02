@@ -8,6 +8,7 @@ import {
 import {
   MessageType,
   NotificationType,
+  PropertyTransactionType,
 } from '@prisma/client';
 
 import { PrismaService } from '../../database/prisma.service';
