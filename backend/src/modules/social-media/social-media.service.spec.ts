@@ -477,4 +477,91 @@ describe('SocialMediaService social publishing security', () => {
     expect(storage.deleteStoredVideo).not.toHaveBeenCalledWith('old-video-ref');
   });
 
+
+  it('manually confirms an ambiguous post as published only with a provider ID and records an audit event', async () => {
+    prisma.socialMediaPost.findUnique
+      .mockResolvedValueOnce({
+        id: 'post-ambiguous', propertyId: 'property-1', platform: 'INSTAGRAM',
+        status: 'FAILED', error: 'RECONCILIATION_REQUIRED: timeout',
+      })
+      .mockResolvedValueOnce({
+        id: 'post-ambiguous', propertyId: 'property-1', platform: 'INSTAGRAM',
+        status: 'PUBLISHED', externalId: 'ig-published-123',
+      });
+    prisma.socialMediaPost.updateMany.mockResolvedValue({ count: 1 });
+    prisma.socialMediaAuditEvent.create.mockResolvedValue({});
+
+    const result = await service.reconcilePost('post-ambiguous', 'admin-1', {
+      outcome: 'PUBLISHED', externalId: 'ig-published-123', note: 'Verified in Instagram account',
+    } as any);
+
+    expect(prisma.socialMediaPost.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        id: 'post-ambiguous', status: 'FAILED',
+        error: { startsWith: 'RECONCILIATION_REQUIRED:' },
+      }),
+      data: expect.objectContaining({
+        status: 'PUBLISHED', externalId: 'ig-published-123', error: null,
+      }),
+    }));
+    expect(prisma.socialMediaAuditEvent.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        eventType: 'POST_MANUALLY_CONFIRMED_PUBLISHED',
+        actorId: 'admin-1',
+        postId: 'post-ambiguous',
+      }),
+    }));
+    expect(result.status).toBe('PUBLISHED');
+  });
+
+  it('keeps a manually confirmed non-published post failed and eligible only for explicit admin retry', async () => {
+    prisma.socialMediaPost.findUnique
+      .mockResolvedValueOnce({
+        id: 'post-ambiguous', propertyId: 'property-1', platform: 'FACEBOOK',
+        status: 'FAILED', error: 'RECONCILIATION_REQUIRED: timeout',
+      })
+      .mockResolvedValueOnce({
+        id: 'post-ambiguous', propertyId: 'property-1', platform: 'FACEBOOK',
+        status: 'FAILED', error: 'MANUALLY_CONFIRMED_NOT_PUBLISHED: Checked page videos',
+      });
+    prisma.socialMediaPost.updateMany.mockResolvedValue({ count: 1 });
+    prisma.socialMediaAuditEvent.create.mockResolvedValue({});
+
+    const result = await service.reconcilePost('post-ambiguous', 'admin-1', {
+      outcome: 'NOT_PUBLISHED', note: 'Checked Facebook page videos',
+    } as any);
+
+    expect(prisma.socialMediaPost.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        status: 'FAILED',
+        error: 'MANUALLY_CONFIRMED_NOT_PUBLISHED: Checked Facebook page videos',
+        nextRetryAt: null,
+      }),
+    }));
+    expect(prisma.socialMediaAuditEvent.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ eventType: 'POST_MANUALLY_CONFIRMED_NOT_PUBLISHED' }),
+    }));
+    expect(result.status).toBe('FAILED');
+  });
+
+  it('refuses to reconcile an ambiguous post as published without a provider ID', async () => {
+    await expect(service.reconcilePost('post-ambiguous', 'admin-1', {
+      outcome: 'PUBLISHED', note: 'I checked the provider',
+    } as any)).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.socialMediaPost.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('does not overwrite a post that is no longer awaiting reconciliation', async () => {
+    prisma.socialMediaPost.findUnique.mockResolvedValue({
+      id: 'post-ambiguous', propertyId: 'property-1', platform: 'YOUTUBE',
+      status: 'PUBLISHED', externalId: 'yt-existing',
+    });
+
+    await expect(service.reconcilePost('post-ambiguous', 'admin-1', {
+      outcome: 'NOT_PUBLISHED', note: 'Provider lookup was performed',
+    } as any)).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.socialMediaPost.updateMany).not.toHaveBeenCalled();
+  });
+
+
 });
