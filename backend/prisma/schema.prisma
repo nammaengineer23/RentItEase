@@ -241,6 +241,9 @@ model Property {
   viewCount              Int                     @default(0)
   videoUrl               String?
   videoPublicId          String?
+  // Applies only when videoPublicId references an original property-media object.
+  // A YouTube URL in videoUrl is a separate published destination, not an R2 object URL.
+  videoStorageProvider   PropertyMediaStorageProvider @default(FIREBASE)
   bookings               Booking[]
   conversations          Conversation[]
   favorites              Favorite[]
@@ -282,8 +285,10 @@ model PropertyAmenity {
 
 model PropertyImage {
   id           String               @id @default(cuid())
-  imageUrl     String
+  // Null for private objects whose delivery URL must be freshly signed at read time.
+  imageUrl     String?
   publicId     String?
+  storageProvider PropertyMediaStorageProvider @default(FIREBASE)
   isPrimary    Boolean              @default(false)
   displayOrder Int                  @default(0)
   propertyId   String
@@ -767,6 +772,11 @@ model SocialAnalyticsSnapshot {
 
   @@index([postId])
   @@index([platform, capturedAt])
+}
+
+enum PropertyMediaStorageProvider {
+  FIREBASE
+  R2
 }
 
 enum PropertyImageSection {
