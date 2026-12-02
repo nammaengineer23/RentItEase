@@ -64,7 +64,7 @@ export class InstagramService {
           nextUrl.pathname !== url.pathname || nextUrl.username || nextUrl.password) {
           throw new ServiceUnavailableException('Instagram reconciliation returned an invalid pagination URL.');
         }
-        const response = await fetch(nextUrl, { signal: controller.signal });
+        const response = await fetch(nextUrl, { signal: controller.signal, redirect: 'error' });
         const payload = await response.json().catch(() => ({})) as {
           data?: Array<{ id?: string; caption?: string; media_type?: string; media_product_type?: string; permalink?: string; timestamp?: string }>;
           paging?: { next?: string };
