@@ -33,4 +33,5 @@ export class FacebookService {
       clearTimeout(timer);
     }
   }
-}}
+  }
+}
