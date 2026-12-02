@@ -203,30 +203,33 @@ describe('PropertiesService public discovery and owner-contact privacy', () => {
     expect(storage.getPublicMediaDownloadUrl).not.toHaveBeenCalled();
   });
 
-  it('allows an owner to view their own pending non-rental listing when marketplace is disabled', async () => {
-    const previous = process.env.PROPERTY_MARKETPLACE_ENABLED;
-    delete process.env.PROPERTY_MARKETPLACE_ENABLED;
-    property.findUnique.mockResolvedValue(
-      detailProperty({
-        transactionType: PropertyTransactionType.SITE_SALE,
-        isVerified: false,
-        isAvailable: false,
-      }),
-    );
+  it.each([UserRole.USER, UserRole.OWNER])(
+    'allows the listing creator with role %s to view their own pending non-rental listing when marketplace is disabled',
+    async (role) => {
+      const previous = process.env.PROPERTY_MARKETPLACE_ENABLED;
+      delete process.env.PROPERTY_MARKETPLACE_ENABLED;
+      property.findUnique.mockResolvedValue(
+        detailProperty({
+          transactionType: PropertyTransactionType.SITE_SALE,
+          isVerified: false,
+          isAvailable: false,
+        }),
+      );
 
-    try {
-      await expect(
-        service.findOne('property-1', { id: 'owner-1', role: UserRole.OWNER }),
-      ).resolves.toMatchObject({
-        success: true,
-        property: { id: 'property-1' },
-      });
-    } finally {
-      if (previous === undefined)
-        delete process.env.PROPERTY_MARKETPLACE_ENABLED;
-      else process.env.PROPERTY_MARKETPLACE_ENABLED = previous;
-    }
-  });
+      try {
+        await expect(
+          service.findOne('property-1', { id: 'owner-1', role }),
+        ).resolves.toMatchObject({
+          success: true,
+          property: { id: 'property-1' },
+        });
+      } finally {
+        if (previous === undefined)
+          delete process.env.PROPERTY_MARKETPLACE_ENABLED;
+        else process.env.PROPERTY_MARKETPLACE_ENABLED = previous;
+      }
+    },
+  );
 
   it('rejects a demoted owner from viewing their former private non-rental listing', async () => {
     const previous = process.env.PROPERTY_MARKETPLACE_ENABLED;
