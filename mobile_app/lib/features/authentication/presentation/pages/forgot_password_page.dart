@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../widgets/auth_header.dart';
 
@@ -22,7 +23,7 @@ class ForgotPasswordPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 24),
                 FilledButton(
-                  onPressed: () => Navigator.of(context).popUntil((route) => route.isFirst),
+                  onPressed: () => context.go('/login'),
                   child: const Text('Back to sign in'),
                 ),
               ],
