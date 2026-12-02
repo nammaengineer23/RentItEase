@@ -126,7 +126,7 @@ export class PropertyImagesController {
   @UseInterceptors(
     FileInterceptor('file', {
       storage: memoryStorage(),
-      limits: { fileSize: 100 * 1024 * 1024 },
+      limits: { fileSize: 100 * 1024 * 1024, files: 1 },
       fileFilter: (_request, file, callback) => {
         const allowedMimeTypes = [
           'video/mp4',
