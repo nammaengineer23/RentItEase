@@ -5,7 +5,11 @@ jest.mock('googleapis', () => ({
     auth: {
       OAuth2: jest.fn().mockImplementation(() => ({ setCredentials: jest.fn() })),
     },
-    youtube: jest.fn(() => ({ videos: { insert: mockInsert } })),
+    youtube: jest.fn(() => ({
+      videos: { insert: mockInsert, list: jest.fn().mockResolvedValue({ data: { items: [] } }) },
+      channels: { list: jest.fn().mockResolvedValue({ data: { items: [{ contentDetails: { relatedPlaylists: { uploads: 'uploads-1' } } }] } }) },
+      playlistItems: { list: jest.fn().mockResolvedValue({ data: { items: [] } }) },
+    })),
   },
 }));
 
@@ -71,4 +75,12 @@ describe('YouTubeService publishing outcome classification', () => {
     mockInsert.mockRejectedValue({ response: { status } });
     await expect(service.publish(params)).rejects.toThrow('provider rejected');
   });
+  it('uses the authenticated channel uploads playlist for read-only reconciliation', async () => {
+    const result = await service.findRecentPublications({
+      after: new Date('2026-12-02T09:00:00Z'),
+      before: new Date('2026-12-02T11:00:00Z'),
+    });
+    expect(result).toEqual([]);
+  });
+
 });
