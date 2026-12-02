@@ -252,10 +252,8 @@ describe('AuthController Google-only authentication policy', () => {
     ['password reset', () => controller.resetPassword()],
     ['change password', () => controller.changePassword()],
   ])('rejects %s because Google Sign-In is required', async (_label, action) => {
-    await expect(action()).rejects.toBeInstanceOf(UnauthorizedException);
-    await expect(action()).rejects.toThrow(
-      'RentItEase accounts use Google Sign-In only.',
-    );
+    expect(action).toThrow(UnauthorizedException);
+    expect(action).toThrow('RentItEase accounts use Google Sign-In only.');
   });
 
   it('keeps the verified Google token exchange enabled', async () => {
