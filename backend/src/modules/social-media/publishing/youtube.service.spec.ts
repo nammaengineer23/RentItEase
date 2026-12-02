@@ -87,6 +87,28 @@ describe('YouTubeService publishing outcome classification', () => {
     expect(result).toEqual([]);
   });
 
+  it('stops pagination when an older upload closes the requested time window', async () => {
+    mockPlaylistItemsList.mockResolvedValueOnce({ data: {
+      items: [
+        { snippet: { publishedAt: '2026-12-02T10:00:00Z' }, contentDetails: { videoId: 'yt-recent' } },
+        { snippet: { publishedAt: '2026-12-02T08:59:00Z' }, contentDetails: { videoId: 'yt-older' } },
+      ],
+      nextPageToken: 'older-pages-remain',
+    } });
+    mockVideosList.mockResolvedValue({ data: { items: [
+      { id: 'yt-recent', snippet: { publishedAt: '2026-12-02T10:00:00Z', title: 'recent' }, status: { privacyStatus: 'private' } },
+    ] } });
+
+    const result = await service.findRecentPublications({
+      after: new Date('2026-12-02T09:00:00Z'),
+      before: new Date('2026-12-02T11:00:00Z'),
+    });
+
+    expect(result.map((item) => item.externalId)).toEqual(['yt-recent']);
+    expect(mockPlaylistItemsList).toHaveBeenCalledTimes(1);
+    expect(mockVideosList).toHaveBeenCalledTimes(1);
+  });
+
   it('follows bounded uploads-playlist pagination and deduplicates video IDs', async () => {
     mockPlaylistItemsList
       .mockResolvedValueOnce({ data: {
