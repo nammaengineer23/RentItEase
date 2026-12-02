@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { AuthController } from './auth.controller';
 import { ImageFileValidator } from '../../common/validators/image-file.validator';
 
@@ -232,6 +232,46 @@ describe('AuthController profile photo upload', () => {
     expect(consoleErrorSpy).toHaveBeenCalledWith(
       'Could not verify profile image persistence; preserving uploaded object:',
       verificationError,
+    );
+  });
+});
+
+
+describe('AuthController Google-only authentication policy', () => {
+  const authService: any = {};
+  const storageService: any = {};
+  const controller = new AuthController(authService, storageService);
+
+  it.each([
+    ['email OTP request', () => controller.requestSignupEmailOtp()],
+    ['email OTP verification', () => controller.verifySignupEmailOtp()],
+    ['phone OTP login', () => controller.loginWithPhoneOtp()],
+    ['password registration', () => controller.register()],
+    ['password login', () => controller.login()],
+    ['forgot password', () => controller.forgotPassword()],
+    ['password reset', () => controller.resetPassword()],
+    ['change password', () => controller.changePassword()],
+  ])('rejects %s because Google Sign-In is required', async (_label, action) => {
+    await expect(action()).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(action()).rejects.toThrow(
+      'RentItEase accounts use Google Sign-In only.',
+    );
+  });
+
+  it('keeps the verified Google token exchange enabled', async () => {
+    authService.firebaseLogin = jest.fn().mockResolvedValue({ success: true });
+    const googleController = new AuthController(authService, storageService);
+
+    await expect(
+      googleController.firebaseLogin({
+        idToken: 'verified-google-token',
+        createAccount: true,
+      } as any),
+    ).resolves.toEqual({ success: true });
+
+    expect(authService.firebaseLogin).toHaveBeenCalledWith(
+      'verified-google-token',
+      true,
     );
   });
 });
