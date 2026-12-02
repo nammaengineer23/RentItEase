@@ -56,4 +56,16 @@ describe('FacebookService publishing outcome classification', () => {
       .rejects.toBeInstanceOf(SocialProviderAmbiguousError);
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
+  it('lists recent Page videos as read-only reconciliation candidates', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue(response(200, {
+      data: [{ id: 'fb-1', description: 'caption', created_time: '2026-12-02T10:00:00+0000', permalink_url: 'https://facebook.example/fb-1' }],
+    }));
+    const result = await service.findRecentPublications({
+      after: new Date('2026-12-02T09:00:00Z'),
+      before: new Date('2026-12-02T11:00:00Z'),
+    });
+    expect(result).toEqual([expect.objectContaining({ externalId: 'fb-1', text: 'caption' })]);
+    expect((global.fetch as jest.Mock).mock.calls[0][1]).toBeDefined();
+  });
+
 });
