@@ -50,13 +50,29 @@ export class FacebookService {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15_000);
     try {
-      const response = await fetch(url, { signal: controller.signal });
-      const payload = await response.json().catch(() => ({})) as {
-        data?: Array<{ id?: string; description?: string; created_time?: string; permalink_url?: string }>;
-      };
-      if (!response.ok) throw new ServiceUnavailableException('Facebook reconciliation lookup failed.');
-      return (payload.data || []).filter((item) => item.id && item.created_time)
-        .map((item) => ({ externalId: item.id!, text: item.description || '', createdAt: item.created_time!, url: item.permalink_url }));
+      const results: Array<{ id?: string; description?: string; created_time?: string; permalink_url?: string }> = [];
+      let nextUrl: URL | undefined = url;
+      const maxPages = 5;
+      for (let page = 0; page < maxPages && nextUrl; page += 1) {
+        // Only follow Graph API cursors for this exact Page videos edge.
+        if (nextUrl.protocol !== 'https:' || nextUrl.hostname !== 'graph.facebook.com' ||
+          nextUrl.pathname !== url.pathname || nextUrl.username || nextUrl.password) {
+          throw new ServiceUnavailableException('Facebook reconciliation returned an invalid pagination URL.');
+        }
+        const response = await fetch(nextUrl, { signal: controller.signal });
+        const payload = await response.json().catch(() => ({})) as {
+          data?: Array<{ id?: string; description?: string; created_time?: string; permalink_url?: string }>;
+          paging?: { next?: string };
+        };
+        if (!response.ok) throw new ServiceUnavailableException('Facebook reconciliation lookup failed.');
+        results.push(...(payload.data || []));
+        nextUrl = payload.paging?.next ? new URL(payload.paging.next) : undefined;
+      }
+      return results.filter((item) => {
+        if (!item.id || !item.created_time) return false;
+        const createdAt = new Date(item.created_time);
+        return Number.isFinite(createdAt.getTime()) && createdAt >= params.after && createdAt <= params.before;
+      }).map((item) => ({ externalId: item.id!, text: item.description || '', createdAt: item.created_time!, url: item.permalink_url }));
     } catch (error) {
       if (error instanceof ServiceUnavailableException) throw error;
       throw new ServiceUnavailableException('Facebook reconciliation lookup is unavailable.');
