@@ -68,6 +68,9 @@ export class FacebookService {
         results.push(...(payload.data || []));
         nextUrl = payload.paging?.next ? new URL(payload.paging.next) : undefined;
       }
+      if (nextUrl) {
+        throw new ServiceUnavailableException('Facebook reconciliation exceeded the safe pagination limit; results are incomplete.');
+      }
       return results.filter((item) => {
         if (!item.id || !item.created_time) return false;
         const createdAt = new Date(item.created_time);
