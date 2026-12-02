@@ -130,7 +130,16 @@ export class SocialMediaService {
     });
     if (!dto.approved) {
       const cancelled = await this.prisma.socialMediaPost.updateMany({
-        where: { propertyId: dto.propertyId, status: { in: [SocialPostStatus.PENDING, SocialPostStatus.READY, SocialPostStatus.FAILED] } },
+        where: {
+          propertyId: dto.propertyId,
+          status: { in: [SocialPostStatus.PENDING, SocialPostStatus.READY, SocialPostStatus.FAILED] },
+          AND: [{
+            OR: [
+              { error: null },
+              { NOT: { error: { startsWith: 'RECONCILIATION_REQUIRED:' } } },
+            ],
+          }],
+        },
         data: { status: SocialPostStatus.CANCELLED, scheduledAt: null, nextRetryAt: null, processingToken: null, processingLeaseUntil: null },
       });
       if (cancelled.count) await this.audit(dto.propertyId, dto.ownerId, 'CONSENT_REVOKED_POSTS_CANCELLED', undefined, { count: cancelled.count });
