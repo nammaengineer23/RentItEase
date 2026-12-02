@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { UserRole } from '@prisma/client';
+import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
 
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -17,6 +18,16 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AdminAuditService } from './admin-audit.service';
 import { AdminModerationService } from './admin-moderation.service';
 import { AdminService } from './admin.service';
+
+class UpdateUserRoleDto {
+  @IsEnum(UserRole)
+  role!: UserRole;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}
 
 @ApiTags('Admin')
 @ApiBearerAuth()
@@ -81,14 +92,14 @@ export class AdminController {
   @Patch('users/:id/role')
   updateUserRole(
     @Param('id') id: string,
-    @Body() body: { role: UserRole; reason?: string },
+    @Body() body: UpdateUserRoleDto,
     @Req() request: any,
   ) {
     return this.adminService.updateUserRole(
       id,
       body.role,
       request.user.id,
-      this.context(request, body.reason),
+      this.context(request, body?.reason),
     );
   }
 
