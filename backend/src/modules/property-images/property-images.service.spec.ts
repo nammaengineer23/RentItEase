@@ -110,6 +110,43 @@ describe('PropertyImagesService video tours', () => {
     );
     expect(storage.deleteImage).toHaveBeenCalledWith('property-videos/old.mp4');
   });
+  it('blocks replacing an R2 video until the R2 adapter is available', async () => {
+    property.findUnique.mockResolvedValue({
+      id: 'property-1',
+      ownerId: 'owner-1',
+      videoUrl: null,
+      videoPublicId: 'property-videos/original.mp4',
+      videoStorageProvider: 'R2',
+    });
+
+    await expect(service.uploadVideo(
+      'property-1',
+      videoFile(30),
+      { id: 'owner-1', role: 'OWNER' },
+    )).rejects.toThrow('stored in R2');
+
+    expect(storage.uploadVideo).not.toHaveBeenCalled();
+    expect(property.update).not.toHaveBeenCalled();
+  });
+
+  it('blocks deleting an R2 video rather than sending its key to Firebase', async () => {
+    property.findUnique.mockResolvedValue({
+      id: 'property-1',
+      ownerId: 'owner-1',
+      videoUrl: null,
+      videoPublicId: 'property-videos/original.mp4',
+      videoStorageProvider: 'R2',
+    });
+
+    await expect(service.deleteVideo(
+      'property-1',
+      { id: 'owner-1', role: 'OWNER' },
+    )).rejects.toThrow('stored in R2');
+
+    expect(property.update).not.toHaveBeenCalled();
+    expect(storage.deleteImage).not.toHaveBeenCalled();
+  });
+
   it('clears the video reference and tolerates object cleanup failure', async () => {
     property.findUnique.mockResolvedValue({
       id: 'property-1',
@@ -245,6 +282,25 @@ describe('PropertyImagesService image deletion consistency', () => {
       .toBeLessThan(storage.deleteImage.mock.invocationCallOrder[0]);
   });
 
+  it('refuses to delete an R2 image until provider-specific deletion is available', async () => {
+    propertyImage.findFirst.mockResolvedValue({
+      id: 'image-r2',
+      propertyId: 'property-1',
+      publicId: 'properties/image-r2.jpg',
+      storageProvider: 'R2',
+      isPrimary: false,
+    });
+
+    await expect(service.deleteImage(
+      'property-1',
+      'image-r2',
+      { id: 'owner-1', role: 'OWNER' },
+    )).rejects.toThrow('stored in R2');
+
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(storage.deleteImage).not.toHaveBeenCalled();
+  });
+
   it('keeps the storage object when the database transaction fails', async () => {
     propertyImage.findFirst.mockResolvedValue({
       id: 'image-1',
@@ -320,6 +376,24 @@ describe('PropertyImagesService signed image retrieval', () => {
       isPrimary: true,
     });
     expect(storage.getPublicMediaDownloadUrl).toHaveBeenCalledWith('properties/photo.jpg');
+  });
+
+  it('does not sign an R2 image key with the Firebase signer', async () => {
+    prisma.propertyImage.findMany.mockResolvedValue([{
+      id: 'image-r2',
+      propertyId: 'property-1',
+      publicId: 'properties/photo-r2.jpg',
+      storageProvider: 'R2',
+      imageUrl: null,
+    }]);
+
+    const result = await service.getImages('property-1', {
+      id: 'owner-1',
+      role: UserRole.OWNER,
+    });
+
+    expect(result.images[0].imageUrl).toBeNull();
+    expect(storage.getPublicMediaDownloadUrl).not.toHaveBeenCalled();
   });
 
   it('rejects another user before querying images or generating signed URLs', async () => {
