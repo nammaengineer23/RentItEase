@@ -163,7 +163,7 @@ class AuthenticationProvider extends ChangeNotifier {
     finally { _setLoading(false); }
   }
 
-  Future<bool> signInWithGoogle({bool createAccount = true}) async {
+  Future<bool> signInWithGoogle() async {
     _setLoading(true); var stage = 'Google account selection';
     try {
       _errorMessage = null;
@@ -172,7 +172,7 @@ class AuthenticationProvider extends ChangeNotifier {
       final firebaseIdToken = await firebaseCredential.user?.getIdToken(true);
       if (firebaseIdToken == null || firebaseIdToken.isEmpty) throw Exception('Firebase did not return an ID token.');
       _pendingGoogleIdToken = firebaseIdToken; stage = 'RentItEase account sign-in';
-      final response = await _repository.firebaseLogin(firebaseIdToken, createAccount: createAccount);
+      final response = await _repository.firebaseLogin(firebaseIdToken, createAccount: true);
       _authResponse = response; await _saveSession(response); _pendingGoogleIdToken = null; return true;
     } catch (error, stackTrace) {
       debugPrint('Google sign-in failed during $stage: ${error.runtimeType}: $error');
