@@ -33,4 +33,36 @@ export class FacebookService {
       clearTimeout(timer);
     }
   }
+  async findRecentPublications(params: { after: Date; before: Date }) {
+    const credentials = await this.accounts.getCredentials('FACEBOOK', {
+      accessToken: process.env.FACEBOOK_PAGE_ACCESS_TOKEN,
+      accountId: process.env.FACEBOOK_PAGE_ID,
+    });
+    if (!credentials.accessToken || !credentials.accountId) {
+      throw new ServiceUnavailableException('Facebook publishing is not configured.');
+    }
+    const url = new URL('https://graph.facebook.com/' + this.graphVersion + '/' + credentials.accountId + '/videos');
+    url.searchParams.set('fields', 'id,description,created_time,permalink_url');
+    url.searchParams.set('since', String(Math.floor(params.after.getTime() / 1000)));
+    url.searchParams.set('until', String(Math.floor(params.before.getTime() / 1000)));
+    url.searchParams.set('limit', '100');
+    url.searchParams.set('access_token', credentials.accessToken);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15_000);
+    try {
+      const response = await fetch(url, { signal: controller.signal });
+      const payload = await response.json().catch(() => ({})) as {
+        data?: Array<{ id?: string; description?: string; created_time?: string; permalink_url?: string }>;
+      };
+      if (!response.ok) throw new ServiceUnavailableException('Facebook reconciliation lookup failed.');
+      return (payload.data || []).filter((item) => item.id && item.created_time)
+        .map((item) => ({ externalId: item.id!, text: item.description || '', createdAt: item.created_time!, url: item.permalink_url }));
+    } catch (error) {
+      if (error instanceof ServiceUnavailableException) throw error;
+      throw new ServiceUnavailableException('Facebook reconciliation lookup is unavailable.');
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
 }
