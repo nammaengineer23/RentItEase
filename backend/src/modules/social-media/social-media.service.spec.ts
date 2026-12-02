@@ -285,4 +285,29 @@ describe('SocialMediaService social publishing security', () => {
     const details = prisma.socialMediaAuditEvent.create.mock.calls[0][0].data.details;
     expect(JSON.stringify(details)).not.toMatch(/access_token|refresh_token|Bearer/i);
   });
+
+  it('blocks manual retries when provider reconciliation is required', async () => {
+    prisma.socialMediaPost.findUnique.mockResolvedValue({
+      id: 'post-ambiguous',
+      status: 'FAILED',
+      error: 'RECONCILIATION_REQUIRED: provider response was ambiguous',
+      attemptCount: 1,
+      maxAttempts: 3,
+    });
+
+    await expect(service.retry('post-ambiguous', 'admin-1'))
+      .rejects.toThrow('provider reconciliation before it can be retried.');
+
+    expect(prisma.socialMediaPost.updateMany).not.toHaveBeenCalled();
+    expect(publishing.publish).not.toHaveBeenCalled();
+  });
+
+  it('does not automatically reclaim expired PUBLISHING leases', async () => {
+    prisma.socialMediaPost.findMany.mockResolvedValue([]);
+
+    await service.processDuePosts();
+
+    const where = prisma.socialMediaPost.findMany.mock.calls[0][0].where;
+    expect(where.OR.some((candidate: any) => candidate.status === 'PUBLISHING')).toBe(false);
+  });
 });
