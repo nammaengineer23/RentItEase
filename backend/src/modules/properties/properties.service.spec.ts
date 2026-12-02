@@ -21,6 +21,7 @@ describe('PropertiesService public discovery and owner-contact privacy', () => {
     findMany: jest.fn(),
     findUnique: jest.fn(),
     update: jest.fn(),
+    delete: jest.fn(),
   };
   const membership = {
     findFirst: jest.fn(),
@@ -39,7 +40,10 @@ describe('PropertiesService public discovery and owner-contact privacy', () => {
     $transaction: jest.fn(async (callback: any) => callback(prisma)),
   } as any;
 
-  const storage = { getPublicMediaDownloadUrl: jest.fn() };
+  const storage = {
+    getPublicMediaDownloadUrl: jest.fn(),
+    deleteImage: jest.fn(),
+  };
   const pushNotifications = {
     sendToAdmins: jest.fn().mockResolvedValue({ queuedForAdmins: 1 }),
   };
@@ -487,4 +491,61 @@ describe('PropertiesService public discovery and owner-contact privacy', () => {
       }),
     ).resolves.toEqual({ success: true, data: owner });
   });
+  it('deletes the property record before best-effort media cleanup', async () => {
+    property.findUnique.mockResolvedValue({
+      id: 'property-1',
+      ownerId: 'owner-1',
+      videoPublicId: 'property-videos/tour.mp4',
+      images: [{ publicId: 'properties/photo.jpg' }],
+    });
+    property.delete.mockResolvedValue({ id: 'property-1' });
+    storage.deleteImage.mockResolvedValue(true);
+
+    await expect(
+      service.remove('property-1', { id: 'owner-1', role: UserRole.USER }),
+    ).resolves.toMatchObject({ success: true });
+
+    expect(property.delete).toHaveBeenCalledWith({
+      where: { id: 'property-1' },
+    });
+    expect(storage.deleteImage).toHaveBeenCalledTimes(2);
+    expect(property.delete.mock.invocationCallOrder[0]).toBeLessThan(
+      storage.deleteImage.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('does not restore a deleted property when orphan media cleanup fails', async () => {
+    property.findUnique.mockResolvedValue({
+      id: 'property-1',
+      ownerId: 'owner-1',
+      videoPublicId: null,
+      images: [{ publicId: 'properties/photo.jpg' }],
+    });
+    property.delete.mockResolvedValue({ id: 'property-1' });
+    storage.deleteImage.mockRejectedValue(new Error('storage unavailable'));
+
+    await expect(
+      service.remove('property-1', { id: 'owner-1', role: UserRole.USER }),
+    ).resolves.toMatchObject({ success: true });
+
+    expect(property.delete).toHaveBeenCalledTimes(1);
+    expect(storage.deleteImage).toHaveBeenCalledWith('properties/photo.jpg');
+  });
+
+  it('does not delete media when property deletion is rejected', async () => {
+    property.findUnique.mockResolvedValue({
+      id: 'property-1',
+      ownerId: 'owner-1',
+      videoPublicId: 'property-videos/tour.mp4',
+      images: [{ publicId: 'properties/photo.jpg' }],
+    });
+    property.delete.mockRejectedValue(new Error('database unavailable'));
+
+    await expect(
+      service.remove('property-1', { id: 'owner-1', role: UserRole.USER }),
+    ).rejects.toThrow('database unavailable');
+
+    expect(storage.deleteImage).not.toHaveBeenCalled();
+  });
+
 });
