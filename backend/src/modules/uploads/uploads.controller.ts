@@ -30,12 +30,18 @@ export class UploadsController {
       limits: { fileSize: 5 * 1024 * 1024, files: 1 },
       fileFilter: (_req, file, callback) => {
         const allowedExtensions = ['.jpg', '.jpeg', '.png', '.webp'];
+        const allowedMimeTypes = ['image/jpeg', 'image/png', 'image/webp'];
         const extension = extname(file.originalname).toLowerCase();
+        const allowed =
+          allowedExtensions.includes(extension) &&
+          allowedMimeTypes.includes(file.mimetype);
         callback(
-          allowedExtensions.includes(extension)
+          allowed
             ? null
-            : new Error('Only JPG, JPEG, PNG and WEBP files are allowed'),
-          allowedExtensions.includes(extension),
+            : new BadRequestException(
+                'Only JPG, JPEG and WEBP image files are allowed.',
+              ),
+          allowed,
         );
       },
     }),
