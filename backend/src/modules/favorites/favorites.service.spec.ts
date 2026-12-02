@@ -29,6 +29,7 @@ describe('FavoritesService tenant clean flow', () => {
         id: 'property-1',
         isVerified: true,
         isAvailable: true,
+        transactionType: 'RENT',
       },
     });
   });
@@ -39,6 +40,11 @@ describe('FavoritesService tenant clean flow', () => {
     await service.getMyFavorites({ id: 'tenant-1' });
 
     const query = prisma.favorite.findMany.mock.calls[0][0];
+    expect(query.where.property.is).toEqual({
+      isVerified: true,
+      isAvailable: true,
+      transactionType: 'RENT',
+    });
     expect(query.include.property.include.owner.select).toEqual({ id: true });
   });
 });
