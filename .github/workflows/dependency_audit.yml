@@ -8,7 +8,7 @@ on:
     branches: [main, fix/web-admin-panel-hash-route, 'audit/**']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   backend:
@@ -27,30 +27,10 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
-      - name: Apply non-breaking security updates to PR lockfile
-        if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/audit/'))
-        run: npm audit fix --audit-level=high
       - name: Production dependency audit
         run: npm audit --omit=dev --audit-level=high
       - name: Full audit report
         run: npm audit --audit-level=high
-      - name: Commit verified dependency lockfile updates to PR branch
-        if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/audit/'))
-        env:
-          TARGET_BRANCH: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref_name }}
-        run: |
-          if git diff --quiet -- package.json package-lock.json; then
-            echo "No backend dependency changes to commit."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json package-lock.json
-          git commit -m "fix(deps): update vulnerable backend dependencies"
-          git fetch origin "$TARGET_BRANCH"
-          git rebase "origin/$TARGET_BRANCH"
-          git push origin "HEAD:$TARGET_BRANCH"
-
   admin:
     name: Admin npm audit and build
     runs-on: ubuntu-latest
@@ -65,26 +45,7 @@ jobs:
           cache: npm
           cache-dependency-path: admin_panel/package-lock.json
       - run: npm ci
-      - name: Apply non-breaking security updates
-        if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/audit/'))
-        run: npm audit fix --audit-level=high
       - run: npm audit --audit-level=high
-      - name: Commit verified admin dependency updates
-        if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/audit/'))
-        env:
-          TARGET_BRANCH: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref_name }}
-        run: |
-          if git diff --quiet -- package.json package-lock.json; then
-            echo "No admin dependency changes to commit."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json package-lock.json
-          git commit -m "fix(deps): update vulnerable admin dependencies"
-          git fetch origin "$TARGET_BRANCH"
-          git rebase "origin/$TARGET_BRANCH"
-          git push origin "HEAD:$TARGET_BRANCH"
       - run: npm run lint
       - run: npm run build
 
