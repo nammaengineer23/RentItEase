@@ -505,8 +505,10 @@ describe('SocialMediaService social publishing security', () => {
     await expect((service as any).publishPost('post-published', 'admin-1'))
       .rejects.toThrow('was published, but post-processing failed.');
 
-    expect(prisma.socialMediaPost.updateMany).toHaveBeenCalledTimes(2);
-    expect(prisma.socialMediaPost.updateMany.mock.calls[1][0].data.status).toBe('PUBLISHED');
+    expect(prisma.socialMediaPost.updateMany).toHaveBeenCalledTimes(3);
+    expect(prisma.socialMediaPost.updateMany.mock.calls[1][0].data.videoUrl)
+      .toBe('gcs://bucket/social-videos/property-1/reel.mp4');
+    expect(prisma.socialMediaPost.updateMany.mock.calls[2][0].data.status).toBe('PUBLISHED');
   });
 
   it('persists a replacement prepared reel before deleting the previously referenced video', async () => {
