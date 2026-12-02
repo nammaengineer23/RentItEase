@@ -26,7 +26,7 @@ export class UploadsController {
   @UseInterceptors(
     FileInterceptor('file', {
       storage: memoryStorage(),
-      limits: { fileSize: 5 * 1024 * 1024 },
+      limits: { fileSize: 5 * 1024 * 1024, files: 1 },
       fileFilter: (_req, file, callback) => {
         const allowedExtensions = ['.jpg', '.jpeg', '.png', '.webp'];
         const extension = extname(file.originalname).toLowerCase();
