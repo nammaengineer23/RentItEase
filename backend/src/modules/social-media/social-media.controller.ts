@@ -126,6 +126,11 @@ export class SocialMediaController {
     });
   }
 
+  @Get('posts/:postId/reconciliation-candidates')
+  getReconciliationCandidates(@Param('postId') postId: string) {
+    return this.service.getReconciliationCandidates(postId);
+  }
+
   @Post('posts/:postId/reconcile')
   reconcilePost(
     @Param('postId') postId: string,
