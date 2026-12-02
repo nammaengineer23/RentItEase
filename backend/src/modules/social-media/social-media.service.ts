@@ -335,6 +335,46 @@ export class SocialMediaService {
 
   async processDuePosts() {
     const now = new Date();
+
+    // An expired PUBLISHING lease means the worker may have died after the
+    // provider accepted the post. Never reclaim it for another publish attempt:
+    // move it to the same explicit reconciliation queue used for ambiguous
+    // provider responses.
+    const expiredPublishing = await this.prisma.socialMediaPost.findMany({
+      where: {
+        status: SocialPostStatus.PUBLISHING,
+        processingLeaseUntil: { lt: now },
+      },
+      select: { id: true, propertyId: true, platform: true },
+      take: 50,
+      orderBy: { processingLeaseUntil: 'asc' },
+    });
+    for (const stale of expiredPublishing) {
+      const transitioned = await this.prisma.socialMediaPost.updateMany({
+        where: {
+          id: stale.id,
+          status: SocialPostStatus.PUBLISHING,
+          processingLeaseUntil: { lt: now },
+        },
+        data: {
+          status: SocialPostStatus.FAILED,
+          error: 'RECONCILIATION_REQUIRED: processing lease expired; provider publication outcome is unknown.',
+          nextRetryAt: null,
+          processingToken: null,
+          processingLeaseUntil: null,
+        },
+      });
+      if (transitioned.count === 1) {
+        await this.audit(
+          stale.propertyId,
+          'system',
+          'POST_RECONCILIATION_REQUIRED',
+          stale.id,
+          { platform: stale.platform, reason: 'PROCESSING_LEASE_EXPIRED' },
+        );
+      }
+    }
+
     const candidates = await this.prisma.socialMediaPost.findMany({
       where: {
         attemptCount: { lt: 3 },
