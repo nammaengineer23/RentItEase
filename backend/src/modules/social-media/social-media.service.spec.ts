@@ -331,7 +331,7 @@ describe('SocialMediaService social publishing security', () => {
       where: expect.objectContaining({
         id: 'stale-post',
         status: 'PUBLISHING',
-        processingLeaseUntil: expect.objectContaining({ lt: expect.any(Date) }),
+        OR: [{ processingLeaseUntil: { lt: expect.any(Date) } }, { processingLeaseUntil: null }],
       }),
       data: expect.objectContaining({
         status: 'FAILED',
