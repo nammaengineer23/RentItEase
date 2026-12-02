@@ -7,6 +7,7 @@ describe('PropertyImagesService video tours', () => {
   const property = {
     findUnique: jest.fn(),
     update: jest.fn(),
+    updateMany: jest.fn(),
   };
   const prisma = { property } as any;
   const storage = {
@@ -84,9 +85,13 @@ describe('PropertyImagesService video tours', () => {
       imageUrl: 'https://media.example/new.mp4',
       publicId: 'property-videos/new.mp4',
     });
-    property.update.mockResolvedValue({
+    property.updateMany.mockResolvedValue({ count: 1 });
+    property.findUnique.mockResolvedValue({
       id: 'property-1',
+      ownerId: 'owner-1',
       videoUrl: 'https://media.example/new.mp4',
+      videoPublicId: 'property-videos/new.mp4',
+      videoStorageProvider: 'FIREBASE',
     });
     storage.deleteImage.mockResolvedValue(true);
 
@@ -100,16 +105,46 @@ describe('PropertyImagesService video tours', () => {
       expect.any(Object),
       'property-videos',
     );
-    expect(property.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: {
-          videoUrl: 'https://media.example/new.mp4',
-          videoPublicId: 'property-videos/new.mp4',
-        },
-      }),
-    );
+    expect(property.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'property-1',
+        videoUrl: 'https://media.example/old.mp4',
+        videoPublicId: 'property-videos/old.mp4',
+        videoStorageProvider: 'FIREBASE',
+      },
+      data: {
+        videoUrl: 'https://media.example/new.mp4',
+        videoPublicId: 'property-videos/new.mp4',
+        videoStorageProvider: 'FIREBASE',
+      },
+    });
     expect(storage.deleteImage).toHaveBeenCalledWith('property-videos/old.mp4');
   });
+  it('does not replace or delete the previous video when another upload wins the compare-and-swap', async () => {
+    property.findUnique.mockResolvedValue({
+      id: 'property-1',
+      ownerId: 'owner-1',
+      videoUrl: 'https://media.example/old.mp4',
+      videoPublicId: 'property-videos/old.mp4',
+      videoStorageProvider: 'FIREBASE',
+    });
+    jest.spyOn(service as any, 'readVideoDurationSeconds').mockResolvedValue(30);
+    storage.uploadVideo.mockResolvedValue({
+      imageUrl: 'https://media.example/losing-upload.mp4',
+      publicId: 'property-videos/losing-upload.mp4',
+    });
+    property.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(service.uploadVideo(
+      'property-1',
+      videoFile(30),
+      { id: 'owner-1', role: 'OWNER' },
+    )).rejects.toThrow('changed during upload');
+
+    expect(storage.deleteImage).toHaveBeenCalledWith('property-videos/losing-upload.mp4');
+    expect(storage.deleteImage).not.toHaveBeenCalledWith('property-videos/old.mp4');
+  });
+
   it('blocks replacing an R2 video until the R2 adapter is available', async () => {
     property.findUnique.mockResolvedValue({
       id: 'property-1',
