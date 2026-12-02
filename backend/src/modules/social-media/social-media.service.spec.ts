@@ -310,4 +310,68 @@ describe('SocialMediaService social publishing security', () => {
     const where = prisma.socialMediaPost.findMany.mock.calls[0][0].where;
     expect(where.OR.some((candidate: any) => candidate.status === 'PUBLISHING')).toBe(false);
   });
+
+  it('marks provider acceptance followed by persistence failure as reconciliation-required', async () => {
+    prisma.socialMediaPost.updateMany
+      .mockResolvedValueOnce({ count: 1 }) // claim
+      .mockRejectedValueOnce(new Error('database write failed')) // persist provider ID
+      .mockResolvedValueOnce({ count: 1 }); // mark reconciliation required
+    prisma.socialMediaPost.findUnique.mockResolvedValueOnce({
+      id: 'post-accepted', propertyId: 'property-1', platform: 'INSTAGRAM',
+      status: 'PENDING', attemptCount: 0, maxAttempts: 3,
+    });
+    prisma.socialMarketingConsent.findUnique.mockResolvedValue({
+      approved: true,
+      preparedVideoUrl: 'gcs://bucket/social-videos/property-1/reel.mp4',
+      preparedCaption: 'caption',
+      preparedTitle: 'title',
+    });
+    storage.getVideoDownloadUrl.mockResolvedValue('https://signed.example/reel.mp4');
+    publishing.publish.mockResolvedValue({ externalId: 'provider-post-456' });
+    prisma.socialMediaAuditEvent.create.mockResolvedValue({});
+
+    await expect((service as any).publishPost('post-accepted', 'admin-1'))
+      .rejects.toThrow('INSTAGRAM publish failed.');
+
+    const reconciliationUpdate = prisma.socialMediaPost.updateMany.mock.calls[2][0];
+    expect(reconciliationUpdate.data.status).toBe('FAILED');
+    expect(reconciliationUpdate.data.error).toMatch(/^RECONCILIATION_REQUIRED:/);
+    expect(reconciliationUpdate.data.nextRetryAt).toBeNull();
+    expect(prisma.socialMediaAuditEvent.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ eventType: 'POST_RECONCILIATION_REQUIRED' }),
+      }),
+    );
+  });
+
+  it('does not downgrade a persisted PUBLISHED post when its audit write fails', async () => {
+    prisma.socialMediaPost.updateMany
+      .mockResolvedValueOnce({ count: 1 }) // claim
+      .mockResolvedValueOnce({ count: 1 }); // persist publication
+    prisma.socialMediaPost.findUnique
+      .mockResolvedValueOnce({
+        id: 'post-published', propertyId: 'property-1', platform: 'INSTAGRAM',
+        status: 'PENDING', attemptCount: 0, maxAttempts: 3,
+      })
+      .mockResolvedValueOnce({
+        id: 'post-published', propertyId: 'property-1', platform: 'INSTAGRAM',
+        status: 'PUBLISHED', videoUrl: 'gcs://bucket/social-videos/property-1/reel.mp4',
+      });
+    prisma.socialMarketingConsent.findUnique.mockResolvedValue({
+      approved: true,
+      preparedVideoUrl: 'gcs://bucket/social-videos/property-1/reel.mp4',
+      preparedCaption: 'caption',
+      preparedTitle: 'title',
+    });
+    storage.getVideoDownloadUrl.mockResolvedValue('https://signed.example/reel.mp4');
+    publishing.publish.mockResolvedValue({ externalId: 'provider-post-789' });
+    prisma.socialMediaAuditEvent.create.mockRejectedValue(new Error('audit store unavailable'));
+
+    await expect((service as any).publishPost('post-published', 'admin-1'))
+      .rejects.toThrow('was published, but post-processing failed.');
+
+    expect(prisma.socialMediaPost.updateMany).toHaveBeenCalledTimes(2);
+    expect(prisma.socialMediaPost.updateMany.mock.calls[1][0].data.status).toBe('PUBLISHED');
+  });
+
 });
