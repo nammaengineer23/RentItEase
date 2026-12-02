@@ -59,7 +59,7 @@ export class FacebookService {
           nextUrl.pathname !== url.pathname || nextUrl.username || nextUrl.password) {
           throw new ServiceUnavailableException('Facebook reconciliation returned an invalid pagination URL.');
         }
-        const response = await fetch(nextUrl, { signal: controller.signal });
+        const response = await fetch(nextUrl, { signal: controller.signal, redirect: 'error' });
         const payload = await response.json().catch(() => ({})) as {
           data?: Array<{ id?: string; description?: string; created_time?: string; permalink_url?: string }>;
           paging?: { next?: string };
