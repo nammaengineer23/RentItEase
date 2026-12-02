@@ -651,6 +651,17 @@ export class SocialMediaService {
       const consent = await this.prisma.socialMarketingConsent.findUnique({ where: { propertyId: post.propertyId } });
       if (!consent?.approved) throw new BadRequestException('Owner marketing consent has been revoked or is missing.');
       if (!consent.preparedVideoUrl) throw new BadRequestException('No prepared reel is available. Generate and review the reel before publishing.');
+
+      // Persist the exact stable video reference before contacting the provider.
+      // Reconciliation must know which asset was submitted even if consent changes.
+      const videoReferenceSaved = await this.prisma.socialMediaPost.updateMany({
+        where: { id: postId, status: SocialPostStatus.PUBLISHING, processingToken },
+        data: { videoUrl: consent.preparedVideoUrl },
+      });
+      if (videoReferenceSaved.count !== 1) {
+        throw new BadRequestException('The publishing claim was lost before the provider request; no publication was attempted.');
+      }
+
       let providerVideoUrl: string | undefined;
       if (post.platform === SocialPlatform.YOUTUBE) {
         filePath = await this.storage.downloadVideo(consent.preparedVideoUrl, post.propertyId);
