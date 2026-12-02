@@ -1,0 +1,74 @@
+import { InstagramService } from './instagram.service';
+import { SocialProviderAmbiguousError } from './social-provider.errors';
+
+describe('InstagramService publishing outcome classification', () => {
+  const accounts: any = { getCredentials: jest.fn() };
+  const service = new InstagramService(accounts);
+  const originalFetch = global.fetch;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    accounts.getCredentials.mockResolvedValue({ accessToken: 'token', accountId: 'ig-user-1' });
+    global.fetch = jest.fn() as jest.Mock;
+  });
+
+  afterAll(() => { global.fetch = originalFetch; });
+
+  const response = (status: number, body: unknown, ok = status >= 200 && status < 300) => ({
+    ok, status, json: jest.fn().mockResolvedValue(body),
+  });
+  const params = { videoUrl: 'https://video.example/reel.mp4', caption: 'caption' };
+
+  it('creates a container then publishes it and returns the publication ID', async () => {
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce(response(200, { id: 'container-1' }))
+      .mockResolvedValueOnce(response(200, { id: 'ig-post-1' }));
+    await expect(service.publish(params)).resolves.toEqual({ externalId: 'ig-post-1' });
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(String((global.fetch as jest.Mock).mock.calls[1][0])).toContain('/media_publish');
+  });
+
+  it('does not call media_publish when container creation is ambiguous', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue(response(200, {}));
+    await expect(service.publish(params)).rejects.toBeInstanceOf(SocialProviderAmbiguousError);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('classifies a missing ID from the final publish response as ambiguous', async () => {
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce(response(200, { id: 'container-1' }))
+      .mockResolvedValueOnce(response(200, {}));
+    await expect(service.publish(params)).rejects.toBeInstanceOf(SocialProviderAmbiguousError);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([500, 502, 503])('classifies HTTP %i during container creation as ambiguous', async (status) => {
+    (global.fetch as jest.Mock).mockResolvedValue(response(status, {}, false));
+    await expect(service.publish(params)).rejects.toBeInstanceOf(SocialProviderAmbiguousError);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('classifies HTTP 5xx during final publication as ambiguous', async () => {
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce(response(200, { id: 'container-1' }))
+      .mockResolvedValueOnce(response(500, {}, false));
+    await expect(service.publish(params)).rejects.toBeInstanceOf(SocialProviderAmbiguousError);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('classifies HTTP 429 as a retryable rejection, not an ambiguous outcome', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue(response(429, {}, false));
+    await expect(service.publish(params)).rejects.toThrow('rate limit rejected');
+  });
+
+  it.each([400, 401, 403, 404])('classifies definitive HTTP %i as provider rejection', async (status) => {
+    (global.fetch as jest.Mock).mockResolvedValue(response(status, {}, false));
+    await expect(service.publish(params)).rejects.toThrow('provider rejected');
+  });
+
+  it('classifies transport failures as ambiguous without retrying the request', async () => {
+    (global.fetch as jest.Mock).mockRejectedValue(new Error('socket hang up'));
+    await expect(service.publish(params)).rejects.toBeInstanceOf(SocialProviderAmbiguousError);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+});
