@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  UnauthorizedException,
   Body,
   Controller,
   Get,
@@ -21,17 +22,9 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { AuthService } from './auth.service';
 import { StorageService } from '../../storage/storage.service';
 import { ImageFileValidator } from '../../common/validators/image-file.validator';
-import { LoginDto } from './dto/login.dto';
 import { FirebaseLoginDto } from './dto/firebase-login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
-import { ForgotPasswordDto } from './dto/forgot-password.dto';
-import { ResetPasswordDto } from './dto/reset-password.dto';
-import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
-import { RequestEmailOtpDto } from './dto/request-email-otp.dto';
-import { VerifyEmailOtpDto } from './dto/verify-email-otp.dto';
-import { VerifiedRegisterDto } from './dto/verified-register.dto';
-import { PhoneOtpLoginDto } from './dto/phone-otp-login.dto';
 
 @ApiTags('Authentication')
 @Controller('auth')
@@ -44,22 +37,22 @@ export class AuthController {
   @Post('register/email-otp/request')
   @ApiOperation({ summary: 'Send signup email verification OTP' })
   @Throttle({ default: { limit: 3, ttl: 600_000 } })
-  requestSignupEmailOtp(@Body() dto: RequestEmailOtpDto) {
-    return this.authService.requestSignupEmailOtp(dto);
+  requestSignupEmailOtp() {
+    throw new UnauthorizedException('RentItEase accounts use Google Sign-In only.');
   }
 
   @Post('register/email-otp/verify')
   @ApiOperation({ summary: 'Verify signup email OTP' })
   @Throttle({ default: { limit: 5, ttl: 600_000 } })
-  verifySignupEmailOtp(@Body() dto: VerifyEmailOtpDto) {
-    return this.authService.verifySignupEmailOtp(dto);
+  verifySignupEmailOtp() {
+    throw new UnauthorizedException('RentItEase accounts use Google Sign-In only.');
   }
 
   @Post('login/phone-otp')
   @ApiOperation({ summary: 'Login with Firebase phone OTP proof' })
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  loginWithPhoneOtp(@Body() dto: PhoneOtpLoginDto) {
-    return this.authService.loginWithPhoneOtp(dto.idToken);
+  loginWithPhoneOtp() {
+    throw new UnauthorizedException('RentItEase accounts use Google Sign-In only.');
   }
 
   @Post('register')
@@ -67,15 +60,15 @@ export class AuthController {
     summary: 'Create an account with email and password',
   })
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
-  register(@Body() dto: VerifiedRegisterDto) {
-    return this.authService.registerVerified(dto);
+  register() {
+    throw new UnauthorizedException('RentItEase accounts use Google Sign-In only.');
   }
 
   @Post('login')
   @ApiOperation({ summary: 'Login user' })
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  login(@Body() loginDto: LoginDto) {
-    return this.authService.login(loginDto);
+  login() {
+    throw new UnauthorizedException('RentItEase accounts use Google Sign-In only.');
   }
 
   @Post('firebase-login')
@@ -111,11 +104,8 @@ export class AuthController {
     summary: 'Send password reset email',
   })
   @Throttle({ default: { limit: 3, ttl: 900_000 } })
-  forgotPassword(
-    @Body()
-    dto: ForgotPasswordDto,
-  ) {
-    return this.authService.forgotPassword(dto);
+  forgotPassword() {
+    throw new UnauthorizedException('RentItEase accounts use Google Sign-In only.');
   }
 
   // =====================================
@@ -127,11 +117,8 @@ export class AuthController {
     summary: 'Reset password',
   })
   @Throttle({ default: { limit: 5, ttl: 900_000 } })
-  resetPassword(
-    @Body()
-    dto: ResetPasswordDto,
-  ) {
-    return this.authService.resetPassword(dto);
+  resetPassword() {
+    throw new UnauthorizedException('RentItEase accounts use Google Sign-In only.');
   }
 
   @Get('me')
@@ -271,7 +258,7 @@ export class AuthController {
   @ApiOperation({
     summary: 'Change password',
   })
-  changePassword(@Request() req: any, @Body() dto: ChangePasswordDto) {
-    return this.authService.changePassword(req.user.id, dto);
+  changePassword() {
+    throw new UnauthorizedException('RentItEase accounts use Google Sign-In only.');
   }
 }
