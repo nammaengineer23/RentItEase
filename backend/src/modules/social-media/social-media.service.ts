@@ -345,11 +345,20 @@ export class SocialMediaService {
   async processDuePosts() {
     const now = new Date();
     const candidates = await this.prisma.socialMediaPost.findMany({
-      where: { attemptCount: { lt: 3 }, OR: [
-        { status: SocialPostStatus.PENDING, scheduledAt: { lte: now } },
-        { status: SocialPostStatus.READY, scheduledAt: { lte: now } },
-        { status: SocialPostStatus.FAILED, nextRetryAt: { lte: now } },
-      ] },
+      where: {
+        attemptCount: { lt: 3 },
+        AND: [
+          { OR: [
+            { status: SocialPostStatus.PENDING, scheduledAt: { lte: now } },
+            { status: SocialPostStatus.READY, scheduledAt: { lte: now } },
+            { status: SocialPostStatus.FAILED, nextRetryAt: { lte: now } },
+          ] },
+          { OR: [
+            { error: null },
+            { NOT: { error: { startsWith: 'RECONCILIATION_REQUIRED:' } } },
+          ] },
+        ],
+      },
       select: { id: true }, take: 20, orderBy: { scheduledAt: 'asc' },
     });
     const results = [];
@@ -460,10 +469,20 @@ export class SocialMediaService {
     const now = new Date();
     const processingToken = randomUUID();
     const claimed = await this.prisma.socialMediaPost.updateMany({
-      where: { id: postId, attemptCount: { lt: 3 }, OR: [
-        { status: { in: [SocialPostStatus.PENDING, SocialPostStatus.READY, SocialPostStatus.FAILED] }, processingLeaseUntil: null },
-        { status: { in: [SocialPostStatus.PENDING, SocialPostStatus.READY, SocialPostStatus.FAILED] }, processingLeaseUntil: { lt: now } },
-      ] },
+      where: {
+        id: postId,
+        attemptCount: { lt: 3 },
+        AND: [
+          { OR: [
+            { status: { in: [SocialPostStatus.PENDING, SocialPostStatus.READY, SocialPostStatus.FAILED] }, processingLeaseUntil: null },
+            { status: { in: [SocialPostStatus.PENDING, SocialPostStatus.READY, SocialPostStatus.FAILED] }, processingLeaseUntil: { lt: now } },
+          ] },
+          { OR: [
+            { error: null },
+            { NOT: { error: { startsWith: 'RECONCILIATION_REQUIRED:' } } },
+          ] },
+        ],
+      },
       data: { status: SocialPostStatus.PUBLISHING, attemptCount: { increment: 1 }, lastAttemptAt: now, nextRetryAt: null, processingToken, processingLeaseUntil: new Date(Date.now() + 10 * 60_000) },
     });
     if (claimed.count !== 1) {
