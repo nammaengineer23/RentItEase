@@ -119,3 +119,83 @@ describe('SettingsService password security', () => {
     ).rejects.toThrow('Simulated transaction failure');
   });
 });
+
+
+describe('SettingsService account deletion media cleanup', () => {
+  const makeTransaction = () => ({
+    userDevice: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    refreshToken: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    otpCode: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    passwordResetToken: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    notification: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    favorite: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    appFeedback: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    review: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    userSettings: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    message: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    socialMarketingConsent: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    user: { update: jest.fn().mockResolvedValue({}) },
+  });
+
+  const runDeletion = async (photoUrl: string | null) => {
+    const tx = makeTransaction();
+    const storage = {
+      deleteImage: jest.fn().mockResolvedValue(true),
+      deleteProfileImage: jest.fn().mockResolvedValue(true),
+    };
+    const prisma: any = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'user-1',
+          role: 'USER',
+          email: 'user@example.com',
+          photoUrl,
+        }),
+      },
+      property: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      $transaction: jest.fn(async (callback: any) => callback(tx)),
+    };
+    const service = new SettingsService(prisma, storage as any);
+
+    await expect(service.deleteAccount('user-1')).resolves.toMatchObject({
+      message: 'Account deleted successfully. Personal account data was anonymized and active sessions were revoked.',
+    });
+
+    return { storage, tx, prisma };
+  };
+
+  it('deletes the stored profile image only after account anonymization succeeds', async () => {
+    const { storage, tx } = await runDeletion(
+      'profile-images/user-1/avatar.webp',
+    );
+
+    expect(tx.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'user-1' },
+        data: expect.objectContaining({ photoUrl: null }),
+      }),
+    );
+    expect(storage.deleteProfileImage).toHaveBeenCalledWith(
+      'user-1',
+      'profile-images/user-1/avatar.webp',
+    );
+  });
+
+  it('does not pass an external Google photo URL to storage deletion', async () => {
+    const { storage } = await runDeletion(
+      'https://lh3.googleusercontent.com/profile-photo',
+    );
+
+    expect(storage.deleteProfileImage).not.toHaveBeenCalled();
+  });
+
+  it('does not delete a profile object belonging to another user', async () => {
+    const { storage } = await runDeletion(
+      'profile-images/another-user/avatar.webp',
+    );
+
+    expect(storage.deleteProfileImage).not.toHaveBeenCalled();
+  });
+});
