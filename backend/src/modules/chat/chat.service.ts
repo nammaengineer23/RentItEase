@@ -44,6 +44,18 @@ export class ChatService {
       );
     }
 
+    // A new enquiry must only be opened for a listing that is currently
+    // visible to the public. Do not let callers bypass the public property
+    // detail/search visibility checks by submitting a known property ID.
+    if (
+      property.isVerified !== true ||
+      property.isAvailable !== true ||
+      (process.env.PROPERTY_MARKETPLACE_ENABLED !== 'true' &&
+        property.transactionType !== PropertyTransactionType.RENT)
+    ) {
+      throw new NotFoundException('Property not found.');
+    }
+
     if (property.ownerId === tenantId) {
       throw new BadRequestException(
         'Open Chat to reply to tenant conversations for your property.',
