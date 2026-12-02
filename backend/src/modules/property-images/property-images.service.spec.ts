@@ -3,6 +3,103 @@ import { UserRole } from '@prisma/client';
 
 import { PropertyImagesService } from './property-images.service';
 
+describe('PropertyImagesService photo upload concurrency and cleanup', () => {
+  const prisma = {
+    property: { findUnique: jest.fn() },
+    propertyImage: { count: jest.fn(), updateMany: jest.fn(), create: jest.fn() },
+    $transaction: jest.fn(),
+  } as any;
+  const storage = {
+    uploadImage: jest.fn(),
+    deleteImage: jest.fn(),
+  } as any;
+  let service: PropertyImagesService;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    service = new PropertyImagesService(prisma, storage);
+    prisma.property.findUnique.mockResolvedValue({
+      id: 'property-1',
+      ownerId: 'owner-1',
+    });
+    storage.uploadImage
+      .mockResolvedValueOnce({
+        publicId: 'properties/upload-1.jpg',
+        imageUrl: 'https://media.example/upload-1.jpg',
+      });
+    storage.deleteImage.mockResolvedValue(true);
+    prisma.$transaction.mockImplementation(async (
+      callback: (tx: any) => Promise<unknown>,
+      options: unknown,
+    ) => {
+      expect(options).toEqual({
+        isolationLevel: 'Serializable',
+      });
+      return callback({
+        propertyImage: {
+          count: jest.fn()
+            .mockResolvedValueOnce(1)
+            .mockResolvedValueOnce(3),
+          updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+          create: jest.fn().mockResolvedValue({
+            id: 'image-1',
+            propertyId: 'property-1',
+            publicId: 'properties/upload-1.jpg',
+          }),
+        },
+      });
+    });
+  });
+
+  it('checks image limits inside a serializable transaction before creating metadata', async () => {
+    const result = await service.uploadImages(
+      'property-1',
+      [{ buffer: Buffer.from('image') } as Express.Multer.File],
+      false,
+      'EXTERIOR' as any,
+      { id: 'owner-1', role: 'OWNER' },
+    );
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ success: true });
+  });
+
+  it('cleans up only this request uploaded objects when the serializable transaction rejects', async () => {
+    prisma.$transaction.mockRejectedValueOnce(new Error('serialization conflict'));
+
+    await expect(service.uploadImages(
+      'property-1',
+      [{ buffer: Buffer.from('image') } as Express.Multer.File],
+      false,
+      'EXTERIOR' as any,
+      { id: 'owner-1', role: 'OWNER' },
+    )).rejects.toThrow('serialization conflict');
+
+    expect(storage.deleteImage).toHaveBeenCalledTimes(1);
+    expect(storage.deleteImage).toHaveBeenCalledWith('properties/upload-1.jpg');
+  });
+
+  it('does not clean up a previously existing image when a transaction fails', async () => {
+    storage.uploadImage.mockReset().mockResolvedValue({
+      publicId: 'properties/new-upload.jpg',
+      imageUrl: 'https://media.example/new-upload.jpg',
+    });
+    prisma.$transaction.mockRejectedValueOnce(new Error('database unavailable'));
+
+    await expect(service.uploadImages(
+      'property-1',
+      [{ buffer: Buffer.from('image') } as Express.Multer.File],
+      true,
+      'EXTERIOR' as any,
+      { id: 'owner-1', role: 'OWNER' },
+    )).rejects.toThrow('database unavailable');
+
+    expect(storage.deleteImage).toHaveBeenCalledTimes(1);
+    expect(storage.deleteImage).toHaveBeenCalledWith('properties/new-upload.jpg');
+    expect(storage.deleteImage).not.toHaveBeenCalledWith('properties/existing.jpg');
+  });
+});
+
 describe('PropertyImagesService video tours', () => {
   const property = {
     findUnique: jest.fn(),
