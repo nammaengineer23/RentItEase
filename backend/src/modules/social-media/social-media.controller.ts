@@ -23,6 +23,7 @@ import { SocialMediaService } from './social-media.service';
 import { SocialAccountService } from './accounts/social-account.service';
 import { SocialAccountConnectionDto, SocialAccountDisconnectDto } from './dto/social-account.dto';
 import { SchedulePostDto } from './dto/schedule-post.dto';
+import { ReconcilePostDto } from './dto/reconcile-post.dto';
 
 @Controller('admin/social-media')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -123,6 +124,15 @@ export class SocialMediaController {
       actorId: req.user.id,
       scheduledAt: new Date(dto.scheduledAt),
     });
+  }
+
+  @Post('posts/:postId/reconcile')
+  reconcilePost(
+    @Param('postId') postId: string,
+    @Body() dto: ReconcilePostDto,
+    @Req() req: any,
+  ) {
+    return this.service.reconcilePost(postId, req.user.id, dto);
   }
 
   @Post('posts/:postId/retry')
