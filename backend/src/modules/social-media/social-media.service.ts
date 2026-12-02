@@ -14,6 +14,7 @@ import { SocialMediaStorageService } from './social-media.storage.service';
 import { RemotionVideoService } from './video/remotion-video.service';
 import { VideoTemplateService, PropertyVideoData } from './video/video-template.service';
 import { SocialProviderAmbiguousError } from './publishing/social-provider.errors';
+import { ReconcilePostDto, SocialReconciliationOutcome } from './dto/reconcile-post.dto';
 
 @Injectable()
 export class SocialMediaService {
@@ -34,21 +35,15 @@ export class SocialMediaService {
       generated.videoUrl,
       dto.propertyId,
     );
-    await this.storage.deleteStoredVideo(consent.preparedVideoUrl);
-    await this.prisma.socialMarketingConsent.update({
-      where: { propertyId: dto.propertyId },
-      data: {
-        preparedVideoUrl: videoRef,
-        preparedCaption: generated.caption,
-        preparedTitle: generated.videoTitle,
-        preparedAt: new Date(),
-      },
+    await this.replacePreparedVideo(dto.propertyId, consent.preparedVideoUrl, videoRef, {
+      preparedCaption: generated.caption,
+      preparedTitle: generated.videoTitle,
     });
     return { ...generated, videoUrl: await this.storage.getVideoDownloadUrl(videoRef) };
   }
 
   async usePropertyVideo(propertyId: string, actorId: string, body: { title?: string; caption?: string }) {
-    await this.requireConsent(propertyId);
+    const consent = await this.requireConsent(propertyId);
     const property = await this.prisma.property.findUnique({
       where: { id: propertyId },
       select: { videoUrl: true },
@@ -68,16 +63,9 @@ export class SocialMediaService {
     const caption = body.caption?.trim() || generated.caption;
     this.validatePlatformContent(SocialPlatform.INSTAGRAM, title, caption);
 
-    const previousPreparedVideo = await this.prisma.socialMarketingConsent.findUnique({ where: { propertyId }, select: { preparedVideoUrl: true } });
-    await this.storage.deleteStoredVideo(previousPreparedVideo?.preparedVideoUrl);
-    await this.prisma.socialMarketingConsent.update({
-      where: { propertyId },
-      data: {
-        preparedVideoUrl: videoRef,
-        preparedTitle: title,
-        preparedCaption: caption,
-        preparedAt: new Date(),
-      },
+    await this.replacePreparedVideo(propertyId, consent.preparedVideoUrl, videoRef, {
+      preparedTitle: title,
+      preparedCaption: caption,
     });
     await this.audit(propertyId, actorId, 'PROPERTY_VIDEO_REEL_GENERATED', undefined, {
       sourceVideoUrl: property.videoUrl,
@@ -103,11 +91,10 @@ export class SocialMediaService {
     const title = body.title?.trim() || property.title || 'RentItEase property tour';
     const caption = body.caption?.trim() || '';
     this.validatePlatformContent(SocialPlatform.INSTAGRAM, title, caption);
-    const previousPreparedVideo = await this.prisma.socialMarketingConsent.findUnique({ where: { propertyId }, select: { preparedVideoUrl: true } });
-    await this.storage.deleteStoredVideo(previousPreparedVideo?.preparedVideoUrl);
-    await this.prisma.socialMarketingConsent.update({
-      where: { propertyId },
-      data: { preparedVideoUrl: videoRef, preparedTitle: title, preparedCaption: caption, preparedAt: new Date() },
+    const latestConsent = await this.requireConsent(propertyId);
+    await this.replacePreparedVideo(propertyId, latestConsent.preparedVideoUrl, videoRef, {
+      preparedTitle: title,
+      preparedCaption: caption,
     });
     await this.audit(propertyId, actorId, 'PREPARED_REEL_UPLOADED', undefined, { videoRef, bytes: file.size });
     return { videoUrl: await this.storage.getVideoDownloadUrl(videoRef), videoTitle: title, caption, source: 'UPLOADED_REEL' };
@@ -130,7 +117,16 @@ export class SocialMediaService {
     });
     if (!dto.approved) {
       const cancelled = await this.prisma.socialMediaPost.updateMany({
-        where: { propertyId: dto.propertyId, status: { in: [SocialPostStatus.PENDING, SocialPostStatus.READY, SocialPostStatus.FAILED] } },
+        where: {
+          propertyId: dto.propertyId,
+          status: { in: [SocialPostStatus.PENDING, SocialPostStatus.READY, SocialPostStatus.FAILED] },
+          AND: [{
+            OR: [
+              { error: null },
+              { NOT: { error: { startsWith: 'RECONCILIATION_REQUIRED:' } } },
+            ],
+          }],
+        },
         data: { status: SocialPostStatus.CANCELLED, scheduledAt: null, nextRetryAt: null, processingToken: null, processingLeaseUntil: null },
       });
       if (cancelled.count) await this.audit(dto.propertyId, dto.ownerId, 'CONSENT_REVOKED_POSTS_CANCELLED', undefined, { count: cancelled.count });
@@ -176,14 +172,9 @@ export class SocialMediaService {
       generated.videoUrl,
       propertyId,
     );
-    await this.prisma.socialMarketingConsent.update({
-      where: { propertyId },
-      data: {
-        preparedVideoUrl: videoRef,
-        preparedCaption: generated.caption,
-        preparedTitle: generated.videoTitle,
-        preparedAt: new Date(),
-      },
+    await this.replacePreparedVideo(propertyId, consent.preparedVideoUrl, videoRef, {
+      preparedCaption: generated.caption,
+      preparedTitle: generated.videoTitle,
     });
     await this.audit(propertyId, 'system', 'REEL_AUTO_GENERATED', undefined, {
       videoRef,
@@ -344,13 +335,61 @@ export class SocialMediaService {
 
   async processDuePosts() {
     const now = new Date();
+
+    // An expired PUBLISHING lease means the worker may have died after the
+    // provider accepted the post. Never reclaim it for another publish attempt:
+    // move it to the same explicit reconciliation queue used for ambiguous
+    // provider responses.
+    const expiredPublishing = await this.prisma.socialMediaPost.findMany({
+      where: {
+        status: SocialPostStatus.PUBLISHING,
+        OR: [{ processingLeaseUntil: { lt: now } }, { processingLeaseUntil: null }],
+      },
+      select: { id: true, propertyId: true, platform: true },
+      take: 50,
+      orderBy: { processingLeaseUntil: 'asc' },
+    });
+    for (const stale of expiredPublishing) {
+      const transitioned = await this.prisma.socialMediaPost.updateMany({
+        where: {
+          id: stale.id,
+          status: SocialPostStatus.PUBLISHING,
+          OR: [{ processingLeaseUntil: { lt: now } }, { processingLeaseUntil: null }],
+        },
+        data: {
+          status: SocialPostStatus.FAILED,
+          error: 'RECONCILIATION_REQUIRED: processing lease expired; provider publication outcome is unknown.',
+          nextRetryAt: null,
+          processingToken: null,
+          processingLeaseUntil: null,
+        },
+      });
+      if (transitioned.count === 1) {
+        await this.audit(
+          stale.propertyId,
+          'system',
+          'POST_RECONCILIATION_REQUIRED',
+          stale.id,
+          { platform: stale.platform, reason: 'PROCESSING_LEASE_EXPIRED' },
+        );
+      }
+    }
+
     const candidates = await this.prisma.socialMediaPost.findMany({
-      where: { attemptCount: { lt: 3 }, OR: [
-        { status: SocialPostStatus.PENDING, scheduledAt: { lte: now } },
-        { status: SocialPostStatus.READY, scheduledAt: { lte: now } },
-        { status: SocialPostStatus.FAILED, nextRetryAt: { lte: now } },
-        { status: SocialPostStatus.PUBLISHING, processingLeaseUntil: { lt: now } },
-      ] },
+      where: {
+        attemptCount: { lt: 3 },
+        AND: [
+          { OR: [
+            { status: SocialPostStatus.PENDING, scheduledAt: { lte: now } },
+            { status: SocialPostStatus.READY, scheduledAt: { lte: now } },
+            { status: SocialPostStatus.FAILED, nextRetryAt: { lte: now } },
+          ] },
+          { OR: [
+            { error: null },
+            { NOT: { error: { startsWith: 'RECONCILIATION_REQUIRED:' } } },
+          ] },
+        ],
+      },
       select: { id: true }, take: 20, orderBy: { scheduledAt: 'asc' },
     });
     const results = [];
@@ -360,6 +399,99 @@ export class SocialMediaService {
     return results;
   }
 
+  async reconcilePost(postId: string, actorId: string, dto: ReconcilePostDto) {
+    const note = dto.note?.trim();
+    if (!note || note.length < 8) throw new BadRequestException('A reconciliation note of at least 8 characters is required.');
+
+    if (dto.outcome === SocialReconciliationOutcome.PUBLISHED && !dto.externalId?.trim()) {
+      throw new BadRequestException('The provider publication ID is required when confirming a published post.');
+    }
+    if (dto.outcome === SocialReconciliationOutcome.NOT_PUBLISHED && dto.externalId) {
+      throw new BadRequestException('Do not supply a provider publication ID when confirming that no publication exists.');
+    }
+
+    const current = await this.prisma.socialMediaPost.findUnique({ where: { id: postId } });
+    if (!current) throw new NotFoundException('Social post not found.');
+    if (current.status !== SocialPostStatus.FAILED || !current.error?.startsWith('RECONCILIATION_REQUIRED:')) {
+      throw new BadRequestException('Only posts awaiting provider reconciliation can be resolved.');
+    }
+
+    const published = dto.outcome === SocialReconciliationOutcome.PUBLISHED;
+    // Persist the resolution and its audit record together. A failed audit write
+    // must not leave an operator decision committed without its audit trail.
+    await this.prisma.$transaction(async (tx) => {
+      const resolution = await tx.socialMediaPost.updateMany({
+        where: {
+          id: postId,
+          status: SocialPostStatus.FAILED,
+          error: { startsWith: 'RECONCILIATION_REQUIRED:' },
+        },
+        data: published
+          ? {
+              status: SocialPostStatus.PUBLISHED,
+              externalId: dto.externalId!.trim(),
+              publishedAt: new Date(),
+              error: null,
+              nextRetryAt: null,
+              processingToken: null,
+              processingLeaseUntil: null,
+            }
+          : {
+              status: SocialPostStatus.FAILED,
+              error: 'MANUALLY_CONFIRMED_NOT_PUBLISHED: ' + note,
+              nextRetryAt: null,
+              processingToken: null,
+              processingLeaseUntil: null,
+            },
+      });
+      if (resolution.count !== 1) {
+        throw new BadRequestException('This post was changed by another operation; reload it before reconciling.');
+      }
+
+      await tx.socialMediaAuditEvent.create({
+        data: {
+          propertyId: current.propertyId,
+          actorId,
+          eventType: published ? 'POST_MANUALLY_CONFIRMED_PUBLISHED' : 'POST_MANUALLY_CONFIRMED_NOT_PUBLISHED',
+          postId,
+          details: {
+            platform: current.platform,
+            ...(published ? { externalId: dto.externalId!.trim() } : {}),
+            note,
+          } as Prisma.InputJsonValue,
+        },
+      });
+    });
+    const resolved = await this.prisma.socialMediaPost.findUnique({ where: { id: postId } });
+    return published ? this.withResolvedPostVideoUrl(resolved) : resolved;
+  }
+
+
+  async getReconciliationCandidates(postId: string) {
+    const post = await this.prisma.socialMediaPost.findUnique({ where: { id: postId } });
+    if (!post) throw new NotFoundException('Social post not found.');
+    if (post.status !== SocialPostStatus.FAILED || !post.error?.startsWith('RECONCILIATION_REQUIRED:')) {
+      throw new BadRequestException('Only posts awaiting provider reconciliation can be inspected.');
+    }
+    const attemptedAt = post.lastAttemptAt || post.updatedAt;
+    const after = new Date(attemptedAt.getTime() - 10 * 60 * 1000);
+    const before = new Date();
+    const candidates = await this.publishing.findRecentPublications(post.platform, { after, before });
+    const normalize = (value: string) => value.replace(/\s+/g, ' ').trim().toLocaleLowerCase();
+    const expectedCaption = normalize(post.caption || '');
+    return {
+      postId: post.id,
+      platform: post.platform,
+      lookupWindow: { after: after.toISOString(), before: before.toISOString() },
+      outcome: candidates.length ? 'CANDIDATES_FOUND' : 'NO_MATCHING_MEDIA_RETURNED',
+      warning: 'This read-only lookup is not proof of publication or non-publication. Provider indexing, permissions, pagination and caption edits can affect results. An administrator must inspect the provider record before resolving the post.',
+      candidates: candidates.map((candidate) => ({
+        ...candidate,
+        exactCaptionMatch: Boolean(expectedCaption) && normalize(candidate.text).includes(expectedCaption),
+      })),
+    };
+  }
+
   async retry(postId: string, actorId: string) {
     const post = await this.prisma.socialMediaPost.findUnique({
       where: { id: postId },
@@ -367,6 +499,8 @@ export class SocialMediaService {
     if (!post) throw new NotFoundException('Social post not found.');
     if (post.status !== SocialPostStatus.FAILED)
       throw new BadRequestException('Only failed posts can be retried.');
+    if (post.error?.startsWith('RECONCILIATION_REQUIRED:'))
+      throw new BadRequestException('This post requires provider reconciliation before it can be retried.');
     if (post.attemptCount >= post.maxAttempts)
       throw new BadRequestException('Maximum retry attempts reached.');
     return this.publishPost(postId, actorId);
@@ -383,6 +517,34 @@ export class SocialMediaService {
     if (caption.length > limits[platform]) throw new BadRequestException('Social caption exceeds the selected platform limit.');
     const hashtagCount = (caption.match(/#[A-Za-z0-9_]+/g) || []).length;
     if (hashtagCount > 30) throw new BadRequestException('Too many hashtags in social caption.');
+  }
+
+  private async replacePreparedVideo(
+    propertyId: string,
+    previousVideoRef: string | null | undefined,
+    nextVideoRef: string,
+    content: { preparedTitle?: string; preparedCaption?: string },
+  ) {
+    try {
+      await this.prisma.socialMarketingConsent.update({
+        where: { propertyId },
+        data: {
+          ...content,
+          preparedVideoUrl: nextVideoRef,
+          preparedAt: new Date(),
+        },
+      });
+    } catch (error) {
+      // The previous reference remains valid if the database update fails.
+      // Delete only the new object that was never committed as the prepared reel.
+      await this.storage.deleteStoredVideo(nextVideoRef);
+      throw error;
+    }
+
+    // Delete the old object only after the database durably references the new one.
+    if (previousVideoRef && previousVideoRef !== nextVideoRef) {
+      await this.storage.deleteStoredVideo(previousVideoRef);
+    }
   }
 
   private async requireConsent(propertyId: string) {
@@ -459,11 +621,20 @@ export class SocialMediaService {
     const now = new Date();
     const processingToken = randomUUID();
     const claimed = await this.prisma.socialMediaPost.updateMany({
-      where: { id: postId, attemptCount: { lt: 3 }, OR: [
-        { status: { in: [SocialPostStatus.PENDING, SocialPostStatus.READY, SocialPostStatus.FAILED] }, processingLeaseUntil: null },
-        { status: { in: [SocialPostStatus.PENDING, SocialPostStatus.READY, SocialPostStatus.FAILED] }, processingLeaseUntil: { lt: now } },
-        { status: SocialPostStatus.PUBLISHING, processingLeaseUntil: { lt: now } },
-      ] },
+      where: {
+        id: postId,
+        attemptCount: { lt: 3 },
+        AND: [
+          { OR: [
+            { status: { in: [SocialPostStatus.PENDING, SocialPostStatus.READY, SocialPostStatus.FAILED] }, processingLeaseUntil: null },
+            { status: { in: [SocialPostStatus.PENDING, SocialPostStatus.READY, SocialPostStatus.FAILED] }, processingLeaseUntil: { lt: now } },
+          ] },
+          { OR: [
+            { error: null },
+            { NOT: { error: { startsWith: 'RECONCILIATION_REQUIRED:' } } },
+          ] },
+        ],
+      },
       data: { status: SocialPostStatus.PUBLISHING, attemptCount: { increment: 1 }, lastAttemptAt: now, nextRetryAt: null, processingToken, processingLeaseUntil: new Date(Date.now() + 10 * 60_000) },
     });
     if (claimed.count !== 1) {
@@ -474,33 +645,89 @@ export class SocialMediaService {
     const post = await this.prisma.socialMediaPost.findUnique({ where: { id: postId } });
     if (!post) throw new NotFoundException('Social post not found.');
     let filePath: string | undefined;
+    let providerAccepted = false;
+    let publicationPersisted = false;
     try {
       const consent = await this.prisma.socialMarketingConsent.findUnique({ where: { propertyId: post.propertyId } });
       if (!consent?.approved) throw new BadRequestException('Owner marketing consent has been revoked or is missing.');
       if (!consent.preparedVideoUrl) throw new BadRequestException('No prepared reel is available. Generate and review the reel before publishing.');
-      try {
-        let providerVideoUrl: string | undefined;
-        if (post.platform === SocialPlatform.YOUTUBE) {
-          filePath = await this.storage.downloadVideo(consent.preparedVideoUrl, post.propertyId);
-        } else {
-          // Meta fetches the video asynchronously from this temporary signed URL.
-          providerVideoUrl = await this.storage.getVideoDownloadUrl(consent.preparedVideoUrl);
-        }
-        const published = await this.publishing.publish(post.platform as any, { videoUrl: providerVideoUrl, filePath, caption: post.caption || consent.preparedCaption || '', title: consent.preparedTitle || 'RentItEase property tour' });
-        const saved = await this.prisma.socialMediaPost.updateMany({ where: { id: postId, processingToken }, data: { status: SocialPostStatus.PUBLISHED, videoUrl: consent.preparedVideoUrl, externalId: published.externalId, publishedAt: new Date(), error: null, processingToken: null, processingLeaseUntil: null } });
-        if (saved.count !== 1) throw new BadRequestException('Publication claim expired before completion.');
-        const result = await this.prisma.socialMediaPost.findUnique({ where: { id: postId } });
-        await this.audit(post.propertyId, actorId, 'POST_PUBLISHED', postId, { platform: post.platform, externalId: published.externalId });
-        return this.withResolvedPostVideoUrl(result);
-      } finally { await this.storage.cleanupTempFile(filePath); }
+
+      // Persist the exact stable video reference before contacting the provider.
+      // Reconciliation must know which asset was submitted even if consent changes.
+      const videoReferenceSaved = await this.prisma.socialMediaPost.updateMany({
+        where: { id: postId, status: SocialPostStatus.PUBLISHING, processingToken },
+        data: { videoUrl: consent.preparedVideoUrl },
+      });
+      if (videoReferenceSaved.count !== 1) {
+        throw new BadRequestException('The publishing claim was lost before the provider request; no publication was attempted.');
+      }
+
+      let providerVideoUrl: string | undefined;
+      if (post.platform === SocialPlatform.YOUTUBE) {
+        filePath = await this.storage.downloadVideo(consent.preparedVideoUrl, post.propertyId);
+      } else {
+        // Meta fetches the video asynchronously from this temporary signed URL.
+        providerVideoUrl = await this.storage.getVideoDownloadUrl(consent.preparedVideoUrl);
+      }
+      const published = await this.publishing.publish(post.platform as any, {
+        videoUrl: providerVideoUrl,
+        filePath,
+        caption: post.caption || consent.preparedCaption || '',
+        title: consent.preparedTitle || 'RentItEase property tour',
+      });
+      // From this point on, a provider-side publication may exist. Any failure
+      // before its ID is durably stored must require reconciliation, never retry.
+      providerAccepted = true;
+      const saved = await this.prisma.socialMediaPost.updateMany({
+        where: { id: postId, processingToken },
+        data: {
+          status: SocialPostStatus.PUBLISHED,
+          videoUrl: consent.preparedVideoUrl,
+          externalId: published.externalId,
+          publishedAt: new Date(),
+          error: null,
+          nextRetryAt: null,
+          processingToken: null,
+          processingLeaseUntil: null,
+        },
+      });
+      if (saved.count !== 1) throw new SocialProviderAmbiguousError('Provider published the post, but the database publication claim could not be confirmed.');
+      publicationPersisted = true;
+      const result = await this.prisma.socialMediaPost.findUnique({ where: { id: postId } });
+      await this.audit(post.propertyId, actorId, 'POST_PUBLISHED', postId, {
+        platform: post.platform,
+        externalId: published.externalId,
+      });
+      return this.withResolvedPostVideoUrl(result);
     } catch (error) {
+      // Once PUBLISHED is persisted, a later read/audit/cleanup error must not
+      // downgrade the post to FAILED or make a second provider upload possible.
+      if (publicationPersisted) throw new BadRequestException(post.platform + ' was published, but post-processing failed.');
       const raw = error instanceof Error ? error.message : 'Social provider failure.';
       const message = raw.replace(/https?:\/\/\S+/g, '[redacted-url]').slice(0, 500);
-      const ambiguous = error instanceof SocialProviderAmbiguousError;
-      const retryAt = !ambiguous && post.attemptCount < post.maxAttempts ? new Date(Date.now() + Math.min(60 * 60_000, 2 ** post.attemptCount * 60_000)) : null;
-      await this.prisma.socialMediaPost.updateMany({ where: { id: postId, processingToken }, data: { status: SocialPostStatus.FAILED, error: ambiguous ? 'RECONCILIATION_REQUIRED: ' + message : message, nextRetryAt: retryAt, processingToken: null, processingLeaseUntil: null } });
-      await this.audit(post.propertyId, actorId, 'POST_FAILED', postId, { attemptCount: post.attemptCount, retryAt: retryAt?.toISOString(), message });
+      const ambiguous = providerAccepted || error instanceof SocialProviderAmbiguousError;
+      const retryAt = !ambiguous && post.attemptCount < post.maxAttempts
+        ? new Date(Date.now() + Math.min(60 * 60_000, 2 ** post.attemptCount * 60_000))
+        : null;
+      await this.prisma.socialMediaPost.updateMany({
+        where: { id: postId, processingToken },
+        data: {
+          status: SocialPostStatus.FAILED,
+          error: ambiguous ? 'RECONCILIATION_REQUIRED: ' + message : message,
+          nextRetryAt: retryAt,
+          processingToken: null,
+          processingLeaseUntil: null,
+        },
+      });
+      await this.audit(post.propertyId, actorId, ambiguous ? 'POST_RECONCILIATION_REQUIRED' : 'POST_FAILED', postId, {
+        attemptCount: post.attemptCount,
+        retryAt: retryAt?.toISOString(),
+        message,
+        providerAccepted,
+      });
       throw new BadRequestException(post.platform + ' publish failed.');
+    } finally {
+      await this.storage.cleanupTempFile(filePath);
     }
   }
 

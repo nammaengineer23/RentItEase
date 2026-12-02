@@ -35,4 +35,15 @@ export class PublishingService {
         });
     }
   }
+  async findRecentPublications(platform: PublishPlatform, params: { after: Date; before: Date }) {
+    switch (platform) {
+      case 'INSTAGRAM':
+        return this.instagram.findRecentPublications(params);
+      case 'FACEBOOK':
+        return this.facebook.findRecentPublications(params);
+      case 'YOUTUBE':
+        return this.youtube.findRecentPublications(params);
+    }
+  }
+
 }
