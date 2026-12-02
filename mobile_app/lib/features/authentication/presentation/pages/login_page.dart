@@ -41,7 +41,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
   Future<void> _googleLogin() async {
     final provider = ref.read(authenticationProvider);
-    final success = await provider.signInWithGoogle();
+    final success = await provider.signInWithGoogle(createAccount: false);
 
     if (!mounted) return;
     if (success) {
