@@ -102,8 +102,55 @@ import { AppCheckGuard } from './firebase/app-check.guard';
           otherwise: Joi.optional(),
         }),
 
-        // Firebase is the only implemented storage adapter. Reject stale R2 config rather than silently writing to Firebase.
-        STORAGE_DRIVER: Joi.string().valid('firebase').default('firebase'),
+        // Property media has an isolated provider selector. Other media domains
+        // (profile images, chat attachments, and social assets) remain unchanged.
+        PROPERTY_MEDIA_STORAGE_PROVIDER: Joi.string()
+          .valid('firebase', 'r2')
+          .default('firebase'),
+
+        // R2 credentials are mandatory only when property media explicitly uses R2.
+        // Endpoint is pinned to the Cloudflare account endpoint; public/custom
+        // endpoints are intentionally unsupported.
+        R2_ACCOUNT_ID: Joi.string()
+          .pattern(/^[a-f0-9]{32}$/)
+          .when('PROPERTY_MEDIA_STORAGE_PROVIDER', {
+            is: 'r2',
+            then: Joi.required(),
+            otherwise: Joi.optional(),
+          }),
+        R2_ENDPOINT: Joi.string()
+          .pattern(/^https:\/\/[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/)
+          .when('PROPERTY_MEDIA_STORAGE_PROVIDER', {
+            is: 'r2',
+            then: Joi.required(),
+            otherwise: Joi.optional(),
+          }),
+        R2_BUCKET_NAME: Joi.string()
+          .pattern(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/)
+          .when('PROPERTY_MEDIA_STORAGE_PROVIDER', {
+            is: 'r2',
+            then: Joi.required(),
+            otherwise: Joi.optional(),
+          }),
+        R2_ACCESS_KEY_ID: Joi.string()
+          .min(1)
+          .when('PROPERTY_MEDIA_STORAGE_PROVIDER', {
+            is: 'r2',
+            then: Joi.required(),
+            otherwise: Joi.optional(),
+          }),
+        R2_SECRET_ACCESS_KEY: Joi.string()
+          .min(1)
+          .when('PROPERTY_MEDIA_STORAGE_PROVIDER', {
+            is: 'r2',
+            then: Joi.required(),
+            otherwise: Joi.optional(),
+          }),
+        PROPERTY_MEDIA_SIGNED_URL_TTL_SECONDS: Joi.number()
+          .integer()
+          .min(60)
+          .max(900)
+          .default(600),
 
         SOCIAL_AUTOMATION_MODE: Joi.string()
           .valid('DISABLED', 'GENERATE_ONLY')
