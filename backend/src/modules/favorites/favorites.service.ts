@@ -6,9 +6,14 @@ import {
 
 import { PrismaService } from '../../database/prisma.service';
 import { serializePrisma } from '../../common/utils/prisma-response.util';
+import { PropertyTransactionType } from '@prisma/client';
 
 @Injectable()
 export class FavoritesService {
+  private marketplaceEnabled(): boolean {
+    return process.env.PROPERTY_MARKETPLACE_ENABLED === 'true';
+  }
+
   constructor(
     private readonly prisma: PrismaService,
   ) {}
@@ -27,6 +32,9 @@ export class FavoritesService {
           id: propertyId,
           isVerified: true,
           isAvailable: true,
+          ...(!this.marketplaceEnabled()
+            ? { transactionType: PropertyTransactionType.RENT }
+            : {}),
         },
       });
 
@@ -76,6 +84,15 @@ return {
       await this.prisma.favorite.findMany({
         where: {
           userId: user.id,
+          property: {
+            is: {
+              isVerified: true,
+              isAvailable: true,
+              ...(!this.marketplaceEnabled()
+                ? { transactionType: PropertyTransactionType.RENT }
+                : {}),
+            },
+          },
         },
 
         include: {
