@@ -91,6 +91,8 @@ describe('SocialMediaService social publishing security', () => {
     expect(publishing.publish).toHaveBeenCalledWith('INSTAGRAM', expect.objectContaining({
       videoUrl: 'https://signed.example/reel.mp4',
     }));
+    expect(prisma.socialMediaPost.updateMany.mock.invocationCallOrder[1])
+      .toBeLessThan(publishing.publish.mock.invocationCallOrder[0]);
     expect(prisma.socialMediaPost.updateMany).toHaveBeenNthCalledWith(2,
       expect.objectContaining({
         where: expect.objectContaining({ status: 'PUBLISHING' }),
