@@ -356,6 +356,32 @@ describe('SocialMediaService social publishing security', () => {
     expect(publishing.publish).not.toHaveBeenCalled();
   });
 
+  it('moves legacy PUBLISHING records with no lease into reconciliation', async () => {
+    prisma.socialMediaPost.findMany
+      .mockResolvedValueOnce([{
+        id: 'legacy-stale-post', propertyId: 'property-1', platform: 'FACEBOOK',
+      }])
+      .mockResolvedValueOnce([]);
+    prisma.socialMediaPost.updateMany.mockResolvedValue({ count: 1 });
+    prisma.socialMediaAuditEvent.create.mockResolvedValue({});
+
+    await service.processDuePosts();
+
+    expect(prisma.socialMediaPost.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        id: 'legacy-stale-post',
+        status: 'PUBLISHING',
+        OR: [{ processingLeaseUntil: { lt: expect.any(Date) } }, { processingLeaseUntil: null }],
+      }),
+      data: expect.objectContaining({
+        status: 'FAILED',
+        error: expect.stringMatching(/^RECONCILIATION_REQUIRED:/),
+        nextRetryAt: null,
+      }),
+    }));
+    expect(publishing.publish).not.toHaveBeenCalled();
+  });
+
   it('does not overwrite a lease that was renewed or claimed by another worker', async () => {
     prisma.socialMediaPost.findMany
       .mockResolvedValueOnce([{
