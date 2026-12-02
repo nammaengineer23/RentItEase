@@ -36,11 +36,10 @@ describe('PropertyImagesService photo upload concurrency and cleanup', () => {
       id: 'property-1',
       ownerId: 'owner-1',
     });
-    storage.uploadImage
-      .mockResolvedValueOnce({
-        publicId: 'properties/upload-1.jpg',
-        imageUrl: 'https://media.example/upload-1.jpg',
-      });
+    storage.uploadImage.mockResolvedValue({
+      publicId: 'properties/upload-1.jpg',
+      imageUrl: 'https://media.example/upload-1.jpg',
+    });
     storage.deleteImage.mockResolvedValue(true);
     prisma.$transaction.mockImplementation(async (
       callback: (tx: any) => Promise<unknown>,
