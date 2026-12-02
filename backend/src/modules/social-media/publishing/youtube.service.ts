@@ -31,4 +31,44 @@ export class YouTubeService {
       throw new Error(status === 429 ? 'YouTube rate limit rejected the upload; retry may be attempted later.' : 'YouTube provider rejected the upload.');
     }
   }
+  async findRecentPublications(params: { after: Date; before: Date }) {
+    const clientId = process.env.YOUTUBE_CLIENT_ID;
+    const clientSecret = process.env.YOUTUBE_CLIENT_SECRET;
+    const credentials = await this.accounts.getCredentials('YOUTUBE', { refreshToken: process.env.YOUTUBE_REFRESH_TOKEN });
+    if (!clientId || !clientSecret || !credentials.refreshToken) {
+      throw new ServiceUnavailableException('YouTube publishing is not configured.');
+    }
+    try {
+      const oauth2Client = new google.auth.OAuth2(clientId, clientSecret, process.env.YOUTUBE_REDIRECT_URI);
+      oauth2Client.setCredentials({ refresh_token: credentials.refreshToken });
+      const youtube = google.youtube({ version: 'v3', auth: oauth2Client });
+      const channel = await youtube.channels.list({ part: ['contentDetails'], mine: true });
+      const uploadsPlaylistId = channel.data.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
+      if (!uploadsPlaylistId) throw new ServiceUnavailableException('YouTube uploads playlist is unavailable.');
+      const playlist = await youtube.playlistItems.list({
+        part: ['snippet', 'contentDetails'], playlistId: uploadsPlaylistId, maxResults: 50,
+      });
+      const recent = (playlist.data.items || []).filter((item) => {
+        const publishedAt = item.snippet?.publishedAt;
+        if (!publishedAt || !item.contentDetails?.videoId) return false;
+        const date = new Date(publishedAt);
+        return Number.isFinite(date.getTime()) && date >= params.after && date <= params.before;
+      });
+      const ids = recent.map((item) => item.contentDetails!.videoId!).filter(Boolean);
+      if (!ids.length) return [];
+      const videos = await youtube.videos.list({ part: ['snippet', 'status'], id: ids });
+      return (videos.data.items || []).filter((item) => item.id && item.snippet?.publishedAt)
+        .map((item) => ({
+          externalId: item.id!,
+          text: [item.snippet?.title, item.snippet?.description].filter(Boolean).join('\n'),
+          createdAt: item.snippet!.publishedAt!,
+          url: 'https://www.youtube.com/watch?v=' + item.id,
+          privacyStatus: item.status?.privacyStatus,
+        }));
+    } catch (error) {
+      if (error instanceof ServiceUnavailableException) throw error;
+      throw new ServiceUnavailableException('YouTube reconciliation lookup is unavailable.');
+    }
+  }
+
 }
