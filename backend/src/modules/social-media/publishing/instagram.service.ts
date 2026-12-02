@@ -8,21 +8,22 @@ export class InstagramService {
   constructor(private readonly accounts: SocialAccountService) {}
 
   private async request(url: string, body: URLSearchParams) {
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 15_000);
-      try {
-        const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body, signal: controller.signal });
-        const payload = await response.json().catch(() => ({})) as { id?: string };
-        if (response.ok) return payload;
-        if (response.status !== 429 && response.status < 500) throw new Error('Instagram provider rejected the request.');
-        if (attempt === 3) throw new Error('Instagram provider unavailable.');
-      } catch (error) {
-        if (attempt === 3) throw new SocialProviderAmbiguousError('Instagram request may have reached the provider without a definitive response.');
-      } finally { clearTimeout(timer); }
-      await new Promise((resolve) => setTimeout(resolve, attempt * 500));
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15_000);
+    try {
+      const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body, signal: controller.signal });
+      const payload = await response.json().catch(() => ({})) as { id?: string };
+      if (response.ok) return payload;
+      if (response.status >= 500) throw new SocialProviderAmbiguousError('Instagram request may have been processed despite the server error.');
+      if (response.status === 429) throw new Error('Instagram rate limit rejected the request; retry may be attempted later.');
+      throw new Error('Instagram provider rejected the request.');
+    } catch (error) {
+      if (error instanceof SocialProviderAmbiguousError) throw error;
+      if (error instanceof Error && (error.message.startsWith('Instagram provider rejected') || error.message.startsWith('Instagram rate limit'))) throw error;
+      throw new SocialProviderAmbiguousError('Instagram request outcome is unknown; reconcile before retrying.');
+    } finally {
+      clearTimeout(timer);
     }
-    throw new Error('Instagram provider unavailable.');
   }
 
   async publish(params: { videoUrl: string; caption: string }): Promise<{ externalId: string; url?: string }> {
@@ -34,9 +35,9 @@ export class InstagramService {
     if (!accessToken || !instagramUserId) throw new ServiceUnavailableException('Instagram publishing is not configured.');
     const base = 'https://graph.facebook.com/' + this.graphVersion;
     const creation = await this.request(base + '/' + instagramUserId + '/media', new URLSearchParams({ media_type: 'REELS', video_url: params.videoUrl, caption: params.caption, access_token: accessToken }));
-    if (!creation.id) throw new Error('Instagram media container creation failed.');
+    if (!creation.id) throw new SocialProviderAmbiguousError('Instagram container creation returned no ID; reconcile before retrying.');
     const published = await this.request(base + '/' + instagramUserId + '/media_publish', new URLSearchParams({ creation_id: creation.id, access_token: accessToken }));
-    if (!published.id) throw new Error('Instagram media publish failed.');
+    if (!published.id) throw new SocialProviderAmbiguousError('Instagram publish returned no ID; reconcile before retrying.');
     return { externalId: published.id };
   }
 }
