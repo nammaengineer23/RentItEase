@@ -12,7 +12,7 @@ import { tmpdir } from 'os';
 import { extname, join } from 'path';
 import { promisify } from 'util';
 
-import { PropertyImageSection, UserRole } from '@prisma/client';
+import { Prisma, PropertyImageSection, UserRole } from '@prisma/client';
 
 import { PrismaService } from '../../database/prisma.service';
 import { StorageService } from '../../storage/storage.service';
@@ -57,14 +57,6 @@ export class PropertyImagesService {
       }
     }
 
-    const [currentSectionCount, currentCount] = await Promise.all([
-      this.prisma.propertyImage.count({ where: { propertyId, section } }),
-      this.prisma.propertyImage.count({ where: { propertyId } }),
-    ]);
-    if (currentSectionCount + files.length > 2) {
-      throw new BadRequestException(`${section} can have a maximum of 2 images. Currently ${currentSectionCount} image(s) exist.`);
-    }
-
     const uploaded: Array<{ publicId: string; imageUrl: string }> = [];
     try {
       // Upload objects first; only then atomically update the primary flag and metadata.
@@ -73,6 +65,19 @@ export class PropertyImagesService {
       }
 
       const images = await this.prisma.$transaction(async (tx) => {
+        // Recheck limits inside a serializable transaction. The earlier
+        // request-level check allowed two concurrent uploads to exceed either
+        // the per-section cap or the property-wide ordering count.
+        const [currentSectionCount, currentCount] = await Promise.all([
+          tx.propertyImage.count({ where: { propertyId, section } }),
+          tx.propertyImage.count({ where: { propertyId } }),
+        ]);
+        if (currentSectionCount + files.length > 2) {
+          throw new BadRequestException(
+            `${section} can have a maximum of 2 images. Currently ${currentSectionCount} image(s) exist.`,
+          );
+        }
+
         if (isPrimary) {
           await tx.propertyImage.updateMany({
             where: { propertyId, isPrimary: true },
@@ -93,6 +98,8 @@ export class PropertyImagesService {
           }));
         }
         return created;
+      }, {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
       });
 
       return { success: true, message: 'Images uploaded successfully.', section, images };
