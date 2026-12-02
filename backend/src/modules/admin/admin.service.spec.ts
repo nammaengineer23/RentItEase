@@ -122,6 +122,24 @@ describe('AdminService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('rejects role values outside the UserRole enum before opening a transaction', async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'admin-1',
+      role: UserRole.ADMIN,
+      isActive: true,
+      deletedAt: null,
+    });
+    const service = new AdminService(
+      prisma,
+      socialMediaService as any,
+      audit as any,
+    );
+    await expect(
+      service.updateUserRole('tenant-1', 'SUPERUSER' as UserRole, 'admin-1', context),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('prevents direct admin role changes from granting Owner access', async () => {
     prisma.user.findUnique.mockResolvedValue({
       id: 'admin-1',
@@ -319,6 +337,27 @@ describe('AdminService', () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+
+  it('rejects approval when the actor is inactive at transaction time', async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'admin-1',
+      role: UserRole.ADMIN,
+      isActive: false,
+      deletedAt: null,
+    });
+    const service = new AdminService(
+      prisma,
+      socialMediaService as any,
+      audit as any,
+    );
+
+    await expect(
+      service.approveProperty('property-1', 'admin-1', context),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.property.findUnique).not.toHaveBeenCalled();
+    expect(prisma.property.update).not.toHaveBeenCalled();
+    expect(prisma.user.update).not.toHaveBeenCalled();
   });
 
   it('rejects approval of a draft without promoting its owner', async () => {
