@@ -24,6 +24,7 @@ import {
 
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
+import { extname } from 'path';
 
 import { PropertyImageSection } from '@prisma/client';
 
@@ -135,11 +136,17 @@ export class PropertyImagesController {
           'video/quicktime',
           'video/x-m4v',
         ];
-        const allowed = allowedMimeTypes.includes(file.mimetype);
+        const allowedExtensions = ['.mp4', '.mov', '.m4v'];
+        const extension = extname(file.originalname).toLowerCase();
+        const allowed =
+          allowedMimeTypes.includes(file.mimetype) &&
+          allowedExtensions.includes(extension);
         callback(
           allowed
             ? null
-            : new Error('Only MP4, MOV and M4V videos are allowed.'),
+            : new BadRequestException(
+                'Only MP4, MOV and M4V videos are allowed.',
+              ),
           allowed,
         );
       },
