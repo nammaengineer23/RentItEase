@@ -65,6 +65,9 @@ export class YouTubeService {
         pageToken = playlist.data.nextPageToken || undefined;
         if (!pageToken || hasOlderThanWindow) break;
       }
+      if (pageToken) {
+        throw new ServiceUnavailableException('YouTube reconciliation exceeded the safe pagination limit; results are incomplete.');
+      }
       const recent = recentItems.filter((item) => {
         const publishedAt = item.snippet?.publishedAt;
         if (!publishedAt || !item.contentDetails?.videoId) return false;
