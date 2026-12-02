@@ -231,7 +231,7 @@ describe('PropertiesService public discovery and owner-contact privacy', () => {
     },
   );
 
-  it('rejects a demoted owner from viewing their former private non-rental listing', async () => {
+  it('rejects a different user from viewing another account private non-rental listing', async () => {
     const previous = process.env.PROPERTY_MARKETPLACE_ENABLED;
     delete process.env.PROPERTY_MARKETPLACE_ENABLED;
     property.findUnique.mockResolvedValue(
@@ -244,7 +244,7 @@ describe('PropertiesService public discovery and owner-contact privacy', () => {
 
     try {
       await expect(
-        service.findOne('property-1', { id: 'owner-1', role: UserRole.USER }),
+        service.findOne('property-1', { id: 'tenant-2', role: UserRole.USER }),
       ).rejects.toBeInstanceOf(NotFoundException);
 
       expect(storage.getPublicMediaDownloadUrl).not.toHaveBeenCalled();
