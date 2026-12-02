@@ -145,7 +145,7 @@ export class SettingsService {
   async deleteAccount(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, role: true, email: true },
+      select: { id: true, role: true, email: true, photoUrl: true },
     });
 
     if (!user) {
@@ -157,6 +157,20 @@ export class SettingsService {
         'Administrator accounts must be deactivated through the admin security workflow.',
       );
     }
+
+    // Only delete a profile object that belongs to this exact user. External
+    // Google photo URLs and malformed/legacy references are never passed to
+    // the profile-image storage deletion API.
+    const profileImagePrefix = `profile-images/${userId}/`;
+    const profileImageObjectKey =
+      typeof user.photoUrl === 'string' &&
+      user.photoUrl.startsWith(profileImagePrefix) &&
+      /^[A-Za-z0-9._-]{1,255}$/.test(
+        user.photoUrl.slice(profileImagePrefix.length),
+      ) &&
+      !user.photoUrl.includes('..')
+        ? user.photoUrl
+        : null;
 
     const anonymizedEmail = `deleted+${user.id}@redacted.rentitease.invalid`;
     const anonymizedPasswordHash = await bcrypt.hash(randomUUID(), 10);
@@ -221,6 +235,12 @@ export class SettingsService {
     await Promise.allSettled(
       storageObjectIds.map((publicId) => this.storageService.deleteImage(publicId)),
     );
+
+    if (profileImageObjectKey) {
+      await Promise.allSettled([
+        this.storageService.deleteProfileImage(userId, profileImageObjectKey),
+      ]);
+    }
 
     return {
       message: 'Account deleted successfully. Personal account data was anonymized and active sessions were revoked.',
