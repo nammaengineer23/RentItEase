@@ -302,13 +302,36 @@ describe('SocialMediaService social publishing security', () => {
     expect(publishing.publish).not.toHaveBeenCalled();
   });
 
-  it('does not automatically reclaim expired PUBLISHING leases', async () => {
+  it('does not automatically reclaim expired PUBLISHING leases or schedule reconciliation-required posts', async () => {
     prisma.socialMediaPost.findMany.mockResolvedValue([]);
 
     await service.processDuePosts();
 
     const where = prisma.socialMediaPost.findMany.mock.calls[0][0].where;
-    expect(where.OR.some((candidate: any) => candidate.status === 'PUBLISHING')).toBe(false);
+    expect(where.AND[0].OR.some((candidate: any) => candidate.status === 'PUBLISHING')).toBe(false);
+    expect(where.AND[1].OR).toEqual([
+      { error: null },
+      { NOT: { error: { startsWith: 'RECONCILIATION_REQUIRED:' } } },
+    ]);
+  });
+
+  it('rejects reconciliation-required posts in the atomic publish claim', async () => {
+    prisma.socialMediaPost.updateMany.mockResolvedValue({ count: 0 });
+    prisma.socialMediaPost.findUnique.mockResolvedValue({
+      id: 'post-ambiguous',
+      status: 'FAILED',
+      error: 'RECONCILIATION_REQUIRED: provider response was ambiguous',
+    });
+
+    await expect((service as any).publishPost('post-ambiguous', 'admin-1'))
+      .rejects.toThrow('already being processed or is not eligible');
+
+    const claimWhere = prisma.socialMediaPost.updateMany.mock.calls[0][0].where;
+    expect(claimWhere.AND[1].OR).toEqual([
+      { error: null },
+      { NOT: { error: { startsWith: 'RECONCILIATION_REQUIRED:' } } },
+    ]);
+    expect(publishing.publish).not.toHaveBeenCalled();
   });
 
   it('marks provider acceptance followed by persistence failure as reconciliation-required', async () => {
