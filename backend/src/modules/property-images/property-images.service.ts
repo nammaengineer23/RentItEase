@@ -147,6 +147,9 @@ export class PropertyImagesService {
         'The property video must not exceed 100 MB.',
       );
     }
+    if (property.videoStorageProvider === 'R2') {
+      throw new ConflictException('This video is stored in R2. R2 replacement support is not enabled yet.');
+    }
     if (property.videoPublicId && !property.videoPublicId.startsWith('property-videos/')) {
       throw new ConflictException('This video uses a legacy storage key. Complete the controlled storage migration before replacing it.');
     }
@@ -207,6 +210,9 @@ export class PropertyImagesService {
       throw new ForbiddenException(
         'You are not allowed to delete this property video.',
       );
+    }
+    if (property.videoStorageProvider === 'R2') {
+      throw new ConflictException('This video is stored in R2. R2 deletion support is not enabled yet.');
     }
 
     // Clear the database reference first. If object deletion subsequently
@@ -269,12 +275,18 @@ export class PropertyImagesService {
         },
       ],
     });
-    const imagesWithFreshUrls = await Promise.all(images.map(async (image) => ({
-      ...image,
-      imageUrl: image.publicId?.startsWith('properties/')
-        ? await this.storageService.getPublicMediaDownloadUrl(image.publicId)
-        : image.imageUrl,
-    })));
+    const imagesWithFreshUrls = await Promise.all(images.map(async (image) => {
+      if (image.storageProvider === 'R2') {
+        return { ...image, imageUrl: null };
+      }
+
+      return {
+        ...image,
+        imageUrl: image.publicId?.startsWith('properties/')
+          ? await this.storageService.getPublicMediaDownloadUrl(image.publicId)
+          : image.imageUrl,
+      };
+    }));
 
     return {
       success: true,
@@ -421,6 +433,9 @@ export class PropertyImagesService {
 
     if (!image) {
       throw new NotFoundException('Image not found for this property.');
+    }
+    if (image.storageProvider === 'R2') {
+      throw new ConflictException('This image is stored in R2. R2 deletion support is not enabled yet.');
     }
 
     // Delete the row and promote a replacement primary in one transaction.
