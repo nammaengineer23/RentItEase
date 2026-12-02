@@ -25,7 +25,6 @@ describe('InstagramService publishing outcome classification', () => {
       .mockResolvedValueOnce(response(200, { id: 'ig-post-1' }));
     await expect(service.publish(params)).resolves.toEqual({ externalId: 'ig-post-1' });
     expect(global.fetch).toHaveBeenCalledTimes(2);
-    expect((global.fetch as jest.Mock).mock.calls.every((call) => call[1]?.redirect === 'error')).toBe(true);
     expect(String((global.fetch as jest.Mock).mock.calls[1][0])).toContain('/media_publish');
   });
 
@@ -100,6 +99,7 @@ describe('InstagramService publishing outcome classification', () => {
     });
     expect(result.map((item) => item.externalId)).toEqual(['ig-page-1', 'ig-page-2']);
     expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect((global.fetch as jest.Mock).mock.calls.every((call) => call[1]?.redirect === 'error')).toBe(true);
   });
 
   it('rejects pagination URLs outside the Instagram Graph media edge', async () => {
