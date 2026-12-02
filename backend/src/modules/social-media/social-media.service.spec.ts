@@ -425,4 +425,56 @@ describe('SocialMediaService social publishing security', () => {
     expect(prisma.socialMediaPost.updateMany.mock.calls[1][0].data.status).toBe('PUBLISHED');
   });
 
+  it('persists a replacement prepared reel before deleting the previously referenced video', async () => {
+    const events: string[] = [];
+    prisma.socialMarketingConsent.findUnique.mockResolvedValue({
+      approved: true,
+      preparedVideoUrl: 'old-video-ref',
+    });
+    remotion.generate.mockResolvedValue({
+      videoUrl: 'https://render.example/new.mp4',
+      caption: 'new caption',
+      videoTitle: 'new title',
+      durationSeconds: 30,
+    });
+    storage.importRemoteVideo.mockResolvedValue('new-video-ref');
+    prisma.socialMarketingConsent.update.mockImplementation(async () => {
+      events.push('persist');
+      return {};
+    });
+    storage.deleteStoredVideo.mockImplementation(async (ref: string) => {
+      events.push('delete:' + ref);
+    });
+
+    await service.generate({ propertyId: 'property-1' } as any);
+
+    expect(events).toEqual(['persist', 'delete:old-video-ref']);
+    expect(prisma.socialMarketingConsent.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { propertyId: 'property-1' },
+      data: expect.objectContaining({ preparedVideoUrl: 'new-video-ref' }),
+    }));
+  });
+
+  it('keeps the old prepared video and cleans up the new upload when replacement persistence fails', async () => {
+    prisma.socialMarketingConsent.findUnique.mockResolvedValue({
+      approved: true,
+      preparedVideoUrl: 'old-video-ref',
+    });
+    remotion.generate.mockResolvedValue({
+      videoUrl: 'https://render.example/new.mp4',
+      caption: 'new caption',
+      videoTitle: 'new title',
+      durationSeconds: 30,
+    });
+    storage.importRemoteVideo.mockResolvedValue('new-video-ref');
+    prisma.socialMarketingConsent.update.mockRejectedValue(new Error('database unavailable'));
+
+    await expect(service.generate({ propertyId: 'property-1' } as any))
+      .rejects.toThrow('database unavailable');
+
+    expect(storage.deleteStoredVideo).toHaveBeenCalledTimes(1);
+    expect(storage.deleteStoredVideo).toHaveBeenCalledWith('new-video-ref');
+    expect(storage.deleteStoredVideo).not.toHaveBeenCalledWith('old-video-ref');
+  });
+
 });
