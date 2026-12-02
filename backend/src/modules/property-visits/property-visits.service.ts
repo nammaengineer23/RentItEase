@@ -5,7 +5,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
-import { NotificationType, UserRole, VisitStatus } from '@prisma/client';
+import {
+  NotificationType,
+  PropertyTransactionType,
+  UserRole,
+  VisitStatus,
+} from '@prisma/client';
 
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -43,6 +48,14 @@ export class PropertyVisitsService {
     if (!property.isVerified || !property.isAvailable) {
       throw new BadRequestException(
         'This property is not available for visits.',
+      );
+    }
+
+    // Visit scheduling belongs to the existing house-rental flow. Sale,
+    // lease, and site listings use the separate marketplace enquiry flow.
+    if (property.transactionType !== PropertyTransactionType.RENT) {
+      throw new BadRequestException(
+        'Property visits are available only for rental listings.',
       );
     }
 
