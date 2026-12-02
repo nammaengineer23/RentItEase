@@ -1,4 +1,6 @@
 const mockInsert = jest.fn();
+const mockPlaylistItemsList = jest.fn();
+const mockVideosList = jest.fn();
 
 jest.mock('googleapis', () => ({
   google: {
@@ -6,9 +8,9 @@ jest.mock('googleapis', () => ({
       OAuth2: jest.fn().mockImplementation(() => ({ setCredentials: jest.fn() })),
     },
     youtube: jest.fn(() => ({
-      videos: { insert: mockInsert, list: jest.fn().mockResolvedValue({ data: { items: [] } }) },
+      videos: { insert: mockInsert, list: mockVideosList },
       channels: { list: jest.fn().mockResolvedValue({ data: { items: [{ contentDetails: { relatedPlaylists: { uploads: 'uploads-1' } } }] } }) },
-      playlistItems: { list: jest.fn().mockResolvedValue({ data: { items: [] } }) },
+      playlistItems: { list: mockPlaylistItemsList },
     })),
   },
 }));
@@ -29,6 +31,8 @@ describe('YouTubeService publishing outcome classification', () => {
     process.env.YOUTUBE_CLIENT_ID = 'client-id';
     process.env.YOUTUBE_CLIENT_SECRET = 'client-secret';
     accounts.getCredentials.mockResolvedValue({ refreshToken: 'refresh-token' });
+    mockPlaylistItemsList.mockResolvedValue({ data: { items: [] } });
+    mockVideosList.mockResolvedValue({ data: { items: [] } });
   });
 
   afterAll(() => {
@@ -81,6 +85,32 @@ describe('YouTubeService publishing outcome classification', () => {
       before: new Date('2026-12-02T11:00:00Z'),
     });
     expect(result).toEqual([]);
+  });
+
+  it('follows bounded uploads-playlist pagination and deduplicates video IDs', async () => {
+    mockPlaylistItemsList
+      .mockResolvedValueOnce({ data: {
+        items: [{ snippet: { publishedAt: '2026-12-02T10:00:00Z' }, contentDetails: { videoId: 'yt-1' } }],
+        nextPageToken: 'page-2',
+      } })
+      .mockResolvedValueOnce({ data: {
+        items: [
+          { snippet: { publishedAt: '2026-12-02T10:01:00Z' }, contentDetails: { videoId: 'yt-2' } },
+          { snippet: { publishedAt: '2026-12-02T10:02:00Z' }, contentDetails: { videoId: 'yt-1' } },
+        ],
+      } });
+    mockVideosList.mockResolvedValue({ data: { items: [
+      { id: 'yt-1', snippet: { publishedAt: '2026-12-02T10:00:00Z', title: 'first' }, status: { privacyStatus: 'private' } },
+      { id: 'yt-2', snippet: { publishedAt: '2026-12-02T10:01:00Z', title: 'second' }, status: { privacyStatus: 'private' } },
+    ] } });
+    const result = await service.findRecentPublications({
+      after: new Date('2026-12-02T09:00:00Z'),
+      before: new Date('2026-12-02T11:00:00Z'),
+    });
+    expect(result.map((item) => item.externalId)).toEqual(['yt-1', 'yt-2']);
+    expect(mockPlaylistItemsList).toHaveBeenCalledTimes(2);
+    expect(mockPlaylistItemsList.mock.calls[1][0].pageToken).toBe('page-2');
+    expect(mockVideosList.mock.calls[0][0].id).toEqual(['yt-1', 'yt-2']);
   });
 
 });
