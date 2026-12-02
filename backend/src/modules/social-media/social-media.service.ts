@@ -465,7 +465,7 @@ export class SocialMediaService {
     const after = new Date(attemptedAt.getTime() - 10 * 60 * 1000);
     const before = new Date();
     const candidates = await this.publishing.findRecentPublications(post.platform, { after, before });
-    const normalize = (value: string) => value.replace(/\\s+/g, ' ').trim().toLocaleLowerCase();
+    const normalize = (value: string) => value.replace(/\s+/g, ' ').trim().toLocaleLowerCase();
     const expectedCaption = normalize(post.caption || '');
     return {
       postId: post.id,
