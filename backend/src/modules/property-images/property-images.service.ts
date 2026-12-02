@@ -39,20 +39,25 @@ export class PropertyImagesService {
     section: PropertyImageSection,
     user: any,
   ) {
-    const property = await this.prisma.property.findUnique({ where: { id: propertyId } });
+    const property = await this.prisma.property.findUnique({
+      where: { id: propertyId },
+    });
     if (!property) throw new NotFoundException('Property not found.');
-    if (
-      user.role !== UserRole.ADMIN &&
-      !(user.role === UserRole.OWNER && property.ownerId === user.id)
-    ) {
+    if (user.role !== UserRole.ADMIN && property.ownerId !== user.id) {
       throw new ForbiddenException('You are not allowed to upload images.');
     }
     if (!files?.length) throw new BadRequestException('No images uploaded.');
-    if (files.length > 2) throw new BadRequestException('Maximum 2 images can be uploaded at a time.');
+    if (files.length > 2)
+      throw new BadRequestException(
+        'Maximum 2 images can be uploaded at a time.',
+      );
 
     const validator = new ImageFileValidator();
     for (const file of files) {
-      if (!validator.isValid(file) || !(await validator.hasValidContent(file))) {
+      if (
+        !validator.isValid(file) ||
+        !(await validator.hasValidContent(file))
+      ) {
         throw new BadRequestException(validator.buildErrorMessage());
       }
     }
@@ -62,14 +67,18 @@ export class PropertyImagesService {
       this.prisma.propertyImage.count({ where: { propertyId } }),
     ]);
     if (currentSectionCount + files.length > 2) {
-      throw new BadRequestException(`${section} can have a maximum of 2 images. Currently ${currentSectionCount} image(s) exist.`);
+      throw new BadRequestException(
+        `${section} can have a maximum of 2 images. Currently ${currentSectionCount} image(s) exist.`,
+      );
     }
 
     const uploaded: Array<{ publicId: string; imageUrl: string }> = [];
     try {
       // Upload objects first; only then atomically update the primary flag and metadata.
       for (const file of files) {
-        uploaded.push(await this.storageService.uploadImage(file, 'properties'));
+        uploaded.push(
+          await this.storageService.uploadImage(file, 'properties'),
+        );
       }
 
       const images = await this.prisma.$transaction(async (tx) => {
@@ -81,25 +90,34 @@ export class PropertyImagesService {
         }
         const created = [];
         for (let index = 0; index < uploaded.length; index++) {
-          created.push(await tx.propertyImage.create({
-            data: {
-              propertyId,
-              imageUrl: uploaded[index].imageUrl,
-              publicId: uploaded[index].publicId,
-              displayOrder: currentCount + index,
-              section,
-              isPrimary: isPrimary && index === 0,
-            },
-          }));
+          created.push(
+            await tx.propertyImage.create({
+              data: {
+                propertyId,
+                imageUrl: uploaded[index].imageUrl,
+                publicId: uploaded[index].publicId,
+                displayOrder: currentCount + index,
+                section,
+                isPrimary: isPrimary && index === 0,
+              },
+            }),
+          );
         }
         return created;
       });
 
-      return { success: true, message: 'Images uploaded successfully.', section, images };
+      return {
+        success: true,
+        message: 'Images uploaded successfully.',
+        section,
+        images,
+      };
     } catch (error) {
-      await Promise.all(uploaded.map((item) =>
-        this.storageService.deleteImage(item.publicId).catch(() => undefined),
-      ));
+      await Promise.all(
+        uploaded.map((item) =>
+          this.storageService.deleteImage(item.publicId).catch(() => undefined),
+        ),
+      );
       throw error;
     }
   }
@@ -108,11 +126,7 @@ export class PropertyImagesService {
   // Property Video Tour
   // =====================================
 
-  async uploadVideo(
-    propertyId: string,
-    file: Express.Multer.File,
-    user: any,
-  ) {
+  async uploadVideo(propertyId: string, file: Express.Multer.File, user: any) {
     const property = await this.prisma.property.findUnique({
       where: { id: propertyId },
     });
@@ -131,11 +145,7 @@ export class PropertyImagesService {
       throw new BadRequestException('No video uploaded.');
     }
 
-    const allowedMimeTypes = [
-      'video/mp4',
-      'video/quicktime',
-      'video/x-m4v',
-    ];
+    const allowedMimeTypes = ['video/mp4', 'video/quicktime', 'video/x-m4v'];
     if (!allowedMimeTypes.includes(file.mimetype)) {
       throw new BadRequestException(
         'Only MP4, MOV and M4V videos are allowed.',
@@ -147,8 +157,13 @@ export class PropertyImagesService {
         'The property video must not exceed 100 MB.',
       );
     }
-    if (property.videoPublicId && !property.videoPublicId.startsWith('property-videos/')) {
-      throw new ConflictException('This video uses a legacy storage key. Complete the controlled storage migration before replacing it.');
+    if (
+      property.videoPublicId &&
+      !property.videoPublicId.startsWith('property-videos/')
+    ) {
+      throw new ConflictException(
+        'This video uses a legacy storage key. Complete the controlled storage migration before replacing it.',
+      );
     }
 
     // Verify the actual media container rather than trusting the client MIME type.
@@ -180,9 +195,11 @@ export class PropertyImagesService {
     }
 
     if (property.videoPublicId) {
-      await this.storageService.deleteImage(property.videoPublicId).catch(() => {
-        // The new video is already active; stale-object cleanup can be retried.
-      });
+      await this.storageService
+        .deleteImage(property.videoPublicId)
+        .catch(() => {
+          // The new video is already active; stale-object cleanup can be retried.
+        });
     }
 
     return {
@@ -218,9 +235,11 @@ export class PropertyImagesService {
     });
 
     if (property.videoPublicId) {
-      await this.storageService.deleteImage(property.videoPublicId).catch(() => {
-        // Orphan cleanup is handled by the guarded storage reconciliation job.
-      });
+      await this.storageService
+        .deleteImage(property.videoPublicId)
+        .catch(() => {
+          // Orphan cleanup is handled by the guarded storage reconciliation job.
+        });
     }
 
     return {
@@ -249,8 +268,7 @@ export class PropertyImagesService {
     }
 
     const isOwnerOrAdmin =
-      user.role === UserRole.ADMIN ||
-      (user.role === UserRole.OWNER && property.ownerId === user.id);
+      user.role === UserRole.ADMIN || property.ownerId === user.id;
 
     if (!isOwnerOrAdmin) {
       throw new ForbiddenException('You are not allowed to view these images.');
@@ -269,12 +287,14 @@ export class PropertyImagesService {
         },
       ],
     });
-    const imagesWithFreshUrls = await Promise.all(images.map(async (image) => ({
-      ...image,
-      imageUrl: image.publicId?.startsWith('properties/')
-        ? await this.storageService.getPublicMediaDownloadUrl(image.publicId)
-        : image.imageUrl,
-    })));
+    const imagesWithFreshUrls = await Promise.all(
+      images.map(async (image) => ({
+        ...image,
+        imageUrl: image.publicId?.startsWith('properties/')
+          ? await this.storageService.getPublicMediaDownloadUrl(image.publicId)
+          : image.imageUrl,
+      })),
+    );
 
     return {
       success: true,
@@ -506,7 +526,9 @@ export class PropertyImagesService {
         'Could not read this video. Please upload a valid MP4, MOV or M4V file.',
       );
     } finally {
-      await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
+      await rm(workDir, { recursive: true, force: true }).catch(
+        () => undefined,
+      );
     }
   }
 }

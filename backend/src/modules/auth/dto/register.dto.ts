@@ -5,12 +5,14 @@ import {
   IsNotEmpty,
   IsOptional,
   IsPhoneNumber,
+  IsString,
   MaxLength,
   MinLength,
 } from 'class-validator';
 
 export class RegisterDto {
-  @ApiPropertyOptional({ example: 'Namma Engineer' })
+  @ApiProperty({ example: 'Namma Engineer' })
+  @IsString()
   @IsNotEmpty()
   @MaxLength(120)
   fullName!: string;
@@ -29,6 +31,7 @@ export class RegisterDto {
   phone?: string;
 
   @ApiProperty({ example: 'Password@123', minLength: 6 })
+  @IsString()
   @MinLength(6)
   @MaxLength(128)
   password!: string;

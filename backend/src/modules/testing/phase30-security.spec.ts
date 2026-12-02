@@ -15,6 +15,15 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { MembershipService } from '../membership/membership.service';
 import { SettingsService } from '../settings/settings.service';
 
+const configService = {
+  getOrThrow: (key: string) => {
+    if (key === 'JWT_ACCESS_SECRET') return 'test-access-secret';
+    if (key === 'JWT_REFRESH_SECRET') return 'test-refresh-secret';
+    throw new Error(`Missing test config: ${key}`);
+  },
+  get: (_key: string, defaultValue?: unknown) => defaultValue,
+} as any;
+
 describe('Phase 30 critical backend security regression suite', () => {
   afterEach(() => {
     jest.restoreAllMocks();
@@ -30,6 +39,8 @@ describe('Phase 30 critical backend security regression suite', () => {
       {} as any,
       {} as any,
       {} as any,
+
+      configService,
     );
 
     await expect(
@@ -56,10 +67,16 @@ describe('Phase 30 critical backend security regression suite', () => {
       {} as any,
       {} as any,
       { verifyOtp: jest.fn(), generateOtp: jest.fn(), hashOtp: jest.fn(), getExpiryDate: jest.fn() } as any,
+
+      configService,
     );
 
     await expect(
-      service.loginWithEmailOtp({ email: 'user@example.com', otp: '123456' } as any),
+      (service as any).consumeEmailOtpChallenge(
+        'user@example.com',
+        'SIGNUP_EMAIL',
+        '123456',
+      ),
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
@@ -70,39 +87,75 @@ describe('Phase 30 critical backend security regression suite', () => {
         sub: 'user-1',
         email: 'user@example.com',
       }),
-      signAsync: jest.fn().mockResolvedValueOnce('access-2').mockResolvedValueOnce('refresh-2'),
+      signAsync: jest
+        .fn()
+        .mockResolvedValueOnce('access-2')
+        .mockResolvedValueOnce('refresh-2'),
     };
-    const prisma: any = {
+
+    const tx: any = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'user-1' }]),
+      user: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'user-1',
+          email: 'current@example.com',
+          isActive: true,
+          deletedAt: null,
+        }),
+      },
       refreshToken: {
-        findMany: jest.fn().mockResolvedValueOnce([
-          {
-            id: 'refresh-1',
-            hashedToken: await bcrypt.hash(refreshToken, 4),
-            expiresAt: new Date(Date.now() + 60_000),
-          },
-        ]).mockResolvedValueOnce([]),
-        delete: jest.fn().mockResolvedValue({}),
-        create: jest.fn().mockResolvedValue({}),
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([
+            {
+              id: 'refresh-1',
+              userId: 'user-1',
+              hashedToken: await bcrypt.hash(refreshToken, 4),
+              expiresAt: new Date(Date.now() + 60_000),
+            },
+          ])
+          .mockResolvedValueOnce([]),
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+        create: jest.fn().mockResolvedValue({ id: 'refresh-2' }),
       },
     };
+
+    const prisma: any = {
+      $transaction: jest.fn(async (callback: any) => callback(tx)),
+    };
+
     const service = new AuthService(
       prisma,
       jwt as any,
       {} as any,
       {} as any,
       {} as any,
+
+      configService,
     );
 
     await expect(service.refreshToken(refreshToken)).resolves.toMatchObject({
       success: true,
+      accessToken: 'access-2',
+      refreshToken: 'refresh-2',
     });
+
     await expect(service.refreshToken(refreshToken)).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
 
-    expect(prisma.refreshToken.delete).toHaveBeenCalledWith({
-      where: { id: 'refresh-1' },
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(tx.refreshToken.findMany).toHaveBeenCalledTimes(2);
+    expect(tx.refreshToken.deleteMany).toHaveBeenCalledTimes(1);
+    expect(tx.refreshToken.deleteMany).toHaveBeenCalledWith({
+      where: {
+        id: 'refresh-1',
+        userId: 'user-1',
+        expiresAt: { gt: expect.any(Date) },
+      },
     });
+    expect(tx.refreshToken.create).toHaveBeenCalledTimes(1);
   });
 
   it('OTP brute-force protection rejects a challenge after five failures', async () => {
@@ -122,12 +175,14 @@ describe('Phase 30 critical backend security regression suite', () => {
       {} as any,
       {} as any,
       { verifyOtp: jest.fn() } as any,
+
+      configService,
     );
 
     await expect(
       (service as any).consumeEmailOtpChallenge(
         'user@example.com',
-        'LOGIN_EMAIL',
+        'SIGNUP_EMAIL',
         '123456',
       ),
     ).rejects.toBeInstanceOf(UnauthorizedException);
@@ -154,12 +209,14 @@ describe('Phase 30 critical backend security regression suite', () => {
       {} as any,
       {} as any,
       { verifyOtp: jest.fn().mockResolvedValue(true) } as any,
+
+      configService,
     );
 
     await expect(
       (service as any).consumeEmailOtpChallenge(
         'user@example.com',
-        'LOGIN_EMAIL',
+        'SIGNUP_EMAIL',
         '123456',
       ),
     ).resolves.toBeUndefined();
@@ -177,6 +234,8 @@ describe('Phase 30 critical backend security regression suite', () => {
       {} as any,
       {} as any,
       {} as any,
+
+      configService,
     );
 
     await expect(service.refreshToken('expired-token')).rejects.toThrow('expired');

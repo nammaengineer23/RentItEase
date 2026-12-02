@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 
 import { PropertyImagesService } from './property-images.service';
+import { ImageFileValidator } from '../../common/validators/image-file.validator';
 
 describe('PropertyImagesService video tours', () => {
   const property = {
@@ -45,11 +46,10 @@ describe('PropertyImagesService video tours', () => {
     });
 
     await expect(
-      service.uploadVideo(
-        'property-1',
-        videoFile(30),
-        { id: 'other-user', role: 'USER' },
-      ),
+      service.uploadVideo('property-1', videoFile(30), {
+        id: 'other-user',
+        role: 'USER',
+      }),
     ).rejects.toBeInstanceOf(ForbiddenException);
 
     expect(storage.uploadImage).not.toHaveBeenCalled();
@@ -79,7 +79,9 @@ describe('PropertyImagesService video tours', () => {
       videoUrl: 'https://media.example/old.mp4',
       videoPublicId: 'property-videos/old.mp4',
     });
-    jest.spyOn(service as any, 'readVideoDurationSeconds').mockResolvedValue(45);
+    jest
+      .spyOn(service as any, 'readVideoDurationSeconds')
+      .mockResolvedValue(45);
     storage.uploadVideo.mockResolvedValue({
       imageUrl: 'https://media.example/new.mp4',
       publicId: 'property-videos/new.mp4',
@@ -90,11 +92,10 @@ describe('PropertyImagesService video tours', () => {
     });
     storage.deleteImage.mockResolvedValue(true);
 
-    await service.uploadVideo(
-      'property-1',
-      videoFile(45),
-      { id: 'owner-1', role: 'OWNER' },
-    );
+    await service.uploadVideo('property-1', videoFile(45), {
+      id: 'owner-1',
+      role: 'OWNER',
+    });
 
     expect(storage.uploadVideo).toHaveBeenCalledWith(
       expect.any(Object),
@@ -118,20 +119,22 @@ describe('PropertyImagesService video tours', () => {
       videoPublicId: 'property-videos/old.mp4',
     });
     property.update.mockResolvedValue({});
-    storage.deleteImage.mockRejectedValue(new Error('temporary storage outage'));
+    storage.deleteImage.mockRejectedValue(
+      new Error('temporary storage outage'),
+    );
 
-    await expect(service.deleteVideo(
-      'property-1',
-      { id: 'owner-1', role: 'OWNER' },
-    )).resolves.toMatchObject({ success: true });
+    await expect(
+      service.deleteVideo('property-1', { id: 'owner-1', role: 'OWNER' }),
+    ).resolves.toMatchObject({ success: true });
 
     expect(property.update).toHaveBeenCalledWith({
       where: { id: 'property-1' },
       data: { videoUrl: null, videoPublicId: null },
     });
     expect(storage.deleteImage).toHaveBeenCalledWith('property-videos/old.mp4');
-    expect(property.update.mock.invocationCallOrder[0])
-      .toBeLessThan(storage.deleteImage.mock.invocationCallOrder[0]);
+    expect(property.update.mock.invocationCallOrder[0]).toBeLessThan(
+      storage.deleteImage.mock.invocationCallOrder[0],
+    );
   });
 
   it('blocks replacing a video with a legacy non-Firebase storage key', async () => {
@@ -142,11 +145,12 @@ describe('PropertyImagesService video tours', () => {
       videoPublicId: 'r2:old.mp4',
     });
 
-    await expect(service.uploadVideo(
-      'property-1',
-      videoFile(30),
-      { id: 'owner-1', role: 'OWNER' },
-    )).rejects.toThrow('legacy storage key');
+    await expect(
+      service.uploadVideo('property-1', videoFile(30), {
+        id: 'owner-1',
+        role: 'OWNER',
+      }),
+    ).rejects.toThrow('legacy storage key');
 
     expect(storage.uploadVideo).not.toHaveBeenCalled();
     expect(property.update).not.toHaveBeenCalled();
@@ -161,10 +165,12 @@ describe('PropertyImagesService video tours', () => {
     });
     property.update.mockResolvedValue({});
     storage.deleteImage.mockRejectedValue(new Error('storage unavailable'));
-    await expect(service.deleteVideo('property-1', {
-      id: 'owner-1',
-      role: 'OWNER',
-    })).resolves.toEqual({
+    await expect(
+      service.deleteVideo('property-1', {
+        id: 'owner-1',
+        role: 'OWNER',
+      }),
+    ).resolves.toEqual({
       success: true,
       message: 'Property video deleted successfully.',
     });
@@ -173,8 +179,9 @@ describe('PropertyImagesService video tours', () => {
       where: { id: 'property-1' },
       data: { videoUrl: null, videoPublicId: null },
     });
-    expect(property.update.mock.invocationCallOrder[0])
-      .toBeLessThan(storage.deleteImage.mock.invocationCallOrder[0]);
+    expect(property.update.mock.invocationCallOrder[0]).toBeLessThan(
+      storage.deleteImage.mock.invocationCallOrder[0],
+    );
   });
 
   it('does not delete the storage object when clearing video metadata fails', async () => {
@@ -186,14 +193,15 @@ describe('PropertyImagesService video tours', () => {
     });
     property.update.mockRejectedValue(new Error('database unavailable'));
 
-    await expect(service.deleteVideo('property-1', {
-      id: 'owner-1',
-      role: 'OWNER',
-    })).rejects.toThrow('database unavailable');
+    await expect(
+      service.deleteVideo('property-1', {
+        id: 'owner-1',
+        role: 'OWNER',
+      }),
+    ).rejects.toThrow('database unavailable');
 
     expect(storage.deleteImage).not.toHaveBeenCalled();
   });
-
 });
 
 describe('PropertyImagesService image deletion consistency', () => {
@@ -207,7 +215,9 @@ describe('PropertyImagesService image deletion consistency', () => {
   const prisma = {
     property,
     propertyImage,
-    $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) =>
+      callback(tx),
+    ),
   } as any;
   const storage = { deleteImage: jest.fn() } as any;
   let service: PropertyImagesService;
@@ -215,7 +225,10 @@ describe('PropertyImagesService image deletion consistency', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     service = new PropertyImagesService(prisma, storage);
-    property.findUnique.mockResolvedValue({ id: 'property-1', ownerId: 'owner-1' });
+    property.findUnique.mockResolvedValue({
+      id: 'property-1',
+      ownerId: 'owner-1',
+    });
     storage.deleteImage.mockResolvedValue(true);
   });
 
@@ -229,20 +242,24 @@ describe('PropertyImagesService image deletion consistency', () => {
       })
       .mockResolvedValueOnce({ id: 'image-2' });
 
-    await expect(service.deleteImage(
-      'property-1',
-      'image-1',
-      { id: 'owner-1', role: 'OWNER' },
-    )).resolves.toMatchObject({ success: true });
+    await expect(
+      service.deleteImage('property-1', 'image-1', {
+        id: 'owner-1',
+        role: 'OWNER',
+      }),
+    ).resolves.toMatchObject({ success: true });
 
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-    expect(propertyImage.delete).toHaveBeenCalledWith({ where: { id: 'image-1' } });
+    expect(propertyImage.delete).toHaveBeenCalledWith({
+      where: { id: 'image-1' },
+    });
     expect(propertyImage.update).toHaveBeenCalledWith({
       where: { id: 'image-2' },
       data: { isPrimary: true },
     });
-    expect(prisma.$transaction.mock.invocationCallOrder[0])
-      .toBeLessThan(storage.deleteImage.mock.invocationCallOrder[0]);
+    expect(prisma.$transaction.mock.invocationCallOrder[0]).toBeLessThan(
+      storage.deleteImage.mock.invocationCallOrder[0],
+    );
   });
 
   it('keeps the storage object when the database transaction fails', async () => {
@@ -252,13 +269,16 @@ describe('PropertyImagesService image deletion consistency', () => {
       publicId: 'properties/image-1.jpg',
       isPrimary: false,
     });
-    prisma.$transaction.mockRejectedValueOnce(new Error('database unavailable'));
+    prisma.$transaction.mockRejectedValueOnce(
+      new Error('database unavailable'),
+    );
 
-    await expect(service.deleteImage(
-      'property-1',
-      'image-1',
-      { id: 'owner-1', role: 'OWNER' },
-    )).rejects.toThrow('database unavailable');
+    await expect(
+      service.deleteImage('property-1', 'image-1', {
+        id: 'owner-1',
+        role: 'OWNER',
+      }),
+    ).rejects.toThrow('database unavailable');
 
     expect(storage.deleteImage).not.toHaveBeenCalled();
   });
@@ -270,19 +290,21 @@ describe('PropertyImagesService image deletion consistency', () => {
       publicId: 'properties/image-1.jpg',
       isPrimary: false,
     });
-    storage.deleteImage.mockRejectedValue(new Error('temporary storage outage'));
+    storage.deleteImage.mockRejectedValue(
+      new Error('temporary storage outage'),
+    );
 
-    await expect(service.deleteImage(
-      'property-1',
-      'image-1',
-      { id: 'owner-1', role: 'OWNER' },
-    )).resolves.toMatchObject({ success: true });
+    await expect(
+      service.deleteImage('property-1', 'image-1', {
+        id: 'owner-1',
+        role: 'OWNER',
+      }),
+    ).resolves.toMatchObject({ success: true });
 
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(storage.deleteImage).toHaveBeenCalledWith('properties/image-1.jpg');
   });
 });
-
 
 describe('PropertyImagesService signed image retrieval', () => {
   const prisma = {
@@ -302,16 +324,23 @@ describe('PropertyImagesService signed image retrieval', () => {
   });
 
   it('returns fresh signed URLs for current GCS image keys without changing image metadata', async () => {
-    prisma.propertyImage.findMany.mockResolvedValue([{
-      id: 'image-1',
-      propertyId: 'property-1',
-      publicId: 'properties/photo.jpg',
-      imageUrl: 'https://old-expired.example/photo.jpg',
-      isPrimary: true,
-    }]);
-    storage.getPublicMediaDownloadUrl.mockResolvedValue('https://signed.example/photo.jpg');
+    prisma.propertyImage.findMany.mockResolvedValue([
+      {
+        id: 'image-1',
+        propertyId: 'property-1',
+        publicId: 'properties/photo.jpg',
+        imageUrl: 'https://old-expired.example/photo.jpg',
+        isPrimary: true,
+      },
+    ]);
+    storage.getPublicMediaDownloadUrl.mockResolvedValue(
+      'https://signed.example/photo.jpg',
+    );
 
-    const result = await service.getImages('property-1', { id: 'owner-1', role: UserRole.OWNER });
+    const result = await service.getImages('property-1', {
+      id: 'owner-1',
+      role: UserRole.OWNER,
+    });
 
     expect(result.images[0]).toMatchObject({
       id: 'image-1',
@@ -319,7 +348,9 @@ describe('PropertyImagesService signed image retrieval', () => {
       imageUrl: 'https://signed.example/photo.jpg',
       isPrimary: true,
     });
-    expect(storage.getPublicMediaDownloadUrl).toHaveBeenCalledWith('properties/photo.jpg');
+    expect(storage.getPublicMediaDownloadUrl).toHaveBeenCalledWith(
+      'properties/photo.jpg',
+    );
   });
 
   it('rejects another user before querying images or generating signed URLs', async () => {
@@ -331,13 +362,14 @@ describe('PropertyImagesService signed image retrieval', () => {
     expect(storage.getPublicMediaDownloadUrl).not.toHaveBeenCalled();
   });
 
-  it('rejects a demoted owner from retrieving their former property images', async () => {
+  it('allows the property owner with USER role to retrieve property images', async () => {
+    prisma.propertyImage.findMany.mockResolvedValue([]);
+
     await expect(
       service.getImages('property-1', { id: 'owner-1', role: UserRole.USER }),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+    ).resolves.toMatchObject({ success: true, images: [] });
 
-    expect(prisma.propertyImage.findMany).not.toHaveBeenCalled();
-    expect(storage.getPublicMediaDownloadUrl).not.toHaveBeenCalled();
+    expect(prisma.propertyImage.findMany).toHaveBeenCalled();
   });
 
   it('allows an admin to retrieve property images', async () => {
@@ -351,15 +383,119 @@ describe('PropertyImagesService signed image retrieval', () => {
   });
 
   it('preserves legacy image URLs when no GCS object key is recorded', async () => {
-    prisma.propertyImage.findMany.mockResolvedValue([{
-      id: 'legacy-image',
-      publicId: null,
-      imageUrl: 'https://legacy.example/photo.jpg',
-    }]);
+    prisma.propertyImage.findMany.mockResolvedValue([
+      {
+        id: 'legacy-image',
+        publicId: null,
+        imageUrl: 'https://legacy.example/photo.jpg',
+      },
+    ]);
 
-    const result = await service.getImages('property-1', { id: 'owner-1', role: UserRole.OWNER });
+    const result = await service.getImages('property-1', {
+      id: 'owner-1',
+      role: UserRole.OWNER,
+    });
 
     expect(result.images[0].imageUrl).toBe('https://legacy.example/photo.jpg');
     expect(storage.getPublicMediaDownloadUrl).not.toHaveBeenCalled();
+  });
+});
+
+describe('PropertyImagesService image upload ownership', () => {
+  const property = { findUnique: jest.fn() };
+  const propertyImage = {
+    count: jest.fn(),
+    updateMany: jest.fn(),
+    create: jest.fn(),
+  };
+  const tx = { propertyImage };
+  const prisma = {
+    property,
+    propertyImage,
+    $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) =>
+      callback(tx),
+    ),
+  } as any;
+  const storage = {
+    uploadImage: jest.fn(),
+    deleteImage: jest.fn(),
+  } as any;
+
+  let service: PropertyImagesService;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    service = new PropertyImagesService(prisma, storage);
+    property.findUnique.mockResolvedValue({
+      id: 'property-1',
+      ownerId: 'owner-1',
+    });
+    propertyImage.count.mockResolvedValue(0);
+    propertyImage.updateMany.mockResolvedValue({ count: 0 });
+    propertyImage.create.mockResolvedValue({
+      id: 'image-1',
+      publicId: 'properties/photo.png',
+    });
+    storage.uploadImage.mockResolvedValue({
+      publicId: 'properties/photo.png',
+      imageUrl: 'https://media.example/photo.png',
+    });
+  });
+
+  it('allows the property owner with USER role to upload images', async () => {
+    const isValidSpy = jest
+      .spyOn(ImageFileValidator.prototype, 'isValid')
+      .mockReturnValue(true);
+    const contentSpy = jest
+      .spyOn(ImageFileValidator.prototype, 'hasValidContent')
+      .mockResolvedValue(true);
+
+    try {
+      const file = {
+        buffer: Buffer.from('test-image'),
+        mimetype: 'image/png',
+        originalname: 'photo.png',
+        size: 10,
+      } as Express.Multer.File;
+
+      await expect(
+        service.uploadImages('property-1', [file], true, 'EXTERIOR' as any, {
+          id: 'owner-1',
+          role: UserRole.USER,
+        }),
+      ).resolves.toMatchObject({
+        success: true,
+        images: [{ id: 'image-1' }],
+      });
+
+      expect(storage.uploadImage).toHaveBeenCalledWith(file, 'properties');
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(propertyImage.create).toHaveBeenCalled();
+    } finally {
+      isValidSpy.mockRestore();
+      contentSpy.mockRestore();
+    }
+  });
+
+  it('rejects a USER who does not own the property before validating or uploading', async () => {
+    await expect(
+      service.uploadImages(
+        'property-1',
+        [
+          {
+            buffer: Buffer.from('test-image'),
+            mimetype: 'image/png',
+            originalname: 'photo.png',
+            size: 10,
+          } as Express.Multer.File,
+        ],
+        true,
+        'EXTERIOR' as any,
+        { id: 'tenant-1', role: UserRole.USER },
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(storage.uploadImage).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });

@@ -32,7 +32,7 @@ import { PushNotificationsModule } from './modules/push-notifications/push-notif
 import { AdminModule } from './modules/admin/admin.module';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
-import { ThrottlerGuard } from '@nestjs/throttler';
+import { UserAwareThrottlerGuard } from './common/guards/user-aware-throttler.guard';
 import { HealthModule } from './modules/health/health.module';
 import { MailModule } from './mail/mail.module';
 import { UserDevicesModule } from './modules/user-devices/user-devices.module';
@@ -163,11 +163,6 @@ import { AppCheckGuard } from './firebase/app-check.guard';
       {
         ttl: 60_000,
         limit: 100,
-        getTracker: (request) => {
-          const deviceId = request.headers['x-device-id'];
-          const normalizedDevice = Array.isArray(deviceId) ? deviceId[0] : deviceId;
-          return `${request.ip}:${normalizedDevice || 'no-device'}`;
-        },
       },
     ]),
 
@@ -216,7 +211,7 @@ import { AppCheckGuard } from './firebase/app-check.guard';
     AppService,
     {
       provide: APP_GUARD,
-      useClass: ThrottlerGuard,
+      useClass: UserAwareThrottlerGuard,
     },
     {
       provide: APP_GUARD,

@@ -52,7 +52,7 @@ function getTrustProxy(): boolean | number {
     return process.env.NODE_ENV === 'production';
   }
 
-  if (/^\\d+$/.test(value)) {
+  if (/^\d+$/.test(value)) {
     return Number(value);
   }
 

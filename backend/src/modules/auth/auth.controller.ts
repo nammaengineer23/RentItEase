@@ -55,20 +55,6 @@ export class AuthController {
     return this.authService.verifySignupEmailOtp(dto);
   }
 
-  @Post('login/email-otp/request')
-  @ApiOperation({ summary: 'Send email login OTP' })
-  @Throttle({ default: { limit: 3, ttl: 600_000 } })
-  requestLoginEmailOtp(@Body() dto: RequestEmailOtpDto) {
-    return this.authService.requestLoginEmailOtp(dto);
-  }
-
-  @Post('login/email-otp/verify')
-  @ApiOperation({ summary: 'Login with email OTP' })
-  @Throttle({ default: { limit: 5, ttl: 600_000 } })
-  loginWithEmailOtp(@Body() dto: VerifyEmailOtpDto) {
-    return this.authService.loginWithEmailOtp(dto);
-  }
-
   @Post('login/phone-otp')
   @ApiOperation({ summary: 'Login with Firebase phone OTP proof' })
   @Throttle({ default: { limit: 10, ttl: 60_000 } })

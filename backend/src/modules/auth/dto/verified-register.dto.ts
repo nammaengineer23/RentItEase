@@ -4,14 +4,14 @@ import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { RegisterDto } from './register.dto';
 
 export class VerifiedRegisterDto extends RegisterDto {
-  @ApiPropertyOptional({
+  @ApiProperty({
     description: 'Short-lived proof returned after email OTP verification',
   })
   @IsString()
   @IsNotEmpty()
   emailVerificationToken!: string;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     description: 'Firebase ID token containing the verified phone number',
   })
   @IsString()

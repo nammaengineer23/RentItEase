@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -116,12 +114,6 @@ class _FakeChatRepository implements ChatRepository {
       createdAt: DateTime(2026, 8, 26, 12, sentTexts.length),
     );
   }
-
-  @override
-  Future<String> uploadChatImage(File image) async => 'https://example.com/image';
-
-  @override
-  Future<String> uploadChatFile(File file) async => 'https://example.com/file';
 
   @override
   Future<void> markAsRead({required String conversationId}) async {

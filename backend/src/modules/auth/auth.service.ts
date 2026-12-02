@@ -6,7 +6,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import * as crypto from 'crypto';
-import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
+import { JwtService, type JwtSignOptions } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { Prisma } from '@prisma/client';
 import { ChangePasswordDto } from './dto/change-password.dto';
@@ -33,10 +34,10 @@ export class AuthService {
     private readonly firebaseService: FirebaseService,
     private readonly mailService: MailService,
     private readonly otpService: OtpService,
+    private readonly configService: ConfigService,
   ) {}
 
   private readonly signupEmailPurpose = 'SIGNUP_EMAIL';
-  private readonly loginEmailPurpose = 'LOGIN_EMAIL';
 
   async requestSignupEmailOtp(dto: RequestEmailOtpDto) {
     const email = dto.email.trim().toLowerCase();
@@ -58,7 +59,7 @@ export class AuthService {
 
     const verificationToken = await this.jwtService.signAsync(
       { type: this.signupEmailPurpose, email },
-      { secret: process.env.JWT_ACCESS_SECRET, expiresIn: '10m' },
+      { secret: this.configService.getOrThrow<string>('JWT_ACCESS_SECRET'), expiresIn: '10m' },
     );
 
     return { success: true, message: 'Email verified.', verificationToken };
@@ -69,7 +70,7 @@ export class AuthService {
     const proof = await this.jwtService.verifyAsync<{
       type: string;
       email: string;
-    }>(dto.emailVerificationToken, { secret: process.env.JWT_ACCESS_SECRET });
+    }>(dto.emailVerificationToken, { secret: this.configService.getOrThrow<string>('JWT_ACCESS_SECRET') });
 
     if (proof.type !== this.signupEmailPurpose || proof.email !== email) {
       throw new UnauthorizedException('Invalid email verification proof.');
@@ -110,30 +111,6 @@ export class AuthService {
       phone: phone ?? undefined,
       password: dto.password,
     });
-  }
-
-  async requestLoginEmailOtp(dto: RequestEmailOtpDto) {
-    const email = dto.email.trim().toLowerCase();
-    const user = await this.prisma.user.findUnique({ where: { email } });
-
-    if (user?.isActive)
-      await this.createEmailOtpChallenge(email, this.loginEmailPurpose);
-
-    return {
-      success: true,
-      message: 'If the account exists, a login code has been sent.',
-    };
-  }
-
-  async loginWithEmailOtp(dto: VerifyEmailOtpDto) {
-    const email = dto.email.trim().toLowerCase();
-    await this.consumeEmailOtpChallenge(email, this.loginEmailPurpose, dto.otp);
-
-    const user = await this.prisma.user.findUnique({ where: { email } });
-    if (!user || !user.isActive)
-      throw new UnauthorizedException('Invalid or inactive account.');
-
-    return this.createSession(user);
   }
 
   async loginWithPhoneOtp(idToken: string) {
@@ -262,8 +239,9 @@ export class AuthService {
   }
 
   async register(dto: RegisterDto) {
+    const email = dto.email.trim().toLowerCase();
     const existing = await this.prisma.user.findUnique({
-      where: { email: dto.email },
+      where: { email },
     });
     if (existing) throw new ConflictException('Email already exists.');
 
@@ -271,7 +249,7 @@ export class AuthService {
     const user = await this.prisma.user.create({
       data: {
         fullName: dto.fullName,
-        email: dto.email,
+        email,
         phone: dto.phone,
         passwordHash: hashedPassword,
       },
@@ -304,8 +282,13 @@ export class AuthService {
   }
 
   async login(dto: LoginDto) {
+    const identifier = dto.login.trim();
+    const login = identifier.includes('@')
+      ? identifier.toLowerCase()
+      : identifier;
+
     const user = await this.prisma.user.findFirst({
-      where: { OR: [{ email: dto.login }, { phone: dto.login }] },
+      where: { OR: [{ email: login }, { phone: login }] },
     });
 
     if (!user) throw new UnauthorizedException('Invalid email or password.');
@@ -353,6 +336,7 @@ export class AuthService {
 
     // The immutable Firebase UID is the primary identity key. Email is used
     // only for a one-time, verified account link when no UID mapping exists.
+    let createdAccount = false;
     let user = await this.prisma.user.findUnique({
       where: { firebaseUid: uid },
     });
@@ -423,6 +407,7 @@ export class AuthService {
               firebaseUid: uid,
             },
           });
+          createdAccount = true;
         } catch (error: unknown) {
           // Handle concurrent first sign-ins without creating duplicate users.
           if (
@@ -451,6 +436,17 @@ export class AuthService {
     const tokens = await this.generateTokens(user.id, user.email);
     await this.saveRefreshToken(user.id, tokens.refreshToken);
 
+    if (createdAccount) {
+      void this.mailService
+        .sendWelcomeEmail(user.email, user.fullName)
+        .catch((error: unknown) => {
+          this.logger.error(
+            'Failed to send Google signup welcome email',
+            error instanceof Error ? error.stack : undefined,
+          );
+        });
+    }
+
     return {
       success: true,
       message: 'Login successful.',
@@ -467,42 +463,94 @@ export class AuthService {
   }
 
   async refreshToken(refreshToken: string) {
-    const payload = await this.jwtService.verifyAsync(refreshToken, {
-      secret: process.env.JWT_REFRESH_SECRET,
+    const payload = await this.jwtService.verifyAsync<{
+      sub?: string;
+    }>(refreshToken, {
+      secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
     });
 
-    const storedTokens = await this.prisma.refreshToken.findMany({
-      where: { userId: payload.sub },
-    });
-
-    let matchedToken: (typeof storedTokens)[number] | null = null;
-
-    for (const token of storedTokens) {
-      const matched = await bcrypt.compare(refreshToken, token.hashedToken);
-      if (matched) {
-        matchedToken = token;
-        break;
-      }
-    }
-
-    if (!matchedToken)
+    if (typeof payload.sub !== 'string' || !payload.sub.trim()) {
       throw new UnauthorizedException('Invalid refresh token.');
-
-    if (matchedToken.expiresAt < new Date()) {
-      await this.prisma.refreshToken.delete({ where: { id: matchedToken.id } });
-      throw new UnauthorizedException('Refresh token expired.');
     }
 
-    await this.prisma.refreshToken.delete({ where: { id: matchedToken.id } });
+    const userId = payload.sub.trim();
 
-    const tokens = await this.generateTokens(payload.sub, payload.email);
-    await this.saveRefreshToken(payload.sub, tokens.refreshToken);
+    return this.prisma.$transaction(async (tx) => {
+      // Serialize refresh rotation against password changes and other refreshes.
+      const lockedUsers = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id"
+        FROM "User"
+        WHERE "id" = ${userId}
+        FOR UPDATE
+      `;
 
-    return {
-      success: true,
-      message: 'Token refreshed successfully.',
-      ...tokens,
-    };
+      if (lockedUsers.length !== 1) {
+        throw new UnauthorizedException('Invalid refresh token.');
+      }
+
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          email: true,
+          isActive: true,
+          deletedAt: true,
+        },
+      });
+
+      if (!user || !user.isActive || user.deletedAt) {
+        throw new UnauthorizedException('Invalid refresh token.');
+      }
+
+      const storedTokens = await tx.refreshToken.findMany({
+        where: { userId },
+      });
+
+      let matchedToken: (typeof storedTokens)[number] | null = null;
+
+      for (const token of storedTokens) {
+        if (await bcrypt.compare(refreshToken, token.hashedToken)) {
+          matchedToken = token;
+          break;
+        }
+      }
+
+      if (!matchedToken || matchedToken.expiresAt <= new Date()) {
+        throw new UnauthorizedException('Invalid refresh token.');
+      }
+
+      // Conditional consumption ensures that only one rotation can succeed.
+      const consumed = await tx.refreshToken.deleteMany({
+        where: {
+          id: matchedToken.id,
+          userId,
+          expiresAt: { gt: new Date() },
+        },
+      });
+
+      if (consumed.count !== 1) {
+        throw new UnauthorizedException('Invalid refresh token.');
+      }
+
+      // Always issue tokens using the current database email.
+      const tokens = await this.generateTokens(user.id, user.email);
+      const hashedToken = await bcrypt.hash(tokens.refreshToken, 10);
+
+      await tx.refreshToken.create({
+        data: {
+          userId,
+          hashedToken,
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        },
+        select: { id: true },
+      });
+
+      return {
+        success: true,
+        message: 'Token refreshed successfully.',
+        ...tokens,
+      };
+    });
   }
 
   async logout(userId: string) {
@@ -512,43 +560,15 @@ export class AuthService {
 
   private async saveRefreshToken(userId: string, token: string) {
     const hashedToken = await bcrypt.hash(token, 10);
-    const data = {
-      hashedToken,
-      userId,
-      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-    };
 
-    try {
-      await this.prisma.refreshToken.create({
-        data,
-        select: { id: true },
-      });
-    } catch (error: unknown) {
-      const isLegacyRefreshTokenConstraint =
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2011' &&
-        Array.isArray(error.meta?.constraint) &&
-        (error.meta.constraint.includes('jti') ||
-          error.meta.constraint.includes('familyId'));
-
-      if (!isLegacyRefreshTokenConstraint) throw error;
-
-      this.logger.warn(
-        'Detected legacy RefreshToken schema constraint; removing obsolete columns and retrying token creation.',
-      );
-
-      await this.prisma.$executeRawUnsafe(
-        'ALTER TABLE "RefreshToken" DROP COLUMN IF EXISTS "jti"',
-      );
-      await this.prisma.$executeRawUnsafe(
-        'ALTER TABLE "RefreshToken" DROP COLUMN IF EXISTS "familyId"',
-      );
-
-      await this.prisma.refreshToken.create({
-        data,
-        select: { id: true },
-      });
-    }
+    await this.prisma.refreshToken.create({
+      data: {
+        hashedToken,
+        userId,
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      },
+      select: { id: true },
+    });
   }
 
   async validateUser(userId: string) {
@@ -562,12 +582,12 @@ export class AuthService {
     const payload = { sub: userId, email };
 
     const accessToken = await this.jwtService.signAsync(payload, {
-      secret: process.env.JWT_ACCESS_SECRET,
-      expiresIn: '15m',
+      secret: this.configService.getOrThrow<string>('JWT_ACCESS_SECRET'),
+      expiresIn: (this.configService.get<string>('JWT_ACCESS_EXPIRES_IN') ?? '15m') as JwtSignOptions['expiresIn'],
     });
 
     const refreshToken = await this.jwtService.signAsync(payload, {
-      secret: process.env.JWT_REFRESH_SECRET,
+      secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
       expiresIn: '7d',
     });
 
@@ -575,11 +595,12 @@ export class AuthService {
   }
 
   async forgotPassword(dto: ForgotPasswordDto) {
+    const email = dto.email.trim().toLowerCase();
     const user = await this.prisma.user.findUnique({
-      where: { email: dto.email },
+      where: { email },
     });
 
-    if (!user) {
+    if (!user || !user.passwordHash) {
       return {
         success: true,
         message: 'If the email exists, a password reset link has been sent.',
@@ -591,10 +612,11 @@ export class AuthService {
     });
 
     const token = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
 
     await this.prisma.passwordResetToken.create({
       data: {
-        token,
+        token: tokenHash,
         userId: user.id,
         expiresAt: new Date(Date.now() + 60 * 60 * 1000),
       },
@@ -618,24 +640,43 @@ export class AuthService {
   }
 
   async resetPassword(dto: ResetPasswordDto) {
+    const tokenHash = crypto
+      .createHash('sha256')
+      .update(dto.token)
+      .digest('hex');
+
     const resetToken = await this.prisma.passwordResetToken.findUnique({
-      where: { token: dto.token },
-      include: { user: true },
+      where: { token: tokenHash },
+      select: { id: true, userId: true, expiresAt: true },
     });
 
-    if (!resetToken || resetToken.expiresAt < new Date()) {
+    if (!resetToken || resetToken.expiresAt <= new Date()) {
       throw new UnauthorizedException('Invalid or expired reset token.');
     }
 
     const hashedPassword = await bcrypt.hash(dto.password, 10);
 
-    await this.prisma.user.update({
-      where: { id: resetToken.userId },
-      data: { passwordHash: hashedPassword },
-    });
+    await this.prisma.$transaction(async (tx) => {
+      const consumed = await tx.passwordResetToken.deleteMany({
+        where: {
+          id: resetToken.id,
+          token: tokenHash,
+          expiresAt: { gt: new Date() },
+        },
+      });
 
-    await this.prisma.passwordResetToken.delete({
-      where: { id: resetToken.id },
+      if (consumed.count !== 1) {
+        throw new UnauthorizedException('Invalid or expired reset token.');
+      }
+
+      await tx.user.update({
+        where: { id: resetToken.userId },
+        data: { passwordHash: hashedPassword },
+      });
+
+      await tx.refreshToken.deleteMany({
+        where: { userId: resetToken.userId },
+      });
     });
 
     return { success: true, message: 'Password reset successfully.' };
@@ -734,13 +775,26 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new UnauthorizedException('User not found.');
 
+    if (!user.passwordHash) {
+      throw new UnauthorizedException(
+        'Password authentication is not available for this account.',
+      );
+    }
+
     const matched = await bcrypt.compare(dto.oldPassword, user.passwordHash);
     if (!matched) throw new UnauthorizedException('Old password is incorrect.');
 
     const hashed = await bcrypt.hash(dto.newPassword, 10);
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { passwordHash: hashed },
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: { passwordHash: hashed },
+      });
+
+      await tx.refreshToken.deleteMany({
+        where: { userId },
+      });
     });
 
     return { success: true, message: 'Password changed successfully.' };

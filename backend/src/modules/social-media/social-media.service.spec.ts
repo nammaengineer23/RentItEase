@@ -45,6 +45,69 @@ describe('SocialMediaService social publishing security', () => {
 
   beforeEach(() => jest.clearAllMocks());
 
+  it('skips approval-triggered reel preparation when owner consent is absent', async () => {
+    prisma.socialMarketingConsent.findUnique.mockResolvedValue(null);
+
+    const result = await service.onPropertyApproved('property-1');
+
+    expect(result).toMatchObject({
+      skipped: true,
+      reason: expect.stringContaining('Owner social-marketing consent'),
+    });
+    expect(remotion.generate).not.toHaveBeenCalled();
+    expect(storage.importRemoteVideo).not.toHaveBeenCalled();
+    expect(publishing.publish).not.toHaveBeenCalled();
+  });
+
+  it('prepares an approved-owner reel for review without publishing it', async () => {
+    prisma.socialMarketingConsent.findUnique.mockResolvedValueOnce({
+      propertyId: 'property-1',
+      approved: true,
+      consentVersion: '1.0',
+    });
+    remotion.generate.mockResolvedValueOnce({
+      videoUrl: 'https://renderer.example/reel.mp4',
+      caption: 'safe caption',
+      videoTitle: 'safe title',
+      durationSeconds: 30,
+    });
+    storage.importRemoteVideo.mockResolvedValueOnce(
+      'gcs://bucket/social-videos/property-1/reel.mp4',
+    );
+    storage.getVideoDownloadUrl.mockResolvedValueOnce(
+      'https://signed.example/reel.mp4',
+    );
+    prisma.socialMarketingConsent.update.mockResolvedValueOnce({});
+    prisma.socialMediaAuditEvent.create.mockResolvedValueOnce({});
+
+    const result = await service.onPropertyApproved('property-1');
+
+    expect(remotion.generate).toHaveBeenCalledWith('property-1');
+    expect(storage.importRemoteVideo).toHaveBeenCalledWith(
+      'https://renderer.example/reel.mp4',
+      'property-1',
+    );
+    expect(prisma.socialMarketingConsent.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { propertyId: 'property-1' },
+        data: expect.objectContaining({
+          preparedVideoUrl:
+            'gcs://bucket/social-videos/property-1/reel.mp4',
+          preparedCaption: 'safe caption',
+          preparedTitle: 'safe title',
+        }),
+      }),
+    );
+    expect(result).toMatchObject({
+      skipped: false,
+      reviewRequired: true,
+      propertyId: 'property-1',
+      videoUrl: 'https://signed.example/reel.mp4',
+    });
+    expect(result.message).toContain('review and platform selection');
+    expect(publishing.publish).not.toHaveBeenCalled();
+  });
+
   it('returns a fresh preview URL for a stored private reel in the admin property list', async () => {
     prisma.$transaction.mockResolvedValueOnce([[
       {

@@ -103,11 +103,20 @@ interface PropertyDetailsResponse {
   data: AdminPropertyDetails;
 }
 
+export interface AdminPropertyApprovalResult extends AdminPropertyListItem {
+  socialMediaPreparation?: {
+    skipped?: boolean;
+    reason?: string;
+    reviewRequired?: boolean;
+    message?: string;
+  };
+}
+
 interface PropertyActionResponse {
   success?: boolean;
   timestamp?: string;
   message?: string;
-  data?: AdminPropertyListItem;
+  data?: AdminPropertyApprovalResult;
 }
 
 export async function getProperties(): Promise<AdminPropertyListItem[]> {
@@ -157,10 +166,14 @@ export async function unhideProperty(
 
 export async function approveProperty(
   id: string,
-): Promise<AdminPropertyListItem> {
+  approveForSocialMedia = false,
+): Promise<AdminPropertyApprovalResult> {
   const response = await apiRequest<PropertyActionResponse>(
     `/admin/properties/${id}/approve`,
-    { method: "PATCH" },
+    {
+      method: "PATCH",
+      body: JSON.stringify({ approveForSocialMedia }),
+    },
   );
   return response.data ?? getProperty(id);
 }

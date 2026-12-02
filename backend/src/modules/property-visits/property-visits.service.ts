@@ -9,7 +9,6 @@ import { NotificationType, UserRole, VisitStatus } from '@prisma/client';
 
 import { PrismaService } from '../../prisma/prisma.service';
 
-import { MailService } from '../../mail/mail.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PushNotificationsService } from '../push-notifications/push-notifications.service';
 
@@ -22,7 +21,6 @@ import { UpdatePropertyVisitDto } from './dto/update-property-visit.dto';
 export class PropertyVisitsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly mailService: MailService,
     private readonly notificationsService: NotificationsService,
     private readonly pushNotificationsService: PushNotificationsService,
   ) {}
@@ -142,21 +140,6 @@ export class PropertyVisitsService {
       },
     });
 
-    // ============================================================
-    // Email Notification
-    // ============================================================
-
-    /*
-    await this.mailService.sendVisitRequestEmail(
-      visit.property.owner.email,
-      {
-        ownerName: visit.property.owner.fullName,
-        tenantName: visit.tenant.fullName,
-        propertyTitle: visit.property.title,
-        visitDate: visit.visitDate,
-      },
-    );
-    */
 
     // ============================================================
     // In-App Notification
@@ -449,21 +432,6 @@ export class PropertyVisitsService {
     });
 
     // ============================================================
-    // Email
-    // ============================================================
-
-    void this.mailService
-      .sendVisitApprovalEmail(
-        updatedVisit.tenant.email,
-        updatedVisit.tenant.fullName,
-        updatedVisit.property.title,
-        updatedVisit.visitDate.toLocaleString(),
-      )
-      .catch((error) => {
-        console.error('Visit approval email failed:', error);
-      });
-
-    // ============================================================
     // In-App Notification — non-blocking
     // ============================================================
 
@@ -557,20 +525,6 @@ export class PropertyVisitsService {
     });
 
     // ============================================================
-    // Email
-    // ============================================================
-
-    try {
-      await this.mailService.sendVisitRejectedEmail(
-        updatedVisit.tenant.email,
-        updatedVisit.tenant.fullName,
-        updatedVisit.property.title,
-      );
-    } catch (error) {
-      console.error('Visit rejection email failed:', error);
-    }
-
-    // ============================================================
     // In-App Notification
     // ============================================================
 
@@ -658,20 +612,6 @@ export class PropertyVisitsService {
     // ============================================================
     // Notifications
     // ============================================================
-
-    // Email must never block visit completion.
-    void this.mailService
-      .sendVisitCompletedEmail(
-        updatedVisit.tenant.email,
-        updatedVisit.tenant.fullName,
-        updatedVisit.property.title,
-      )
-      .catch((error) => {
-        console.error(
-          'Visit completion email failed:',
-          error?.message || error,
-        );
-      });
 
     // In-app notification
     try {
@@ -771,28 +711,6 @@ export class PropertyVisitsService {
         },
       },
     });
-
-    // ============================================================
-    // Email
-    // ============================================================
-
-    try {
-      if (isTenant) {
-        await this.mailService.sendVisitCancelledEmail(
-          updatedVisit.property.owner.email,
-          updatedVisit.property.owner.fullName,
-          updatedVisit.property.title,
-        );
-      } else {
-        await this.mailService.sendVisitCancelledEmail(
-          updatedVisit.tenant.email,
-          updatedVisit.tenant.fullName,
-          updatedVisit.property.title,
-        );
-      }
-    } catch (error) {
-      console.error('Visit cancellation email failed:', error);
-    }
 
     // ============================================================
     // Notification receiver

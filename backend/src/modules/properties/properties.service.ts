@@ -6,7 +6,13 @@ import {
 } from '@nestjs/common';
 
 import { PrismaService } from '../../database/prisma.service';
-import { MembershipStatus, Prisma, PropertyLifecycleStatus, PropertyTransactionType, UserRole } from '@prisma/client';
+import {
+  MembershipStatus,
+  Prisma,
+  PropertyLifecycleStatus,
+  PropertyTransactionType,
+  UserRole,
+} from '@prisma/client';
 import { serializePrisma } from '../../common/utils/prisma-response.util';
 import { CreatePropertyDto } from './dto/create-property.dto';
 import { UpdatePropertyDto } from './dto/update-property.dto';
@@ -15,6 +21,9 @@ import { UpdatePropertyAmenitiesDto } from './dto/update-property-amenities.dto'
 import { NearbyPropertiesDto } from './dto/nearby-properties.dto';
 import { StorageService } from '../../storage/storage.service';
 import { PushNotificationsService } from '../push-notifications/push-notifications.service';
+import { SubmitPropertyDto } from './dto/submit-property.dto';
+
+const PROPERTY_TERMS_VERSION = '1.0';
 
 @Injectable()
 export class PropertiesService {
@@ -37,15 +46,21 @@ export class PropertiesService {
     // object keys into fresh URLs at response time so clients never receive an
     // expired signed URL saved during upload.
     if (Array.isArray(serialized.images)) {
-      serialized.images = await Promise.all(serialized.images.map(async (image: any) => ({
-        ...image,
-        imageUrl: image.publicId?.startsWith('properties/')
-          ? await this.storageService.getPublicMediaDownloadUrl(image.publicId)
-          : image.imageUrl,
-      })));
+      serialized.images = await Promise.all(
+        serialized.images.map(async (image: any) => ({
+          ...image,
+          imageUrl: image.publicId?.startsWith('properties/')
+            ? await this.storageService.getPublicMediaDownloadUrl(
+                image.publicId,
+              )
+            : image.imageUrl,
+        })),
+      );
     }
     if (serialized.videoPublicId?.startsWith('property-videos/')) {
-      serialized.videoUrl = await this.storageService.getPublicMediaDownloadUrl(serialized.videoPublicId);
+      serialized.videoUrl = await this.storageService.getPublicMediaDownloadUrl(
+        serialized.videoPublicId,
+      );
     }
     return serialized;
   }
@@ -54,35 +69,70 @@ export class PropertiesService {
     const type = data.transactionType ?? PropertyTransactionType.RENT;
     // Owners may create unpublished drafts while public marketplace discovery is disabled.
     // Public discovery remains gated by marketplaceEnabled() in the read/query paths.
-    if ((type === PropertyTransactionType.SALE || type === PropertyTransactionType.SITE_SALE) && !(Number(data.askingPrice) > 0)) {
-      throw new BadRequestException('A positive askingPrice is required for sale listings.');
+    if (
+      (type === PropertyTransactionType.SALE ||
+        type === PropertyTransactionType.SITE_SALE) &&
+      !(Number(data.askingPrice) > 0)
+    ) {
+      throw new BadRequestException(
+        'A positive askingPrice is required for sale listings.',
+      );
     }
-    if ((type === PropertyTransactionType.LEASE || type === PropertyTransactionType.SITE_LEASE) && !(Number(data.leaseTermMonths) > 0)) {
-      throw new BadRequestException('A positive leaseTermMonths value is required for lease listings.');
+    if (
+      (type === PropertyTransactionType.LEASE ||
+        type === PropertyTransactionType.SITE_LEASE) &&
+      !(Number(data.leaseTermMonths) > 0)
+    ) {
+      throw new BadRequestException(
+        'A positive leaseTermMonths value is required for lease listings.',
+      );
     }
     const hasSiteFields = data.landArea != null || data.landAreaUnit != null;
-    const hasLeaseFields = data.leaseTermMonths != null || data.leaseRenewalTerms != null;
+    const hasLeaseFields =
+      data.leaseTermMonths != null || data.leaseRenewalTerms != null;
     const hasSaleFields = data.askingPrice != null;
 
     // Reject contradictory category-specific data rather than silently storing
     // a mixed listing that the UI and search filters may interpret differently.
-    if ((type === PropertyTransactionType.RENT || type === PropertyTransactionType.SITE_RENT) && (hasLeaseFields || hasSaleFields)) {
-      throw new BadRequestException('Rental listings cannot include sale or lease-specific fields.');
+    if (
+      (type === PropertyTransactionType.RENT ||
+        type === PropertyTransactionType.SITE_RENT) &&
+      (hasLeaseFields || hasSaleFields)
+    ) {
+      throw new BadRequestException(
+        'Rental listings cannot include sale or lease-specific fields.',
+      );
     }
     if (type === PropertyTransactionType.RENT && hasSiteFields) {
-      throw new BadRequestException('House rental listings cannot include site-specific fields.');
+      throw new BadRequestException(
+        'House rental listings cannot include site-specific fields.',
+      );
     }
-    if (type === PropertyTransactionType.SALE && (hasSiteFields || hasLeaseFields)) {
-      throw new BadRequestException('Sale listings cannot include site-sale or lease-specific fields.');
+    if (
+      type === PropertyTransactionType.SALE &&
+      (hasSiteFields || hasLeaseFields)
+    ) {
+      throw new BadRequestException(
+        'Sale listings cannot include site-sale or lease-specific fields.',
+      );
     }
-    if (type === PropertyTransactionType.LEASE && (hasSiteFields || hasSaleFields)) {
-      throw new BadRequestException('House lease listings cannot include sale or site-specific fields.');
+    if (
+      type === PropertyTransactionType.LEASE &&
+      (hasSiteFields || hasSaleFields)
+    ) {
+      throw new BadRequestException(
+        'House lease listings cannot include sale or site-specific fields.',
+      );
     }
     if (type === PropertyTransactionType.SITE_LEASE && hasSaleFields) {
-      throw new BadRequestException('Site lease listings cannot include sale-specific fields.');
+      throw new BadRequestException(
+        'Site lease listings cannot include sale-specific fields.',
+      );
     }
     if (type === PropertyTransactionType.SITE_SALE && hasLeaseFields) {
-      throw new BadRequestException('Site-sale listings cannot include lease-specific fields.');
+      throw new BadRequestException(
+        'Site-sale listings cannot include lease-specific fields.',
+      );
     }
     if (
       type === PropertyTransactionType.SITE_RENT ||
@@ -90,14 +140,19 @@ export class PropertiesService {
       type === PropertyTransactionType.SITE_SALE
     ) {
       if (!(Number(data.landArea) > 0) || !data.landAreaUnit) {
-        throw new BadRequestException('Site listings require a positive landArea and landAreaUnit.');
+        throw new BadRequestException(
+          'Site listings require a positive landArea and landAreaUnit.',
+        );
       }
     }
     if (
-      (type === PropertyTransactionType.SITE_RENT || type === PropertyTransactionType.SITE_LEASE) &&
+      (type === PropertyTransactionType.SITE_RENT ||
+        type === PropertyTransactionType.SITE_LEASE) &&
       !(Number(data.price) > 0)
     ) {
-      throw new BadRequestException('A positive rent price is required for site rental and lease listings.');
+      throw new BadRequestException(
+        'A positive rent price is required for site rental and lease listings.',
+      );
     }
   }
 
@@ -345,23 +400,25 @@ export class PropertiesService {
     // Average Rating
     // -----------------------
 
-    const data = await Promise.all(properties.map(async (property) => {
-      const totalRating = property.reviews.reduce(
-        (sum, review) => sum + review.rating,
-        0,
-      );
+    const data = await Promise.all(
+      properties.map(async (property) => {
+        const totalRating = property.reviews.reduce(
+          (sum, review) => sum + review.rating,
+          0,
+        );
 
-      const averageRating =
-        property.reviews.length > 0
-          ? Number((totalRating / property.reviews.length).toFixed(1))
-          : 0;
+        const averageRating =
+          property.reviews.length > 0
+            ? Number((totalRating / property.reviews.length).toFixed(1))
+            : 0;
 
-      return {
-        ...await this.serializePublicProperty(property),
-        averageRating,
-        totalReviews: property.reviews.length,
-      };
-    }));
+        return {
+          ...(await this.serializePublicProperty(property)),
+          averageRating,
+          totalReviews: property.reviews.length,
+        };
+      }),
+    );
 
     return {
       success: true,
@@ -416,7 +473,9 @@ export class PropertiesService {
           where: {
             isAvailable: true,
             isVerified: true,
-            ...(this.marketplaceEnabled() ? {} : { transactionType: PropertyTransactionType.RENT }),
+            ...(this.marketplaceEnabled()
+              ? {}
+              : { transactionType: PropertyTransactionType.RENT }),
           },
           take: 10,
           orderBy: {
@@ -437,7 +496,9 @@ export class PropertiesService {
           where: {
             isAvailable: true,
             isVerified: true,
-            ...(this.marketplaceEnabled() ? {} : { transactionType: PropertyTransactionType.RENT }),
+            ...(this.marketplaceEnabled()
+              ? {}
+              : { transactionType: PropertyTransactionType.RENT }),
           },
           take: 10,
           orderBy: {
@@ -462,7 +523,9 @@ export class PropertiesService {
           where: {
             isAvailable: true,
             isVerified: true,
-            ...(this.marketplaceEnabled() ? {} : { transactionType: PropertyTransactionType.RENT }),
+            ...(this.marketplaceEnabled()
+              ? {}
+              : { transactionType: PropertyTransactionType.RENT }),
           },
           take: 10,
           include: {
@@ -479,7 +542,9 @@ export class PropertiesService {
           where: {
             isAvailable: true,
             isVerified: true,
-            ...(this.marketplaceEnabled() ? {} : { transactionType: PropertyTransactionType.RENT }),
+            ...(this.marketplaceEnabled()
+              ? {}
+              : { transactionType: PropertyTransactionType.RENT }),
           },
           _count: {
             id: true,
@@ -493,8 +558,8 @@ export class PropertiesService {
         }),
       ]);
 
-    const topRatedProperties = await Promise.all(topRated
-      .map(async (property) => {
+    const topRatedProperties = await Promise.all(
+      topRated.map(async (property) => {
         const totalRating = property.reviews.reduce(
           (sum, review) => sum + review.rating,
           0,
@@ -506,24 +571,31 @@ export class PropertiesService {
             : 0;
 
         return {
-          ...await this.serializePublicProperty(property),
+          ...(await this.serializePublicProperty(property)),
           averageRating,
           totalReviews: property.reviews.length,
         };
-      }));
+      }),
+    );
     topRatedProperties.sort((a, b) => b.averageRating - a.averageRating);
 
     return {
       success: true,
 
-      featured: await Promise.all(featured.map((p) => this.serializePublicProperty(p))),
+      featured: await Promise.all(
+        featured.map((p) => this.serializePublicProperty(p)),
+      ),
 
-      latest: await Promise.all(latest.map((p) => this.serializePublicProperty(p))),
+      latest: await Promise.all(
+        latest.map((p) => this.serializePublicProperty(p)),
+      ),
 
-      mostFavorited: await Promise.all(mostFavorited.map(async (p) => ({
-        ...await this.serializePublicProperty(p),
-        favorites: p._count.favorites,
-      }))),
+      mostFavorited: await Promise.all(
+        mostFavorited.map(async (p) => ({
+          ...(await this.serializePublicProperty(p)),
+          favorites: p._count.favorites,
+        })),
+      ),
 
       topRated: topRatedProperties,
 
@@ -582,23 +654,25 @@ export class PropertiesService {
       },
     });
 
-    const data = await Promise.all(properties.map(async (property) => {
-      const totalRating = property.reviews.reduce(
-        (sum, review) => sum + review.rating,
-        0,
-      );
+    const data = await Promise.all(
+      properties.map(async (property) => {
+        const totalRating = property.reviews.reduce(
+          (sum, review) => sum + review.rating,
+          0,
+        );
 
-      const averageRating =
-        property.reviews.length > 0
-          ? Number((totalRating / property.reviews.length).toFixed(1))
-          : 0;
+        const averageRating =
+          property.reviews.length > 0
+            ? Number((totalRating / property.reviews.length).toFixed(1))
+            : 0;
 
-      return {
-        ...await this.serializePublicProperty(property),
-        averageRating,
-        totalReviews: property.reviews.length,
-      };
-    }));
+        return {
+          ...(await this.serializePublicProperty(property)),
+          averageRating,
+          totalReviews: property.reviews.length,
+        };
+      }),
+    );
 
     return {
       success: true,
@@ -614,10 +688,7 @@ export class PropertiesService {
   async findNearby(query: NearbyPropertiesDto) {
     const { latitude, longitude, radius = 5 } = query;
     const latDelta = radius / 111;
-    const longitudeScale = Math.max(
-      Math.cos((latitude * Math.PI) / 180),
-      0.1,
-    );
+    const longitudeScale = Math.max(Math.cos((latitude * Math.PI) / 180), 0.1);
     const lngDelta = radius / (111 * longitudeScale);
 
     const minLatitude = Math.max(-90, latitude - latDelta);
@@ -629,7 +700,9 @@ export class PropertiesService {
       where: {
         isAvailable: true,
         isVerified: true,
-        ...(this.marketplaceEnabled() ? {} : { transactionType: PropertyTransactionType.RENT }),
+        ...(this.marketplaceEnabled()
+          ? {}
+          : { transactionType: PropertyTransactionType.RENT }),
         latitude: {
           gte: minLatitude,
           lte: maxLatitude,
@@ -665,34 +738,37 @@ export class PropertiesService {
       },
     });
 
-    const nearby = (await Promise.all(properties
-      .map(async (property) => {
-        const lat = Number(property.latitude);
-        const lng = Number(property.longitude);
-        const distance = this.calculateDistance(
-          latitude,
-          longitude,
-          lat,
-          lng,
-        );
+    const nearby = (
+      await Promise.all(
+        properties.map(async (property) => {
+          const lat = Number(property.latitude);
+          const lng = Number(property.longitude);
+          const distance = this.calculateDistance(
+            latitude,
+            longitude,
+            lat,
+            lng,
+          );
 
-        return {
-          ...await this.serializePublicProperty(property),
-          distance: Number(distance.toFixed(2)),
-          averageRating:
-            property.reviews.length === 0
-              ? 0
-              : Number(
-                  (
-                    property.reviews.reduce(
-                      (sum, review) => sum + review.rating,
-                      0,
-                    ) / property.reviews.length
-                  ).toFixed(1),
-                ),
-          totalReviews: property.reviews.length,
-        };
-      })))
+          return {
+            ...(await this.serializePublicProperty(property)),
+            distance: Number(distance.toFixed(2)),
+            averageRating:
+              property.reviews.length === 0
+                ? 0
+                : Number(
+                    (
+                      property.reviews.reduce(
+                        (sum, review) => sum + review.rating,
+                        0,
+                      ) / property.reviews.length
+                    ).toFixed(1),
+                  ),
+            totalReviews: property.reviews.length,
+          };
+        }),
+      )
+    )
       .filter((property) => property.distance <= radius)
       .sort((a, b) => a.distance - b.distance)
       .slice(0, 100);
@@ -781,7 +857,8 @@ export class PropertiesService {
       throw new NotFoundException('Property not found.');
     }
 
-    const isPublicListing = property.isVerified === true && property.isAvailable === true;
+    const isPublicListing =
+      property.isVerified === true && property.isAvailable === true;
 
     if (!isPublicListing && !isOwnerOrAdmin) {
       throw new NotFoundException('Property not found.');
@@ -800,7 +877,7 @@ export class PropertiesService {
     return {
       success: true,
       property: {
-        ...await this.serializePublicProperty(property),
+        ...(await this.serializePublicProperty(property)),
         views: property.viewCount,
         totalViews: property.viewCount,
         averageRating,
@@ -831,7 +908,12 @@ export class PropertiesService {
       },
     });
 
-    if (!property || (!this.marketplaceEnabled() && property.transactionType !== PropertyTransactionType.RENT) || (!property.isVerified && property.ownerId !== user.id)) {
+    if (
+      !property ||
+      (!this.marketplaceEnabled() &&
+        property.transactionType !== PropertyTransactionType.RENT) ||
+      (!property.isVerified && property.ownerId !== user.id)
+    ) {
       throw new NotFoundException('Property not found.');
     }
 
@@ -903,7 +985,9 @@ export class PropertiesService {
 
         isAvailable: true,
         isVerified: true,
-        ...(this.marketplaceEnabled() ? {} : { transactionType: PropertyTransactionType.RENT }),
+        ...(this.marketplaceEnabled()
+          ? {}
+          : { transactionType: PropertyTransactionType.RENT }),
 
         city: property.city,
 
@@ -952,24 +1036,26 @@ export class PropertiesService {
       },
     });
 
-    const data = await Promise.all(similar.map(async (property) => {
-      const totalRating = property.reviews.reduce(
-        (sum, review) => sum + review.rating,
-        0,
-      );
+    const data = await Promise.all(
+      similar.map(async (property) => {
+        const totalRating = property.reviews.reduce(
+          (sum, review) => sum + review.rating,
+          0,
+        );
 
-      const averageRating =
-        property.reviews.length > 0
-          ? Number((totalRating / property.reviews.length).toFixed(1))
-          : 0;
+        const averageRating =
+          property.reviews.length > 0
+            ? Number((totalRating / property.reviews.length).toFixed(1))
+            : 0;
 
-      return {
-        ...await this.serializePublicProperty(property),
-        averageRating,
-        totalReviews: property.reviews.length,
-        totalFavorites: property.favorites.length,
-      };
-    }));
+        return {
+          ...(await this.serializePublicProperty(property)),
+          averageRating,
+          totalReviews: property.reviews.length,
+          totalFavorites: property.favorites.length,
+        };
+      }),
+    );
 
     return {
       success: true,
@@ -1003,38 +1089,74 @@ export class PropertiesService {
       );
     }
 
-    const nextTransactionType = updatePropertyDto.transactionType ?? property.transactionType;
+    const nextTransactionType =
+      updatePropertyDto.transactionType ?? property.transactionType;
     const categoryChanged = nextTransactionType !== property.transactionType;
     this.validateMarketplaceListing({
       transactionType: nextTransactionType,
       price: categoryChanged
         ? updatePropertyDto.price
-        : updatePropertyDto.price ?? Number(property.price),
+        : (updatePropertyDto.price ?? Number(property.price)),
       // When changing category, validate the new category's submitted fields,
       // not stale fields from the previous category. Required fields must be
       // supplied again and the write below clears fields that no longer apply.
       askingPrice: categoryChanged
         ? updatePropertyDto.askingPrice
-        : updatePropertyDto.askingPrice ?? (property.askingPrice == null ? undefined : Number(property.askingPrice)),
+        : (updatePropertyDto.askingPrice ??
+          (property.askingPrice == null
+            ? undefined
+            : Number(property.askingPrice))),
       leaseTermMonths: categoryChanged
         ? updatePropertyDto.leaseTermMonths
-        : updatePropertyDto.leaseTermMonths ?? property.leaseTermMonths ?? undefined,
+        : (updatePropertyDto.leaseTermMonths ??
+          property.leaseTermMonths ??
+          undefined),
       leaseRenewalTerms: categoryChanged
         ? updatePropertyDto.leaseRenewalTerms
-        : updatePropertyDto.leaseRenewalTerms ?? property.leaseRenewalTerms ?? undefined,
-      landArea: categoryChanged ? updatePropertyDto.landArea : updatePropertyDto.landArea ?? property.landArea ?? undefined,
-      landAreaUnit: categoryChanged ? updatePropertyDto.landAreaUnit : updatePropertyDto.landAreaUnit ?? property.landAreaUnit ?? undefined,
+        : (updatePropertyDto.leaseRenewalTerms ??
+          property.leaseRenewalTerms ??
+          undefined),
+      landArea: categoryChanged
+        ? updatePropertyDto.landArea
+        : (updatePropertyDto.landArea ?? property.landArea ?? undefined),
+      landAreaUnit: categoryChanged
+        ? updatePropertyDto.landAreaUnit
+        : (updatePropertyDto.landAreaUnit ??
+          property.landAreaUnit ??
+          undefined),
     });
     const { amenityIds, ...propertyData } = updatePropertyDto;
     const resetCategoryFields = categoryChanged
       ? nextTransactionType === PropertyTransactionType.RENT
-        ? { askingPrice: null, priceNegotiable: false, leaseTermMonths: null, leaseRenewalTerms: null, landArea: null, landAreaUnit: null }
+        ? {
+            askingPrice: null,
+            priceNegotiable: false,
+            leaseTermMonths: null,
+            leaseRenewalTerms: null,
+            landArea: null,
+            landAreaUnit: null,
+          }
         : nextTransactionType === PropertyTransactionType.SALE
-          ? { leaseTermMonths: null, leaseRenewalTerms: null, landArea: null, landAreaUnit: null }
+          ? {
+              leaseTermMonths: null,
+              leaseRenewalTerms: null,
+              landArea: null,
+              landAreaUnit: null,
+            }
           : nextTransactionType === PropertyTransactionType.LEASE
-            ? { askingPrice: null, priceNegotiable: false, landArea: null, landAreaUnit: null }
+            ? {
+                askingPrice: null,
+                priceNegotiable: false,
+                landArea: null,
+                landAreaUnit: null,
+              }
             : nextTransactionType === PropertyTransactionType.SITE_RENT
-              ? { askingPrice: null, priceNegotiable: false, leaseTermMonths: null, leaseRenewalTerms: null }
+              ? {
+                  askingPrice: null,
+                  priceNegotiable: false,
+                  leaseTermMonths: null,
+                  leaseRenewalTerms: null,
+                }
               : nextTransactionType === PropertyTransactionType.SITE_LEASE
                 ? { askingPrice: null, priceNegotiable: false }
                 : { leaseTermMonths: null, leaseRenewalTerms: null }
@@ -1042,8 +1164,14 @@ export class PropertiesService {
 
     // Owners may not make an unverified property publicly available. Admin
     // verification remains the authority for publishing a new listing.
-    if (propertyData.isAvailable === true && !property.isVerified && user.role !== UserRole.ADMIN) {
-      throw new ForbiddenException('Property must be verified by an admin before it can be marked available.');
+    if (
+      propertyData.isAvailable === true &&
+      !property.isVerified &&
+      user.role !== UserRole.ADMIN
+    ) {
+      throw new ForbiddenException(
+        'Property must be verified by an admin before it can be marked available.',
+      );
     }
 
     const updatedProperty = await this.prisma.property.update({
@@ -1057,7 +1185,11 @@ export class PropertiesService {
         // Every owner edit requires a fresh admin review before the listing
         // becomes public again. Admin edits preserve the approval state.
         ...(user.role !== UserRole.ADMIN
-          ? { isVerified: false, isAvailable: false, lifecycleStatus: PropertyLifecycleStatus.DRAFT }
+          ? {
+              isVerified: false,
+              isAvailable: false,
+              lifecycleStatus: PropertyLifecycleStatus.DRAFT,
+            }
           : {}),
 
         amenities:
@@ -1111,26 +1243,62 @@ export class PropertiesService {
   // Submit Property for admin verification
   // ===========================
 
-  async submit(id: string, user: any) {
+  async submit(id: string, user: any, dto: SubmitPropertyDto) {
+    if (dto?.accepted !== true) {
+      throw new BadRequestException(
+        'You must accept the Terms & Conditions before submitting.',
+      );
+    }
     return this.prisma.$transaction(async (tx) => {
       const property = await tx.property.findUnique({ where: { id } });
       if (!property) throw new NotFoundException('Property not found.');
-      if (property.ownerId !== user.id) throw new ForbiddenException('You are not allowed to submit this property.');
+      if (property.ownerId !== user.id)
+        throw new ForbiddenException(
+          'You are not allowed to submit this property.',
+        );
       if (property.lifecycleStatus !== PropertyLifecycleStatus.DRAFT) {
         throw new ForbiddenException('Only draft properties can be submitted.');
       }
+      const imageCount = await tx.propertyImage.count({
+        where: { propertyId: id },
+      });
+      if (imageCount < 1) {
+        throw new BadRequestException(
+          'Upload at least one property photo before submitting.',
+        );
+      }
+      await tx.propertyTermsAcceptance.create({
+        data: {
+          propertyId: id,
+          ownerId: user.id,
+          termsVersion: PROPERTY_TERMS_VERSION,
+        },
+      });
       const updatedProperty = await tx.property.update({
         where: { id },
-        data: { lifecycleStatus: PropertyLifecycleStatus.SUBMITTED, isVerified: false, isAvailable: false },
+        data: {
+          lifecycleStatus: PropertyLifecycleStatus.SUBMITTED,
+          isVerified: false,
+          isAvailable: false,
+        },
       });
       await this.pushNotifications.sendToAdmins(
         `property-submission:${updatedProperty.id}:${updatedProperty.updatedAt.toISOString()}`,
         'Property approval required',
         `"${updatedProperty.title}" was submitted for verification (${updatedProperty.transactionType.replace(/_/g, ' ')}).`,
-        { screen: 'admin_properties', propertyId: updatedProperty.id, ownerId: updatedProperty.ownerId, event: 'PROPERTY_SUBMITTED' },
+        {
+          screen: 'admin_properties',
+          propertyId: updatedProperty.id,
+          ownerId: updatedProperty.ownerId,
+          event: 'PROPERTY_SUBMITTED',
+        },
         tx,
       );
-      return { success: true, message: 'Property submitted successfully.', property: serializePrisma(updatedProperty) };
+      return {
+        success: true,
+        message: 'Property submitted successfully.',
+        property: serializePrisma(updatedProperty),
+      };
     });
   }
 

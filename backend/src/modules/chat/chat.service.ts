@@ -212,11 +212,6 @@ export class ChatService {
     conversationId: string,
     senderId: string,
     text: string,
-    messageType: MessageType = MessageType.TEXT,
-    attachmentPublicId?: string,
-    attachmentFileName?: string,
-    attachmentMimeType?: string,
-    attachmentSize?: number,
   ) {
     const conversation =
       await this.prisma.conversation.findUnique({
@@ -261,35 +256,13 @@ export class ChatService {
       );
     }
 
-    if (attachmentPublicId) {
-      const expectedPrefix = `chat/${conversationId}/`;
-      if (
-        !attachmentPublicId.startsWith(expectedPrefix) ||
-        attachmentPublicId.includes('..')
-      ) {
-        throw new BadRequestException('Invalid chat attachment.');
-      }
-    }
-
     const messageData: Parameters<
       typeof this.prisma.message.create
     >[0]['data'] = {
       conversationId,
       senderId,
       text,
-      messageType: messageType ?? MessageType.TEXT,
-      ...(attachmentPublicId !== undefined && {
-        attachmentPublicId,
-      }),
-      ...(attachmentFileName !== undefined && {
-        attachmentFileName,
-      }),
-      ...(attachmentMimeType !== undefined && {
-        attachmentMimeType,
-      }),
-      ...(attachmentSize !== undefined && {
-        attachmentSize,
-      }),
+      messageType: MessageType.TEXT,
     };
 
     // Persist the message first. The sender is already loaded from the

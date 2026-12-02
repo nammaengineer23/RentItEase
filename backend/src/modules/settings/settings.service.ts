@@ -118,13 +118,19 @@ export class SettingsService {
 
     const hashedPassword = await bcrypt.hash(dto.newPassword, 10);
 
-    await this.prisma.user.update({
-      where: {
-        id: userId,
-      },
-      data: {
-        passwordHash: hashedPassword,
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: {
+          id: userId,
+        },
+        data: {
+          passwordHash: hashedPassword,
+        },
+      });
+
+      await tx.refreshToken.deleteMany({
+        where: { userId },
+      });
     });
 
     return {

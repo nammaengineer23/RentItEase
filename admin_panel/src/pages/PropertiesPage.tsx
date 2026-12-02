@@ -107,6 +107,9 @@ export function PropertiesPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [selectedProperty, setSelectedProperty] = useState<AdminPropertyDetails | null>(null);
+  const [propertyToApprove, setPropertyToApprove] = useState<AdminPropertyListItem | null>(null);
+  const [approveForSocialMedia, setApproveForSocialMedia] = useState(false);
+  const [approvalNotice, setApprovalNotice] = useState("");
   const [busyPropertyId, setBusyPropertyId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const pageSize = 25;
@@ -161,15 +164,29 @@ export function PropertiesPage() {
     finally { setBusyPropertyId(null); }
   }
 
-  async function handleApprove(property: AdminPropertyListItem) {
-    if (!window.confirm(`Approve "${property.title}" after reviewing its complete details and media?`)) return;
-    setBusyPropertyId(property.id); setError("");
+  async function handleApprove(property: AdminPropertyListItem, includeSocialMedia: boolean) {
+    setBusyPropertyId(property.id); setError(""); setApprovalNotice("");
     try {
-      const updated = await approveProperty(property.id);
+      const updated = await approveProperty(property.id, includeSocialMedia);
       setProperties((current) => current.map((item) => item.id === property.id ? { ...item, ...updated } : item));
       if (selectedProperty?.id === property.id) setSelectedProperty((current) => current ? { ...current, ...updated } : current);
-    } catch (err) { setError(err instanceof Error ? err.message : "Unable to approve property."); }
-    finally { setBusyPropertyId(null); }
+
+      const preparation = updated.socialMediaPreparation;
+      if (includeSocialMedia && preparation?.skipped) {
+        setApprovalNotice(`"${property.title}" was approved. Social-media preparation was skipped: ${preparation.reason ?? "Owner consent is required."}`);
+      } else if (includeSocialMedia && preparation?.reviewRequired) {
+        setApprovalNotice(preparation.message ?? `"${property.title}" was approved and a reel was prepared for admin review. Nothing was published.`);
+      } else {
+        setApprovalNotice(`"${property.title}" was approved.`);
+      }
+
+      setPropertyToApprove(null);
+      setApproveForSocialMedia(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to approve property.");
+    } finally {
+      setBusyPropertyId(null);
+    }
   }
 
   async function handleDelete(property: AdminPropertyListItem) {
@@ -193,6 +210,7 @@ export function PropertiesPage() {
       </div>
 
       {error && <div className="error-banner">{error}</div>}
+      {approvalNotice && <div className="success-banner" role="status">{approvalNotice}</div>}
 
       <div className="content-card">
         <div className="users-toolbar">
@@ -219,7 +237,7 @@ export function PropertiesPage() {
                 <td>{formatDate(property.createdAt)}</td>
                 <td><div className="table-actions">
                   <button className="table-button" onClick={() => void handleViewProperty(property.id)} disabled={busy}>Review details</button>
-                  {!property.isVerified && <button className="table-button" onClick={() => void handleApprove(property)} disabled={busy}>{busy ? "..." : "Approve"}</button>}
+                  {!property.isVerified && <button className="table-button" onClick={() => { setPropertyToApprove(property); setApproveForSocialMedia(false); setApprovalNotice(""); }} disabled={busy}>{busy ? "..." : "Approve"}</button>}
                   <button className="table-button" onClick={() => void handleToggleVisibility(property)} disabled={busy}>{busy ? "..." : property.isAvailable ? "Hide" : "Unhide"}</button>
                   <button className="table-button danger-button" onClick={() => void handleDelete(property)} disabled={busy}>Delete</button>
                 </div></td>
@@ -229,6 +247,42 @@ export function PropertiesPage() {
         )}
       <Pagination page={page} pageSize={pageSize} total={filteredProperties.length} onChange={setPage} />
       </div>
+
+      {propertyToApprove && (
+        <div className="modal-overlay" onClick={() => { if (busyPropertyId !== propertyToApprove.id) setPropertyToApprove(null); }}>
+          <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="approve-property-title" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h2 id="approve-property-title">Approve property</h2>
+                <p>{propertyToApprove.title}</p>
+              </div>
+              <button className="icon-button" onClick={() => setPropertyToApprove(null)} disabled={busyPropertyId === propertyToApprove.id} aria-label="Close">×</button>
+            </div>
+            <p>Confirm that you have reviewed the property's details and photos before approving it.</p>
+            <label style={{ display: "flex", alignItems: "flex-start", gap: 10, margin: "18px 0", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={approveForSocialMedia}
+                onChange={(event) => setApproveForSocialMedia(event.target.checked)}
+                disabled={busyPropertyId === propertyToApprove.id}
+                style={{ marginTop: 4 }}
+              />
+              <span>
+                <strong>Approve for social media promotion</strong>
+                <span style={{ display: "block", color: "#6b7280", fontSize: 13, marginTop: 4 }}>
+                  If selected, prepare a reel only when the owner has already provided social-marketing consent. Admin review is still required before anything is published.
+                </span>
+              </span>
+            </label>
+            <div className="table-actions" style={{ justifyContent: "flex-end" }}>
+              <button className="secondary-button" onClick={() => setPropertyToApprove(null)} disabled={busyPropertyId === propertyToApprove.id}>Cancel</button>
+              <button className="table-button" onClick={() => void handleApprove(propertyToApprove, approveForSocialMedia)} disabled={busyPropertyId === propertyToApprove.id}>
+                {busyPropertyId === propertyToApprove.id ? "Approving…" : "Confirm approval"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {selectedProperty && <PropertyDetailsPanel property={selectedProperty} onClose={() => setSelectedProperty(null)} />}
     </section>

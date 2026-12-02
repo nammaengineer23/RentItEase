@@ -4,19 +4,11 @@ class MessageInput extends StatefulWidget {
   const MessageInput({
     super.key,
     required this.onSend,
-    this.onCamera,
-    this.onGallery,
-    this.onFile,
-    this.onVoice,
     this.onTyping,
     this.enabled = true,
   });
 
   final ValueChanged<String> onSend;
-  final VoidCallback? onCamera;
-  final VoidCallback? onGallery;
-  final VoidCallback? onFile;
-  final VoidCallback? onVoice;
   final ValueChanged<bool>? onTyping;
   final bool enabled;
 
@@ -26,69 +18,17 @@ class MessageInput extends StatefulWidget {
 
 class _MessageInputState extends State<MessageInput> {
   final TextEditingController _controller = TextEditingController();
-
   final FocusNode _focusNode = FocusNode();
 
   void _sendMessage() {
     if (!widget.enabled) return;
     final text = _controller.text.trim();
-
     if (text.isEmpty) return;
 
     widget.onSend(text);
-
     _controller.clear();
-
     widget.onTyping?.call(false);
-
     setState(() {});
-  }
-
-  void _showAttachmentSheet() {
-    showModalBottomSheet(
-      context: context,
-      builder: (_) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                _attachmentButton(
-                  icon: Icons.camera_alt,
-                  label: 'Camera',
-                  color: Colors.blue,
-                  onTap: () {
-                    Navigator.pop(context);
-                    widget.onCamera?.call();
-                  },
-                ),
-
-                _attachmentButton(
-                  icon: Icons.photo,
-                  label: 'Gallery',
-                  color: Colors.green,
-                  onTap: () {
-                    Navigator.pop(context);
-                    widget.onGallery?.call();
-                  },
-                ),
-
-                _attachmentButton(
-                  icon: Icons.insert_drive_file,
-                  label: 'File',
-                  color: Colors.orange,
-                  onTap: () {
-                    Navigator.pop(context);
-                    widget.onFile?.call();
-                  },
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
   }
 
   Future<void> _showEmojiPicker() async {
@@ -102,7 +42,7 @@ class _MessageInputState extends State<MessageInput> {
           children: [
             for (final value in const [
               '😊', '😀', '😂', '😍', '👍', '🙏',
-              '🎉', '❤️', '🏠', '✅', '🤝', '📍',
+              '🎉', '❤️  ', '🏠', '✅', '🤝', '📍',
             ])
               TextButton(
                 onPressed: () => Navigator.pop(context, value),
@@ -119,32 +59,6 @@ class _MessageInputState extends State<MessageInput> {
     );
     _focusNode.requestFocus();
     setState(() {});
-  }
-
-  Widget _attachmentButton({
-    required IconData icon,
-    required String label,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(50),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          CircleAvatar(
-            radius: 28,
-            backgroundColor: color.withValues(alpha: 0.12),
-            child: Icon(icon, color: color),
-          ),
-
-          const SizedBox(height: 8),
-
-          Text(label),
-        ],
-      ),
-    );
   }
 
   @override
@@ -172,7 +86,6 @@ class _MessageInputState extends State<MessageInput> {
               onPressed: widget.enabled ? _showEmojiPicker : null,
               icon: const Icon(Icons.emoji_emotions_outlined),
             ),
-
             Expanded(
               child: TextField(
                 enabled: widget.enabled,
@@ -183,7 +96,6 @@ class _MessageInputState extends State<MessageInput> {
                 textCapitalization: TextCapitalization.sentences,
                 onChanged: (value) {
                   widget.onTyping?.call(value.trim().isNotEmpty);
-
                   setState(() {});
                 },
                 onSubmitted: (_) => _sendMessage(),
@@ -202,12 +114,6 @@ class _MessageInputState extends State<MessageInput> {
                 ),
               ),
             ),
-
-            IconButton(
-              onPressed: widget.enabled ? _showAttachmentSheet : null,
-              icon: const Icon(Icons.attach_file),
-            ),
-
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 250),
               child: hasText
@@ -217,10 +123,10 @@ class _MessageInputState extends State<MessageInput> {
                       onPressed: widget.enabled ? _sendMessage : null,
                       child: const Icon(Icons.send),
                     )
-                  : IconButton(
-                      key: const ValueKey('mic'),
-                      onPressed: widget.enabled ? widget.onVoice : null,
-                      icon: const Icon(Icons.mic),
+                  : const SizedBox(
+                      key: ValueKey('no-send'),
+                      width: 48,
+                      height: 48,
                     ),
             ),
           ],

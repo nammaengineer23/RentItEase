@@ -1,7 +1,8 @@
 import { MailService } from './mail.service';
 
-describe('MailService notification preferences', () => {
+describe('MailService permitted account emails', () => {
   const sendMail = jest.fn();
+
   const config = {
     get: jest.fn((key: string) => {
       const values: Record<string, string | number> = {
@@ -14,62 +15,71 @@ describe('MailService notification preferences', () => {
       return values[key];
     }),
   };
-  const prisma = {
-    user: { findUnique: jest.fn() },
-  };
 
   let service: MailService;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    service = new MailService(config as any, prisma as any);
+    sendMail.mockResolvedValue({ messageId: 'test-message' });
+    service = new MailService(config as any);
     (service as any).transporter = { sendMail };
   });
 
-  it('skips event email when the recipient disabled email notifications', async () => {
-    prisma.user.findUnique.mockResolvedValue({
-      settings: { emailNotifications: false },
-    });
-
-    await service.sendVisitApprovalEmail(
-      'tenant@example.com',
-      'Tenant',
-      'Verified House',
-      'Tomorrow',
-    );
-
-    expect(sendMail).not.toHaveBeenCalled();
-  });
-
-  it('sends event email when notifications are enabled', async () => {
-    prisma.user.findUnique.mockResolvedValue({
-      settings: { emailNotifications: true },
-    });
-
-    await service.sendVisitCompletedEmail(
-      'tenant@example.com',
-      'Tenant',
-      'Verified House',
-    );
-
-    expect(sendMail).toHaveBeenCalledWith(
-      expect.objectContaining({ to: 'tenant@example.com' }),
-    );
-  });
-
-  it('always sends security OTP email regardless of preference', async () => {
-    prisma.user.findUnique.mockResolvedValue({
-      settings: { emailNotifications: false },
-    });
-
+  it('sends signup email verification OTP', async () => {
     await service.sendAuthenticationOtp('tenant@example.com', '123456');
 
-    expect(prisma.user.findUnique).not.toHaveBeenCalled();
     expect(sendMail).toHaveBeenCalledWith(
       expect.objectContaining({
         to: 'tenant@example.com',
+        from: 'RentItEase <contact@rentitease.com>',
         subject: 'Your RentItEase verification code',
+        html: expect.stringContaining('123456'),
       }),
+    );
+    expect(sendMail.mock.calls[0][0].html).toContain(
+      'This code expires in 10 minutes.',
+    );
+  });
+
+  it('sends a welcome email when requested by account creation', async () => {
+    await service.sendWelcomeEmail('tenant@example.com', 'Tenant');
+
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'tenant@example.com',
+        subject: 'Welcome to RentItEase 🎉',
+        html: expect.stringContaining('Welcome Tenant'),
+      }),
+    );
+  });
+
+  it('sends a password reset email with the actual one-hour token expiry', async () => {
+    await service.sendPasswordResetEmail(
+      'tenant@example.com',
+      'Tenant',
+      'https://rentitease.com/reset-password?token=test-token',
+    );
+
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'tenant@example.com',
+        subject: 'Reset your RentItEase password',
+        html: expect.stringContaining(
+          'https://rentitease.com/reset-password?token=test-token',
+        ),
+      }),
+    );
+    expect(sendMail.mock.calls[0][0].html).toContain(
+      'This link expires in 1 hour.',
+    );
+  });
+
+  it('uses a deterministic RentItEase message ID', async () => {
+    await service.sendAuthenticationOtp('tenant@example.com', '123456');
+
+    const firstMessageId = sendMail.mock.calls[0][0].messageId;
+    expect(firstMessageId).toMatch(
+      /^<[a-f0-9]{32}@rentitease\.com>$/,
     );
   });
 });

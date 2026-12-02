@@ -17,7 +17,12 @@ import '../../data/api/property_video_api.dart';
 import '../widgets/sectioned_property_image_picker.dart';
 
 class AddMarketplaceListingPage extends ConsumerStatefulWidget {
-  const AddMarketplaceListingPage({super.key, this.propertyId, this.initialCategory = 'SALE', this.initialPropertyType = 'HOUSE'});
+  const AddMarketplaceListingPage({
+    super.key,
+    this.propertyId,
+    this.initialCategory = 'SALE',
+    this.initialPropertyType = 'HOUSE',
+  });
   final String? propertyId;
   final String initialCategory;
   final String initialPropertyType;
@@ -57,7 +62,13 @@ class _AddMarketplaceListingPageState
   bool _termsAccepted = false;
   bool _socialMarketingConsent = false;
   LocationModel? _selectedLocation;
-  static const _areaUnits = <String, String>{'sq_ft': 'Sq. ft.', 'sq_yards': 'Sq. yards', 'sq_meters': 'Sq. metres', 'acres': 'Acres', 'cents': 'Cents'};
+  static const _areaUnits = <String, String>{
+    'sq_ft': 'Sq. ft.',
+    'sq_yards': 'Sq. yards',
+    'sq_meters': 'Sq. metres',
+    'acres': 'Acres',
+    'cents': 'Cents',
+  };
   bool _saving = false;
   bool _videoCompressing = false;
   double _videoCompressionProgress = 0;
@@ -72,9 +83,15 @@ class _AddMarketplaceListingPageState
   Future<void> _setVideo(File video) async {
     final originalBytes = await video.length();
     if (!mounted) return;
-    setState(() { _videoCompressing = true; _videoCompressionProgress = 0; });
+    setState(() {
+      _videoCompressing = true;
+      _videoCompressionProgress = 0;
+    });
     final subscription = VideoCompress.compressProgress$.subscribe((progress) {
-      if (mounted) setState(() => _videoCompressionProgress = progress.clamp(0, 100).toDouble());
+      if (mounted)
+        setState(
+          () => _videoCompressionProgress = progress.clamp(0, 100).toDouble(),
+        );
     });
     try {
       final info = await VideoCompress.compressVideo(
@@ -90,7 +107,9 @@ class _AddMarketplaceListingPageState
       }
       final compressedBytes = await output.length();
       if (compressedBytes > 100 * 1024 * 1024) {
-        throw const FormatException('Compressed video is larger than 100 MB. Please choose a shorter video.');
+        throw const FormatException(
+          'Compressed video is larger than 100 MB. Please choose a shorter video.',
+        );
       }
       if (mounted) {
         setState(() => _selectedVideo = output);
@@ -102,12 +121,20 @@ class _AddMarketplaceListingPageState
       }
     } catch (error) {
       if (mounted) {
-        final message = error is FormatException ? error.message : 'Unable to compress video. Please choose another video.';
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+        final message = error is FormatException
+            ? error.message
+            : 'Unable to compress video. Please choose another video.';
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(message)));
       }
     } finally {
       subscription.unsubscribe();
-      if (mounted) setState(() { _videoCompressing = false; _videoCompressionProgress = 0; });
+      if (mounted)
+        setState(() {
+          _videoCompressing = false;
+          _videoCompressionProgress = 0;
+        });
     }
   }
 
@@ -119,7 +146,9 @@ class _AddMarketplaceListingPageState
     if (picked == null || !mounted) return;
     if (picked.path == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('The selected video is not available as a local file.')),
+        const SnackBar(
+          content: Text('The selected video is not available as a local file.'),
+        ),
       );
       return;
     }
@@ -136,7 +165,11 @@ class _AddMarketplaceListingPageState
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Unable to open the camera. Check camera permission and try again.')),
+          const SnackBar(
+            content: Text(
+              'Unable to open the camera. Check camera permission and try again.',
+            ),
+          ),
         );
       }
     }
@@ -157,7 +190,14 @@ class _AddMarketplaceListingPageState
   }
 
   void _applyLocation(LocationModel location) {
-    setState(() { _selectedLocation = location; _address.text = location.address; _locality.text = location.locality; _city.text = location.city; _state.text = location.state; _pincode.text = location.postalCode; });
+    setState(() {
+      _selectedLocation = location;
+      _address.text = location.address;
+      _locality.text = location.locality;
+      _city.text = location.city;
+      _state.text = location.state;
+      _pincode.text = location.postalCode;
+    });
   }
 
   Future<void> _loadAmenities() async {
@@ -165,22 +205,41 @@ class _AddMarketplaceListingPageState
       final response = await ref.read(dioProvider).get('/amenities');
       dynamic value = response.data;
       while (value is Map && value.containsKey('data')) value = value['data'];
-      if (value is Map && value['amenities'] is List) value = value['amenities'];
-      if (value is List && mounted) setState(() {
-        _amenities = value.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).where((item) => item['id'] != null).toList();
-        _selectedAmenityIds.addAll(_amenities.where((item) => _existingAmenityNames.contains(item['name']?.toString().toLowerCase())).map((item) => item['id'].toString()));
-      });
-    } catch (_) { /* Amenities are optional; core listing creation remains available. */ }
+      if (value is Map && value['amenities'] is List)
+        value = value['amenities'];
+      if (value is List && mounted)
+        setState(() {
+          _amenities = value
+              .whereType<Map>()
+              .map((item) => Map<String, dynamic>.from(item))
+              .where((item) => item['id'] != null)
+              .toList();
+          _selectedAmenityIds.addAll(
+            _amenities
+                .where(
+                  (item) => _existingAmenityNames.contains(
+                    item['name']?.toString().toLowerCase(),
+                  ),
+                )
+                .map((item) => item['id'].toString()),
+          );
+        });
+    } catch (_) {
+      /* Amenities are optional; core listing creation remains available. */
+    }
   }
 
   Future<void> _loadCurrentLocation() async {
     final maps = ref.read(mapsProvider);
     await maps.fetchCurrentLocation();
-    if (mounted && maps.selectedLocation != null) _applyLocation(maps.selectedLocation!);
+    if (mounted && maps.selectedLocation != null)
+      _applyLocation(maps.selectedLocation!);
   }
 
   Future<void> _pickLocation() async {
-    final location = await Navigator.of(context).push<LocationModel>(MaterialPageRoute(builder: (_) => const MapPickerPage()));
+    final location = await Navigator.of(context).push<LocationModel>(
+      MaterialPageRoute(builder: (_) => const MapPickerPage()),
+    );
     if (location != null && mounted) _applyLocation(location);
   }
 
@@ -191,11 +250,17 @@ class _AddMarketplaceListingPageState
   }
 
   Future<void> _loadExisting() async {
-    setState(() { _loadingExisting = true; _loadError = null; });
+    setState(() {
+      _loadingExisting = true;
+      _loadError = null;
+    });
     try {
-      final response = await ref.read(dioProvider).get('/properties/${widget.propertyId}');
+      final response = await ref
+          .read(dioProvider)
+          .get('/properties/${widget.propertyId}');
       final value = _unwrap(response.data);
-      if (value is! Map) throw const FormatException('Unexpected property response.');
+      if (value is! Map)
+        throw const FormatException('Unexpected property response.');
       _title.text = value['title']?.toString() ?? '';
       _description.text = value['description']?.toString() ?? '';
       _address.text = value['address']?.toString() ?? '';
@@ -209,8 +274,11 @@ class _AddMarketplaceListingPageState
       // Site rent/lease use the property's regular price field, not askingPrice.
       _rent.text = value['price']?.toString() ?? '';
       _leaseMonths.text = value['leaseTermMonths']?.toString() ?? '12';
-      _landArea.text = value['landArea']?.toString() ?? value['area']?.toString() ?? '';
-      _landUnit = _areaUnits.containsKey(value['landAreaUnit']?.toString()) ? value['landAreaUnit'].toString() : 'sq_ft';
+      _landArea.text =
+          value['landArea']?.toString() ?? value['area']?.toString() ?? '';
+      _landUnit = _areaUnits.containsKey(value['landAreaUnit']?.toString())
+          ? value['landAreaUnit'].toString()
+          : 'sq_ft';
       _bedrooms.text = value['bedrooms']?.toString() ?? '0';
       _bathrooms.text = value['bathrooms']?.toString() ?? '0';
       _negotiable = value['priceNegotiable'] == true;
@@ -221,16 +289,42 @@ class _AddMarketplaceListingPageState
       _furnishing = value['furnishing']?.toString() ?? 'UNFURNISHED';
       final existingAmenities = value['amenities'];
       if (existingAmenities is List) {
-        _existingAmenityNames.addAll(existingAmenities.map((item) => item is Map ? item['name']?.toString().toLowerCase() : item.toString().toLowerCase()).whereType<String>());
-        _selectedAmenityIds.addAll(_amenities.where((item) => _existingAmenityNames.contains(item['name']?.toString().toLowerCase())).map((item) => item['id'].toString()));
+        _existingAmenityNames.addAll(
+          existingAmenities
+              .map(
+                (item) => item is Map
+                    ? item['name']?.toString().toLowerCase()
+                    : item.toString().toLowerCase(),
+              )
+              .whereType<String>(),
+        );
+        _selectedAmenityIds.addAll(
+          _amenities
+              .where(
+                (item) => _existingAmenityNames.contains(
+                  item['name']?.toString().toLowerCase(),
+                ),
+              )
+              .map((item) => item['id'].toString()),
+        );
       }
       final lat = double.tryParse(value['latitude']?.toString() ?? '');
       final lng = double.tryParse(value['longitude']?.toString() ?? '');
       if (lat != null && lng != null) {
-        _selectedLocation = LocationModel(latitude: lat, longitude: lng, address: _address.text, locality: _locality.text, city: _city.text, state: _state.text, country: 'India', postalCode: _pincode.text);
+        _selectedLocation = LocationModel(
+          latitude: lat,
+          longitude: lng,
+          address: _address.text,
+          locality: _locality.text,
+          city: _city.text,
+          state: _state.text,
+          country: 'India',
+          postalCode: _pincode.text,
+        );
       }
     } catch (_) {
-      if (mounted) setState(() => _loadError = 'Could not load this listing for editing.');
+      if (mounted)
+        setState(() => _loadError = 'Could not load this listing for editing.');
     } finally {
       if (mounted) setState(() => _loadingExisting = false);
     }
@@ -257,7 +351,9 @@ class _AddMarketplaceListingPageState
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not load existing property photos.')),
+          const SnackBar(
+            content: Text('Could not load existing property photos.'),
+          ),
         );
       }
     } finally {
@@ -270,10 +366,9 @@ class _AddMarketplaceListingPageState
     if (propertyId == null) return;
 
     try {
-      await PropertyImageApi(ref.read(dioProvider)).deleteImage(
-        propertyId: propertyId,
-        imageId: image.id,
-      );
+      await PropertyImageApi(
+        ref.read(dioProvider),
+      ).deleteImage(propertyId: propertyId, imageId: image.id);
 
       if (!mounted) return;
       setState(() {
@@ -315,8 +410,19 @@ class _AddMarketplaceListingPageState
   @override
   void dispose() {
     for (final controller in [
-      _title, _description, _address, _locality, _city, _state, _pincode,
-      _askingPrice, _rent, _leaseMonths, _landArea, _bedrooms, _bathrooms,
+      _title,
+      _description,
+      _address,
+      _locality,
+      _city,
+      _state,
+      _pincode,
+      _askingPrice,
+      _rent,
+      _leaseMonths,
+      _landArea,
+      _bedrooms,
+      _bathrooms,
     ]) {
       controller.dispose();
     }
@@ -328,17 +434,30 @@ class _AddMarketplaceListingPageState
 
   String? _positiveNumber(String? value) {
     final number = double.tryParse(value?.trim() ?? '');
-    return number == null || number <= 0 ? 'Enter a number greater than 0' : null;
+    return number == null || number <= 0
+        ? 'Enter a number greater than 0'
+        : null;
   }
 
   Future<void> _submit() async {
     if (_saving) return;
-    if (!_termsAccepted) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please accept the Terms & Conditions.'))); return; }
     if (!_formKey.currentState!.validate()) return;
-    if (_selectedLocation == null) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Select the property location on the map before submitting.'))); return; }
-    if (['LEASE', 'SITE_LEASE'].contains(_category) && (int.tryParse(_leaseMonths.text) ?? 0) <= 0) {
+    if (_selectedLocation == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a valid lease duration in months.')),
+        const SnackBar(
+          content: Text(
+            'Select the property location on the map before submitting.',
+          ),
+        ),
+      );
+      return;
+    }
+    if (['LEASE', 'SITE_LEASE'].contains(_category) &&
+        (int.tryParse(_leaseMonths.text) ?? 0) <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter a valid lease duration in months.'),
+        ),
       );
       return;
     }
@@ -348,8 +467,12 @@ class _AddMarketplaceListingPageState
       );
       return;
     }
-    if (['LEASE', 'SITE_RENT', 'SITE_LEASE'].contains(_category) && (_rent.text.trim().isEmpty || (double.tryParse(_rent.text.trim()) ?? 0) <= 0)) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a positive lease or rent amount.')));
+    if (['LEASE', 'SITE_RENT', 'SITE_LEASE'].contains(_category) &&
+        (_rent.text.trim().isEmpty ||
+            (double.tryParse(_rent.text.trim()) ?? 0) <= 0)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter a positive lease or rent amount.')),
+      );
       return;
     }
     setState(() => _saving = true);
@@ -357,7 +480,9 @@ class _AddMarketplaceListingPageState
       final payload = <String, dynamic>{
         'title': _title.text.trim(),
         'description': _description.text.trim(),
-        'price': ['LEASE', 'SITE_RENT', 'SITE_LEASE'].contains(_category) ? double.parse(_rent.text.trim()) : 0,
+        'price': ['LEASE', 'SITE_RENT', 'SITE_LEASE'].contains(_category)
+            ? double.parse(_rent.text.trim())
+            : 0,
         'address': _address.text.trim(),
         'locality': _locality.text.trim(),
         'city': _city.text.trim(),
@@ -380,27 +505,51 @@ class _AddMarketplaceListingPageState
         'transactionType': _category,
         if (['SALE', 'SITE_SALE'].contains(_category))
           'askingPrice': double.parse(_askingPrice.text.trim()),
-        if (['SALE', 'SITE_SALE'].contains(_category)) 'priceNegotiable': _negotiable,
+        if (['SALE', 'SITE_SALE'].contains(_category))
+          'priceNegotiable': _negotiable,
         if (['LEASE', 'SITE_LEASE'].contains(_category))
           'leaseTermMonths': int.parse(_leaseMonths.text.trim()),
-        if (['SITE_RENT', 'SITE_LEASE', 'SITE_SALE'].contains(_category)) 'roadAccess': _roadAccess,
-
+        if (['SITE_RENT', 'SITE_LEASE', 'SITE_SALE'].contains(_category))
+          'roadAccess': _roadAccess,
       };
       String? targetPropertyId = widget.propertyId;
       if (widget.propertyId == null) {
-        final response = await ref.read(dioProvider).post('/properties', data: payload);
+        final response = await ref
+            .read(dioProvider)
+            .post('/properties', data: payload);
         final created = _unwrap(response.data);
         if (created is Map) {
-          targetPropertyId = created['id']?.toString() ??
-              (created['property'] is Map ? created['property']['id']?.toString() : null);
+          targetPropertyId =
+              created['id']?.toString() ??
+              (created['property'] is Map
+                  ? created['property']['id']?.toString()
+                  : null);
         }
       } else {
-        await ref.read(dioProvider).patch('/properties/${widget.propertyId}', data: payload);
+        await ref
+            .read(dioProvider)
+            .patch('/properties/${widget.propertyId}', data: payload);
       }
 
       final mediaWarnings = <String>[];
+      var photoUploadFailed = false;
+      var photosUploaded = false;
+      var submittedForReview = false;
       if (_socialMarketingConsent && targetPropertyId != null) {
-        try { await ref.read(dioProvider).post('/social-media/owner/consent', data: {'propertyId': targetPropertyId, 'approved': true, 'consentVersion': '1.0'}); } catch (_) { mediaWarnings.add('promotional consent'); }
+        try {
+          await ref
+              .read(dioProvider)
+              .post(
+                '/social-media/owner/consent',
+                data: {
+                  'propertyId': targetPropertyId,
+                  'approved': true,
+                  'consentVersion': '1.0',
+                },
+              );
+        } catch (_) {
+          mediaWarnings.add('promotional consent');
+        }
       }
       if (_selectedImagesBySection.isNotEmpty) {
         if (targetPropertyId == null || targetPropertyId.isEmpty) {
@@ -411,34 +560,80 @@ class _AddMarketplaceListingPageState
               propertyId: targetPropertyId,
               imagesBySection: _selectedImagesBySection,
             );
+            photosUploaded = true;
           } catch (_) {
+            photoUploadFailed = true;
             mediaWarnings.add('photos');
           }
         }
       }
+      // Owner edits reset the listing to DRAFT on the backend. Wait for
+      // existing media to finish loading before deciding whether it has photos.
+      if (widget.propertyId != null && _imagesLoading) {
+        while (_imagesLoading && mounted) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        if (!mounted) return;
+      }
+      final hasExistingPhotos = _existingImagesBySection.values.any(
+        (images) => images.isNotEmpty,
+      );
+      final hasPhotos = photosUploaded || hasExistingPhotos;
+
+      if (hasPhotos && !_termsAccepted) {
+        mediaWarnings.add('Terms & Conditions acceptance');
+      }
+
+      if (targetPropertyId != null &&
+          targetPropertyId.isNotEmpty &&
+          !photoUploadFailed &&
+          hasPhotos &&
+          _termsAccepted) {
+        try {
+          await ref
+              .read(dioProvider)
+              .post(
+                '/properties/$targetPropertyId/submit',
+                data: {'accepted': true},
+              );
+          submittedForReview = true;
+        } catch (_) {
+          mediaWarnings.add('submission for admin review');
+        }
+      }
+
       if (_selectedVideo != null) {
         if (targetPropertyId == null || targetPropertyId.isEmpty) {
           mediaWarnings.add('video tour (listing ID was not returned)');
         } else {
           try {
-            await PropertyVideoApi(ref.read(dioProvider)).uploadVideo(
-              propertyId: targetPropertyId,
-              video: _selectedVideo!,
-            );
+            await PropertyVideoApi(
+              ref.read(dioProvider),
+            ).uploadVideo(propertyId: targetPropertyId, video: _selectedVideo!);
           } catch (_) {
             mediaWarnings.add('video tour');
           }
         }
       }
       if (!mounted) return;
-      final successMessage = widget.propertyId == null
-          ? 'Listing created. Complete review before publication.'
-          : 'Listing updated.';
+      final draftReason = !hasPhotos
+          ? 'Upload at least one photo to submit it for review.'
+          : !_termsAccepted
+          ? 'Accept the Terms & Conditions to submit it for admin review.'
+          : 'Resolve the photo upload or submission issue, then retry from Edit Listing.';
+      final successMessage = submittedForReview
+          ? 'Listing submitted for admin review.'
+          : 'Listing saved as a draft. $draftReason';
+      final uploadWarnings = mediaWarnings
+          .where((warning) => warning != 'Terms & Conditions acceptance')
+          .toList();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(mediaWarnings.isEmpty
-              ? successMessage
-              : '$successMessage Could not upload ${mediaWarnings.join(' and ')}; retry from Edit Listing.'),
+          content: Text(
+            uploadWarnings.isEmpty
+                ? successMessage
+                : '$successMessage Could not upload ${uploadWarnings.join(' and ')}; retry from Edit Listing.',
+          ),
         ),
       );
       Navigator.of(context).pop(true);
@@ -448,9 +643,11 @@ class _AddMarketplaceListingPageState
       final message = data is Map ? data['message'] : null;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(message is String
-              ? message
-              : 'Could not create listing. Check the details and retry.'),
+          content: Text(
+            message is String
+                ? message
+                : 'Could not create listing. Check the details and retry.',
+          ),
         ),
       );
     } finally {
@@ -461,46 +658,56 @@ class _AddMarketplaceListingPageState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.propertyId == null ? 'Add property listing' : 'Edit property listing')),
+      appBar: AppBar(
+        title: Text(
+          widget.propertyId == null
+              ? 'Add property listing'
+              : 'Edit property listing',
+        ),
+      ),
       body: _loadingExisting
-              ? const Center(child: CircularProgressIndicator())
-              : _loadError != null
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(_loadError!, textAlign: TextAlign.center),
-                            const SizedBox(height: 12),
-                            FilledButton(onPressed: _loadExisting, child: const Text('Retry')),
-                          ],
-                        ),
-                      ),
-                    )
-                  : Form(
+          ? const Center(child: CircularProgressIndicator())
+          : _loadError != null
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_loadError!, textAlign: TextAlign.center),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: _loadExisting,
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : Form(
               key: _formKey,
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  Text(
-                    switch (_category) {
-                      'SALE' => 'House Sale',
-                      'LEASE' => 'House Lease',
-                      'SITE_RENT' => 'Site Rent',
-                      'SITE_LEASE' => 'Site Lease',
-                      'SITE_SALE' => 'Site Sale',
-                      _ => 'Property listing',
-                    },
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
+                  Text(switch (_category) {
+                    'SALE' => 'House Sale',
+                    'LEASE' => 'House Lease',
+                    'SITE_RENT' => 'Site Rent',
+                    'SITE_LEASE' => 'Site Lease',
+                    'SITE_SALE' => 'Site Sale',
+                    _ => 'Property listing',
+                  }, style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 12),
                   if (['LEASE', 'SITE_RENT', 'SITE_LEASE'].contains(_category))
                     TextFormField(
                       controller: _rent,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
                       decoration: InputDecoration(
-                        labelText: _category == 'LEASE' ? 'Lease amount (INR)' : 'Rent amount (INR)',
+                        labelText: _category == 'LEASE'
+                            ? 'Lease amount (INR)'
+                            : 'Rent amount (INR)',
                         border: const OutlineInputBorder(),
                       ),
                       validator: _positiveNumber,
@@ -509,56 +716,148 @@ class _AddMarketplaceListingPageState
                     const SizedBox(height: 12),
                   TextFormField(
                     controller: _title,
-                    decoration: const InputDecoration(labelText: 'Listing title', border: OutlineInputBorder()),
+                    decoration: const InputDecoration(
+                      labelText: 'Listing title',
+                      border: OutlineInputBorder(),
+                    ),
                     validator: _required,
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _description,
                     maxLines: 4,
-                    decoration: const InputDecoration(labelText: 'Description', border: OutlineInputBorder()),
+                    decoration: const InputDecoration(
+                      labelText: 'Description',
+                      border: OutlineInputBorder(),
+                    ),
                     validator: _required,
                   ),
                   const SizedBox(height: 12),
                   if (['SALE', 'SITE_SALE'].contains(_category)) ...[
                     TextFormField(
                       controller: _askingPrice,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'Asking price (INR)', border: OutlineInputBorder()),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Asking price (INR)',
+                        border: OutlineInputBorder(),
+                      ),
                       validator: _positiveNumber,
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Price negotiable'),
                       value: _negotiable,
-                      onChanged: _saving ? null : (value) => setState(() => _negotiable = value),
+                      onChanged: _saving
+                          ? null
+                          : (value) => setState(() => _negotiable = value),
                     ),
                   ],
                   if (_propertyType == 'HOUSE') ...[
                     const SizedBox(height: 12),
-                    Row(children: [
-                      Expanded(child: TextFormField(controller: _bedrooms, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Bedrooms', border: OutlineInputBorder()), validator: (value) { final n = int.tryParse(value?.trim() ?? ''); return n == null || n < 0 ? 'Enter valid bedrooms' : null; })),
-                      const SizedBox(width: 12),
-                      Expanded(child: TextFormField(controller: _bathrooms, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Bathrooms', border: OutlineInputBorder()), validator: (value) { final n = int.tryParse(value?.trim() ?? ''); return n == null || n < 0 ? 'Enter valid bathrooms' : null; })),
-                    ]),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: _bedrooms,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Bedrooms',
+                              border: OutlineInputBorder(),
+                            ),
+                            validator: (value) {
+                              final n = int.tryParse(value?.trim() ?? '');
+                              return n == null || n < 0
+                                  ? 'Enter valid bedrooms'
+                                  : null;
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextFormField(
+                            controller: _bathrooms,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Bathrooms',
+                              border: OutlineInputBorder(),
+                            ),
+                            validator: (value) {
+                              final n = int.tryParse(value?.trim() ?? '');
+                              return n == null || n < 0
+                                  ? 'Enter valid bathrooms'
+                                  : null;
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
                       initialValue: _furnishing,
-                      decoration: const InputDecoration(labelText: 'Furnishing', border: OutlineInputBorder()),
+                      decoration: const InputDecoration(
+                        labelText: 'Furnishing',
+                        border: OutlineInputBorder(),
+                      ),
                       items: const [
-                        DropdownMenuItem(value: 'UNFURNISHED', child: Text('Unfurnished')),
-                        DropdownMenuItem(value: 'SEMI_FURNISHED', child: Text('Semi furnished')),
-                        DropdownMenuItem(value: 'FULLY_FURNISHED', child: Text('Fully furnished')),
+                        DropdownMenuItem(
+                          value: 'UNFURNISHED',
+                          child: Text('Unfurnished'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'SEMI_FURNISHED',
+                          child: Text('Semi furnished'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'FULLY_FURNISHED',
+                          child: Text('Fully furnished'),
+                        ),
                       ],
-                      onChanged: _saving ? null : (value) { if (value != null) setState(() => _furnishing = value); },
+                      onChanged: _saving
+                          ? null
+                          : (value) {
+                              if (value != null)
+                                setState(() => _furnishing = value);
+                            },
                     ),
-                    SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Parking available'), value: _parking, onChanged: _saving ? null : (value) => setState(() => _parking = value)),
-                    SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Pet friendly'), value: _petFriendly, onChanged: _saving ? null : (value) => setState(() => _petFriendly = value)),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Parking available'),
+                      value: _parking,
+                      onChanged: _saving
+                          ? null
+                          : (value) => setState(() => _parking = value),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Pet friendly'),
+                      value: _petFriendly,
+                      onChanged: _saving
+                          ? null
+                          : (value) => setState(() => _petFriendly = value),
+                    ),
                     if (_amenities.isNotEmpty) ...[
-                      const Text('Amenities', style: TextStyle(fontWeight: FontWeight.w600)),
+                      const Text(
+                        'Amenities',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
                       ..._amenities.map((item) {
                         final id = item['id'].toString();
-                        return CheckboxListTile(contentPadding: EdgeInsets.zero, value: _selectedAmenityIds.contains(id), title: Text(item['name']?.toString() ?? 'Amenity'), onChanged: _saving ? null : (checked) => setState(() { if (checked == true) { _selectedAmenityIds.add(id); } else { _selectedAmenityIds.remove(id); } }));
+                        return CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          value: _selectedAmenityIds.contains(id),
+                          title: Text(item['name']?.toString() ?? 'Amenity'),
+                          onChanged: _saving
+                              ? null
+                              : (checked) => setState(() {
+                                  if (checked == true) {
+                                    _selectedAmenityIds.add(id);
+                                  } else {
+                                    _selectedAmenityIds.remove(id);
+                                  }
+                                }),
+                        );
                       }),
                     ],
                   ],
@@ -566,7 +865,10 @@ class _AddMarketplaceListingPageState
                     TextFormField(
                       controller: _leaseMonths,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Lease term (months)', border: OutlineInputBorder()),
+                      decoration: const InputDecoration(
+                        labelText: 'Lease term (months)',
+                        border: OutlineInputBorder(),
+                      ),
                       validator: (value) {
                         final months = int.tryParse(value?.trim() ?? '');
                         return months == null || months < 1 || months > 600
@@ -577,9 +879,13 @@ class _AddMarketplaceListingPageState
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _landArea,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     decoration: InputDecoration(
-                      labelText: _propertyType == 'LAND' ? 'Site area' : 'Built-up area',
+                      labelText: _propertyType == 'LAND'
+                          ? 'Site area'
+                          : 'Built-up area',
                       border: const OutlineInputBorder(),
                     ),
                     validator: _positiveNumber,
@@ -587,76 +893,202 @@ class _AddMarketplaceListingPageState
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     initialValue: _landUnit,
-                    decoration: const InputDecoration(labelText: 'Area unit', border: OutlineInputBorder()),
-                    items: _areaUnits.entries.map((entry) => DropdownMenuItem(value: entry.key, child: Text(entry.value))).toList(),
-                    onChanged: _saving ? null : (value) { if (value != null) setState(() => _landUnit = value); },
+                    decoration: const InputDecoration(
+                      labelText: 'Area unit',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: _areaUnits.entries
+                        .map(
+                          (entry) => DropdownMenuItem(
+                            value: entry.key,
+                            child: Text(entry.value),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: _saving
+                        ? null
+                        : (value) {
+                            if (value != null)
+                              setState(() => _landUnit = value);
+                          },
                   ),
-                  if (['SITE_RENT', 'SITE_LEASE', 'SITE_SALE'].contains(_category))
+                  if ([
+                    'SITE_RENT',
+                    'SITE_LEASE',
+                    'SITE_SALE',
+                  ].contains(_category))
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Road access'),
                       value: _roadAccess,
-                      onChanged: _saving ? null : (value) => setState(() => _roadAccess = value),
+                      onChanged: _saving
+                          ? null
+                          : (value) => setState(() => _roadAccess = value),
                     ),
                   const SizedBox(height: 12),
-                  OutlinedButton.icon(onPressed: _saving ? null : _pickLocation, icon: const Icon(Icons.location_on_outlined), label: Text(_selectedLocation == null ? 'Use current location / Choose on map' : 'Change property location')),
-                  if (_selectedLocation != null) Text('Pinned: ${_selectedLocation!.latitude.toStringAsFixed(6)}, ${_selectedLocation!.longitude.toStringAsFixed(6)}'),
-                  TextFormField(controller: _address, decoration: const InputDecoration(labelText: 'Address', border: OutlineInputBorder()), validator: _required),
+                  OutlinedButton.icon(
+                    onPressed: _saving ? null : _pickLocation,
+                    icon: const Icon(Icons.location_on_outlined),
+                    label: Text(
+                      _selectedLocation == null
+                          ? 'Use current location / Choose on map'
+                          : 'Change property location',
+                    ),
+                  ),
+                  if (_selectedLocation != null)
+                    Text(
+                      'Pinned: ${_selectedLocation!.latitude.toStringAsFixed(6)}, ${_selectedLocation!.longitude.toStringAsFixed(6)}',
+                    ),
+                  TextFormField(
+                    controller: _address,
+                    decoration: const InputDecoration(
+                      labelText: 'Address',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: _required,
+                  ),
                   const SizedBox(height: 12),
-                  TextFormField(controller: _locality, decoration: const InputDecoration(labelText: 'Locality', border: OutlineInputBorder())),
+                  TextFormField(
+                    controller: _locality,
+                    decoration: const InputDecoration(
+                      labelText: 'Locality',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
                   const SizedBox(height: 12),
-                  TextFormField(controller: _city, decoration: const InputDecoration(labelText: 'City', border: OutlineInputBorder()), validator: _required),
+                  TextFormField(
+                    controller: _city,
+                    decoration: const InputDecoration(
+                      labelText: 'City',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: _required,
+                  ),
                   const SizedBox(height: 12),
-                  TextFormField(controller: _state, decoration: const InputDecoration(labelText: 'State', border: OutlineInputBorder()), validator: _required),
+                  TextFormField(
+                    controller: _state,
+                    decoration: const InputDecoration(
+                      labelText: 'State',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: _required,
+                  ),
                   const SizedBox(height: 12),
-                  TextFormField(controller: _pincode, decoration: const InputDecoration(labelText: 'PIN code', border: OutlineInputBorder()), validator: _required),
+                  TextFormField(
+                    controller: _pincode,
+                    decoration: const InputDecoration(
+                      labelText: 'PIN code',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: _required,
+                  ),
                   const SizedBox(height: 12),
                   InputDecorator(
-                    decoration: const InputDecoration(labelText: 'Property type', border: OutlineInputBorder()),
-                    child: Text(_propertyType == 'LAND' ? 'Site / Land' : 'House'),
+                    decoration: const InputDecoration(
+                      labelText: 'Property type',
+                      border: OutlineInputBorder(),
+                    ),
+                    child: Text(
+                      _propertyType == 'LAND' ? 'Site / Land' : 'House',
+                    ),
                   ),
                   const SizedBox(height: 16),
-                  CheckboxListTile(contentPadding: EdgeInsets.zero, value: _termsAccepted, onChanged: _saving ? null : (value) => setState(() => _termsAccepted = value ?? false), title: Wrap(children: [const Text('I accept the '), InkWell(onTap: () => launchUrl(Uri.parse('https://rentitease.com/terms'), mode: LaunchMode.externalApplication), child: const Text('Terms & Conditions', style: TextStyle(decoration: TextDecoration.underline))), const Text(' (required)')])),
-                  CheckboxListTile(contentPadding: EdgeInsets.zero, value: _socialMarketingConsent, onChanged: _saving ? null : (value) => setState(() => _socialMarketingConsent = value ?? false), title: const Text('I agree to promotional use of this property listing on RentItEase social channels (optional).')),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: _termsAccepted,
+                    onChanged: _saving
+                        ? null
+                        : (value) =>
+                              setState(() => _termsAccepted = value ?? false),
+                    title: Wrap(
+                      children: [
+                        const Text('I accept the '),
+                        InkWell(
+                          onTap: () => launchUrl(
+                            Uri.parse('https://rentitease.com/terms'),
+                            mode: LaunchMode.externalApplication,
+                          ),
+                          child: const Text(
+                            'Terms & Conditions',
+                            style: TextStyle(
+                              decoration: TextDecoration.underline,
+                            ),
+                          ),
+                        ),
+                        const Text(' (required to submit)'),
+                      ],
+                    ),
+                  ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: _socialMarketingConsent,
+                    onChanged: _saving
+                        ? null
+                        : (value) => setState(
+                            () => _socialMarketingConsent = value ?? false,
+                          ),
+                    title: const Text(
+                      'I agree to promotional use of this property listing on RentItEase social channels (optional).',
+                    ),
+                  ),
                   const SizedBox(height: 24),
-                  Text('Property photos', style: Theme.of(context).textTheme.titleMedium),
+                  Text(
+                    'Property photos',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                   const SizedBox(height: 6),
-                  Text(_propertyType == 'LAND'
-                      ? 'Add clear photos of the plot, frontage, road access and surroundings.'
-                      : 'Add clear photos of the exterior and available rooms.'),
+                  Text(
+                    _propertyType == 'LAND'
+                        ? 'Add clear photos of the plot, frontage, road access and surroundings.'
+                        : 'Add clear photos of the exterior and available rooms.',
+                  ),
                   const SizedBox(height: 8),
                   if (_imagesLoading)
                     const Center(child: CircularProgressIndicator())
                   else
                     SectionedPropertyImagePicker(
-                    isLand: _propertyType == 'LAND',
-                    initialImages: _existingImagesBySection,
-                    onDeleteExisting: _deleteExistingImage,
-                    selectedImages: _selectedImagesBySection,
-                    onImagesChanged: (images) => _selectedImagesBySection = images,
-                  ),
+                      isLand: _propertyType == 'LAND',
+                      initialImages: _existingImagesBySection,
+                      onDeleteExisting: _deleteExistingImage,
+                      selectedImages: _selectedImagesBySection,
+                      onImagesChanged: (images) =>
+                          _selectedImagesBySection = images,
+                    ),
                   const SizedBox(height: 24),
-                  Text('Video tour (optional)', style: Theme.of(context).textTheme.titleMedium),
+                  Text(
+                    'Video tour (optional)',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                   const SizedBox(height: 6),
-                  const Text('One MP4, MOV or M4V video • up to 60 seconds • compressed to 720p before upload.'),
+                  const Text(
+                    'One MP4, MOV or M4V video • up to 60 seconds • compressed to 720p before upload.',
+                  ),
                   if (_existingVideoUrl.isNotEmpty)
                     Card(
                       child: ListTile(
                         leading: const Icon(Icons.video_file_outlined),
                         title: const Text('Existing video tour'),
-                        subtitle: const Text('A video is already saved for this listing.'),
+                        subtitle: const Text(
+                          'A video is already saved for this listing.',
+                        ),
                         trailing: IconButton(
                           tooltip: 'Delete existing video',
-                          onPressed: _saving || _videoCompressing ? null : _deleteExistingVideo,
+                          onPressed: _saving || _videoCompressing
+                              ? null
+                              : _deleteExistingVideo,
                           icon: const Icon(Icons.delete_outline),
                         ),
                       ),
                     ),
                   if (_videoCompressing) ...[
                     const SizedBox(height: 8),
-                    Text('Compressing video… ${_videoCompressionProgress.toStringAsFixed(0)}%'),
+                    Text(
+                      'Compressing video… ${_videoCompressionProgress.toStringAsFixed(0)}%',
+                    ),
                     LinearProgressIndicator(
-                      value: _videoCompressionProgress > 0 ? _videoCompressionProgress / 100 : null,
+                      value: _videoCompressionProgress > 0
+                          ? _videoCompressionProgress / 100
+                          : null,
                     ),
                   ],
                   const SizedBox(height: 8),
@@ -665,14 +1097,26 @@ class _AddMarketplaceListingPageState
                     runSpacing: 8,
                     children: [
                       FilledButton.icon(
-                        onPressed: _saving || _videoCompressing ? null : _recordVideo,
+                        onPressed: _saving || _videoCompressing
+                            ? null
+                            : _recordVideo,
                         icon: const Icon(Icons.videocam_outlined),
-                        label: Text(_selectedVideo == null ? 'Record video tour' : 'Retake video'),
+                        label: Text(
+                          _selectedVideo == null
+                              ? 'Record video tour'
+                              : 'Retake video',
+                        ),
                       ),
                       OutlinedButton.icon(
-                        onPressed: _saving || _videoCompressing ? null : _pickVideo,
+                        onPressed: _saving || _videoCompressing
+                            ? null
+                            : _pickVideo,
                         icon: const Icon(Icons.video_library_outlined),
-                        label: Text(_selectedVideo == null ? 'Choose existing video' : 'Choose another video'),
+                        label: Text(
+                          _selectedVideo == null
+                              ? 'Choose existing video'
+                              : 'Choose another video',
+                        ),
                       ),
                     ],
                   ),
@@ -681,12 +1125,18 @@ class _AddMarketplaceListingPageState
                       child: ListTile(
                         leading: const Icon(Icons.video_file_outlined),
                         title: Text(
-                          _selectedVideo!.path.split(Platform.pathSeparator).last,
+                          _selectedVideo!.path
+                              .split(Platform.pathSeparator)
+                              .last,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        subtitle: const Text('Ready to upload when the listing is saved'),
+                        subtitle: const Text(
+                          'Ready to upload when the listing is saved',
+                        ),
                         trailing: IconButton(
-                          onPressed: _saving ? null : () => setState(() => _selectedVideo = null),
+                          onPressed: _saving
+                              ? null
+                              : () => setState(() => _selectedVideo = null),
                           icon: const Icon(Icons.close),
                           tooltip: 'Remove selected video',
                         ),
@@ -696,9 +1146,19 @@ class _AddMarketplaceListingPageState
                   FilledButton.icon(
                     onPressed: _saving ? null : _submit,
                     icon: _saving
-                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
                         : const Icon(Icons.save_outlined),
-                    label: Text(_saving ? 'Saving…' : widget.propertyId == null ? 'Create listing' : 'Save changes'),
+                    label: Text(
+                      _saving
+                          ? 'Saving…'
+                          : widget.propertyId == null
+                          ? 'Create listing'
+                          : 'Save changes',
+                    ),
                   ),
                   const SizedBox(height: 12),
                   const Text(

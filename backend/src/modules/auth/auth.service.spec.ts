@@ -1,23 +1,43 @@
+import * as crypto from 'crypto';
+import * as bcrypt from 'bcrypt';
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import { AuthService } from './auth.service';
+
+const configService = {
+  getOrThrow: (key: string) => {
+    if (key === 'JWT_ACCESS_SECRET') return 'test-access-secret';
+    if (key === 'JWT_REFRESH_SECRET') return 'test-refresh-secret';
+    throw new Error(`Missing test config: ${key}`);
+  },
+  get: (_key: string, defaultValue?: unknown) => defaultValue,
+} as any;
 
 describe('AuthService Firebase Google identity', () => {
   const prisma: any = {
     user: {
       findUnique: jest.fn(),
+      findFirst: jest.fn(),
       findMany: jest.fn(),
       updateMany: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
     },
     refreshToken: { create: jest.fn() },
+    passwordResetToken: {
+      deleteMany: jest.fn(),
+      create: jest.fn(),
+    },
   };
   const jwtService: any = { signAsync: jest.fn() };
   const firebaseService: any = {
     verifyToken: jest.fn(),
     getProfileImageDownloadUrl: jest.fn(),
   };
-  const mailService: any = {};
+  const mailService: any = {
+    sendWelcomeEmail: jest.fn(),
+    sendPasswordResetEmail: jest.fn(),
+    sendAuthenticationOtp: jest.fn(),
+  };
   const otpService: any = {};
   let service: AuthService;
 
@@ -51,12 +71,101 @@ describe('AuthService Firebase Google identity', () => {
       firebaseService,
       mailService,
       otpService,
+
+      configService,
     );
     firebaseService.verifyToken.mockResolvedValue(decoded);
     jwtService.signAsync
       .mockResolvedValueOnce('rentitease-access-token')
       .mockResolvedValueOnce('rentitease-refresh-token');
     prisma.refreshToken.create.mockResolvedValue({ id: 'refresh-1' });
+    mailService.sendWelcomeEmail.mockResolvedValue(undefined);
+    mailService.sendPasswordResetEmail.mockResolvedValue(undefined);
+  });
+
+  it('normalizes email before registration lookup and persistence', async () => {
+    const registeredUser = account({ email: 'person@example.com' });
+    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.create.mockResolvedValue(registeredUser);
+
+    await service.register({
+      fullName: 'Existing Person',
+      email: '  PERSON@Example.COM  ',
+      password: 'Password@123',
+    } as any);
+
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({
+      where: { email: 'person@example.com' },
+    });
+    expect(prisma.user.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        email: 'person@example.com',
+      }),
+    });
+  });
+
+  it('normalizes email login but preserves phone login identifiers', async () => {
+    const passwordHash = await bcrypt.hash('Password@123', 4);
+    prisma.user.findFirst.mockResolvedValue(
+      account({ passwordHash }),
+    );
+
+    await service.login({
+      login: '  PERSON@Example.COM  ',
+      password: 'Password@123',
+    } as any);
+
+    expect(prisma.user.findFirst).toHaveBeenCalledWith({
+      where: {
+        OR: [
+          { email: 'person@example.com' },
+          { phone: 'person@example.com' },
+        ],
+      },
+    });
+
+    jest.resetAllMocks();
+    service = new AuthService(
+      prisma,
+      jwtService,
+      firebaseService,
+      mailService,
+      otpService,
+      configService,
+    );
+    prisma.user.findFirst.mockResolvedValue(
+      account({ passwordHash }),
+    );
+    jwtService.signAsync
+      .mockResolvedValueOnce('rentitease-access-token')
+      .mockResolvedValueOnce('rentitease-refresh-token');
+    prisma.refreshToken.create.mockResolvedValue({ id: 'refresh-1' });
+
+    await service.login({
+      login: '  +918880002304  ',
+      password: 'Password@123',
+    } as any);
+
+    expect(prisma.user.findFirst).toHaveBeenCalledWith({
+      where: {
+        OR: [
+          { email: '+918880002304' },
+          { phone: '+918880002304' },
+        ],
+      },
+    });
+  });
+
+  it('normalizes email before looking up a password-reset account', async () => {
+    prisma.user.findUnique.mockResolvedValue(null);
+
+    await service.forgotPassword({
+      email: '  PERSON@Example.COM  ',
+    } as any);
+
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({
+      where: { email: 'person@example.com' },
+    });
   });
 
   it('uses the immutable Firebase UID first and preserves the RentItEase session contract', async () => {
@@ -76,6 +185,7 @@ describe('AuthService Firebase Google identity', () => {
       refreshToken: 'rentitease-refresh-token',
       user: { id: 'user-1', role: 'OWNER' },
     });
+    expect(mailService.sendWelcomeEmail).not.toHaveBeenCalled();
   });
 
   it('links one existing account only after verified Google email proof', async () => {
@@ -92,6 +202,7 @@ describe('AuthService Firebase Google identity', () => {
       where: { id: 'user-1', firebaseUid: null },
       data: { firebaseUid: 'firebase-uid-1' },
     });
+    expect(mailService.sendWelcomeEmail).not.toHaveBeenCalled();
   });
 
   it('rejects ambiguous legacy email matches rather than guessing an account', async () => {
@@ -171,6 +282,68 @@ describe('AuthService Firebase Google identity', () => {
       }),
     });
     expect(result.user.role).toBe('OWNER');
+    expect(mailService.sendWelcomeEmail).toHaveBeenCalledTimes(1);
+    expect(mailService.sendWelcomeEmail).toHaveBeenCalledWith(
+      'person@example.com',
+      'Existing Person',
+    );
+  });
+
+  it('stores only a SHA-256 reset-token digest and emails the raw token', async () => {
+    prisma.user.findUnique.mockResolvedValue(
+      account({ passwordHash: 'existing-password-hash' }),
+    );
+
+    await service.forgotPassword({
+      email: 'person@example.com',
+    } as any);
+
+    expect(prisma.passwordResetToken.create).toHaveBeenCalledTimes(1);
+
+    const createCall = prisma.passwordResetToken.create.mock.calls[0][0];
+    const storedToken = createCall.data.token;
+    expect(storedToken).toMatch(/^[a-f0-9]{64}$/);
+
+    const emailCall = mailService.sendPasswordResetEmail.mock.calls[0];
+    const resetLink = emailCall[2];
+    const rawToken = new URL(resetLink).searchParams.get('token');
+
+    expect(rawToken).toMatch(/^[a-f0-9]{64}$/);
+    expect(storedToken).toBe(
+      crypto.createHash('sha256').update(rawToken).digest('hex'),
+    );
+    expect(storedToken).not.toBe(rawToken);
+  });
+
+  it('does not send a password reset email or create a token for a Google-only account', async () => {
+    prisma.user.findUnique.mockResolvedValue(
+      account({ passwordHash: '' }),
+    );
+
+    const result = await service.forgotPassword({
+      email: 'person@example.com',
+    } as any);
+
+    expect(result).toMatchObject({
+      success: true,
+      message: 'If the email exists, a password reset link has been sent.',
+    });
+    expect(prisma.passwordResetToken.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.passwordResetToken.create).not.toHaveBeenCalled();
+    expect(mailService.sendPasswordResetEmail).not.toHaveBeenCalled();
+  });
+
+  it('returns the generic password reset response for an unknown email', async () => {
+    prisma.user.findUnique.mockResolvedValue(null);
+
+    const result = await service.forgotPassword({
+      email: 'unknown@example.com',
+    } as any);
+
+    expect(result.success).toBe(true);
+    expect(prisma.passwordResetToken.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.passwordResetToken.create).not.toHaveBeenCalled();
+    expect(mailService.sendPasswordResetEmail).not.toHaveBeenCalled();
   });
 
   it.each([

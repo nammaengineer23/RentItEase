@@ -1,5 +1,13 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { MembershipStatus, PropertyTransactionType, UserRole } from '@prisma/client';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  MembershipStatus,
+  PropertyTransactionType,
+  UserRole,
+} from '@prisma/client';
 
 import { PropertiesService } from './properties.service';
 
@@ -17,19 +25,33 @@ describe('PropertiesService public discovery and owner-contact privacy', () => {
   const membership = {
     findFirst: jest.fn(),
   };
+  const propertyImage = {
+    count: jest.fn(),
+  };
+  const propertyTermsAcceptance = {
+    create: jest.fn().mockResolvedValue({ id: 'acceptance-1' }),
+  };
   const prisma = {
     property,
     membership,
+    propertyImage,
+    propertyTermsAcceptance,
     $transaction: jest.fn(async (callback: any) => callback(prisma)),
   } as any;
 
   const storage = { getPublicMediaDownloadUrl: jest.fn() };
-  const pushNotifications = { sendToAdmins: jest.fn().mockResolvedValue({ queuedForAdmins: 1 }) };
+  const pushNotifications = {
+    sendToAdmins: jest.fn().mockResolvedValue({ queuedForAdmins: 1 }),
+  };
   let service: PropertiesService;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    service = new PropertiesService(prisma, storage as any, pushNotifications as any);
+    service = new PropertiesService(
+      prisma,
+      storage as any,
+      pushNotifications as any,
+    );
   });
 
   function detailProperty(overrides: Record<string, any> = {}) {
@@ -50,11 +72,111 @@ describe('PropertiesService public discovery and owner-contact privacy', () => {
     };
   }
 
-  it('submits a draft and queues admin notifications in the same transaction', async () => {
-    property.findUnique.mockResolvedValue({ id: 'property-1', ownerId: 'tenant-1', lifecycleStatus: 'DRAFT' });
-    property.update.mockResolvedValue({ id: 'property-1', ownerId: 'tenant-1', title: 'Flat', transactionType: 'RENT', updatedAt: new Date('2026-11-26T10:00:00Z'), lifecycleStatus: 'SUBMITTED' });
-    await expect(service.submit('property-1', { id: 'tenant-1' })).resolves.toMatchObject({ success: true });
-    expect(pushNotifications.sendToAdmins).toHaveBeenCalledWith(expect.stringContaining('property-submission:property-1:'), 'Property approval required', expect.any(String), expect.objectContaining({ event: 'PROPERTY_SUBMITTED' }), expect.anything());
+  it('submits a draft with at least one photo and queues admin notifications in the same transaction', async () => {
+    property.findUnique.mockResolvedValue({
+      id: 'property-1',
+      ownerId: 'tenant-1',
+      lifecycleStatus: 'DRAFT',
+    });
+    propertyImage.count.mockResolvedValue(1);
+    property.update.mockResolvedValue({
+      id: 'property-1',
+      ownerId: 'tenant-1',
+      title: 'Flat',
+      transactionType: 'RENT',
+      updatedAt: new Date('2026-11-26T10:00:00Z'),
+      lifecycleStatus: 'SUBMITTED',
+    });
+    await expect(
+      service.submit('property-1', { id: 'tenant-1' }, { accepted: true }),
+    ).resolves.toMatchObject({ success: true });
+    expect(propertyTermsAcceptance.create).toHaveBeenCalledWith({
+      data: {
+        propertyId: 'property-1',
+        ownerId: 'tenant-1',
+        termsVersion: '1.0',
+      },
+    });
+    expect(propertyImage.count).toHaveBeenCalledWith({
+      where: { propertyId: 'property-1' },
+    });
+    expect(pushNotifications.sendToAdmins).toHaveBeenCalledWith(
+      expect.stringContaining('property-submission:property-1:'),
+      'Property approval required',
+      expect.any(String),
+      expect.objectContaining({ event: 'PROPERTY_SUBMITTED' }),
+      expect.anything(),
+    );
+  });
+
+  it('records fresh Terms & Conditions acceptance on every resubmission after an edit', async () => {
+    property.findUnique.mockResolvedValue({
+      id: 'property-1',
+      ownerId: 'tenant-1',
+      lifecycleStatus: 'DRAFT',
+    });
+    propertyImage.count.mockResolvedValue(1);
+    property.update.mockResolvedValue({
+      id: 'property-1',
+      ownerId: 'tenant-1',
+      title: 'Updated flat',
+      transactionType: 'RENT',
+      updatedAt: new Date('2026-11-28T10:00:00Z'),
+      lifecycleStatus: 'SUBMITTED',
+    });
+
+    await service.submit('property-1', { id: 'tenant-1' }, { accepted: true });
+
+    // Editing a listing returns it to DRAFT, so a fresh submission is allowed.
+    property.findUnique.mockResolvedValue({
+      id: 'property-1',
+      ownerId: 'tenant-1',
+      lifecycleStatus: 'DRAFT',
+    });
+
+    await service.submit('property-1', { id: 'tenant-1' }, { accepted: true });
+
+    expect(propertyTermsAcceptance.create).toHaveBeenCalledTimes(2);
+    expect(propertyTermsAcceptance.create).toHaveBeenNthCalledWith(1, {
+      data: {
+        propertyId: 'property-1',
+        ownerId: 'tenant-1',
+        termsVersion: '1.0',
+      },
+    });
+    expect(propertyTermsAcceptance.create).toHaveBeenNthCalledWith(2, {
+      data: {
+        propertyId: 'property-1',
+        ownerId: 'tenant-1',
+        termsVersion: '1.0',
+      },
+    });
+  });
+
+  it('rejects submission without explicit terms acceptance', async () => {
+    await expect(
+      service.submit('property-1', { id: 'tenant-1' }, { accepted: false }),
+    ).rejects.toThrow(
+      'You must accept the Terms & Conditions before submitting.',
+    );
+    expect(property.findUnique).not.toHaveBeenCalled();
+    expect(propertyTermsAcceptance.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects submission when the draft has no photos', async () => {
+    property.findUnique.mockResolvedValue({
+      id: 'property-1',
+      ownerId: 'tenant-1',
+      lifecycleStatus: 'DRAFT',
+    });
+    propertyImage.count.mockResolvedValue(0);
+
+    await expect(
+      service.submit('property-1', { id: 'tenant-1' }, { accepted: true }),
+    ).rejects.toThrow('Upload at least one property photo before submitting.');
+    expect(propertyTermsAcceptance.create).not.toHaveBeenCalled();
+    expect(property.update).not.toHaveBeenCalled();
+    expect(pushNotifications.sendToAdmins).not.toHaveBeenCalled();
   });
 
   it('allows anonymous access to verified and available public listings', async () => {
@@ -71,7 +193,9 @@ describe('PropertiesService public discovery and owner-contact privacy', () => {
       detailProperty({ isVerified: false, isAvailable: false }),
     );
 
-    await expect(service.findOne('property-1')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.findOne('property-1')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
     await expect(
       service.findOne('property-1', { id: 'tenant-1', role: UserRole.USER }),
     ).rejects.toBeInstanceOf(NotFoundException);
@@ -93,9 +217,13 @@ describe('PropertiesService public discovery and owner-contact privacy', () => {
     try {
       await expect(
         service.findOne('property-1', { id: 'owner-1', role: UserRole.OWNER }),
-      ).resolves.toMatchObject({ success: true, property: { id: 'property-1' } });
+      ).resolves.toMatchObject({
+        success: true,
+        property: { id: 'property-1' },
+      });
     } finally {
-      if (previous === undefined) delete process.env.PROPERTY_MARKETPLACE_ENABLED;
+      if (previous === undefined)
+        delete process.env.PROPERTY_MARKETPLACE_ENABLED;
       else process.env.PROPERTY_MARKETPLACE_ENABLED = previous;
     }
   });
@@ -118,7 +246,8 @@ describe('PropertiesService public discovery and owner-contact privacy', () => {
 
       expect(storage.getPublicMediaDownloadUrl).not.toHaveBeenCalled();
     } finally {
-      if (previous === undefined) delete process.env.PROPERTY_MARKETPLACE_ENABLED;
+      if (previous === undefined)
+        delete process.env.PROPERTY_MARKETPLACE_ENABLED;
       else process.env.PROPERTY_MARKETPLACE_ENABLED = previous;
     }
   });
@@ -137,9 +266,13 @@ describe('PropertiesService public discovery and owner-contact privacy', () => {
     try {
       await expect(
         service.findOne('property-1', { id: 'admin-1', role: UserRole.ADMIN }),
-      ).resolves.toMatchObject({ success: true, property: { id: 'property-1' } });
+      ).resolves.toMatchObject({
+        success: true,
+        property: { id: 'property-1' },
+      });
     } finally {
-      if (previous === undefined) delete process.env.PROPERTY_MARKETPLACE_ENABLED;
+      if (previous === undefined)
+        delete process.env.PROPERTY_MARKETPLACE_ENABLED;
       else process.env.PROPERTY_MARKETPLACE_ENABLED = previous;
     }
   });
@@ -153,24 +286,34 @@ describe('PropertiesService public discovery and owner-contact privacy', () => {
       id: 'property-1',
       videoUrl: 'https://expired.example/video.mp4',
       videoPublicId: 'property-videos/video.mp4',
-      images: [{
-        id: 'image-1',
-        publicId: 'properties/image.jpg',
-        imageUrl: 'https://expired.example/image.jpg',
-      }],
+      images: [
+        {
+          id: 'image-1',
+          publicId: 'properties/image.jpg',
+          imageUrl: 'https://expired.example/image.jpg',
+        },
+      ],
     });
 
     expect(result.images[0].imageUrl).toBe('https://signed.example/image.jpg');
     expect(result.videoUrl).toBe('https://signed.example/video.mp4');
-    expect(storage.getPublicMediaDownloadUrl).toHaveBeenNthCalledWith(1, 'properties/image.jpg');
-    expect(storage.getPublicMediaDownloadUrl).toHaveBeenNthCalledWith(2, 'property-videos/video.mp4');
+    expect(storage.getPublicMediaDownloadUrl).toHaveBeenNthCalledWith(
+      1,
+      'properties/image.jpg',
+    );
+    expect(storage.getPublicMediaDownloadUrl).toHaveBeenNthCalledWith(
+      2,
+      'property-videos/video.mp4',
+    );
   });
 
   it('preserves legacy property media URLs when stable GCS keys are absent', async () => {
     const result = await (service as any).serializePublicProperty({
       videoUrl: 'https://legacy.example/video.mp4',
       videoPublicId: null,
-      images: [{ publicId: null, imageUrl: 'https://legacy.example/image.jpg' }],
+      images: [
+        { publicId: null, imageUrl: 'https://legacy.example/image.jpg' },
+      ],
     });
 
     expect(result.videoUrl).toBe('https://legacy.example/video.mp4');
@@ -187,7 +330,8 @@ describe('PropertiesService public discovery and owner-contact privacy', () => {
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(property.create).not.toHaveBeenCalled();
     } finally {
-      if (previous === undefined) delete process.env.PROPERTY_MARKETPLACE_ENABLED;
+      if (previous === undefined)
+        delete process.env.PROPERTY_MARKETPLACE_ENABLED;
       else process.env.PROPERTY_MARKETPLACE_ENABLED = previous;
     }
   });
@@ -202,12 +346,18 @@ describe('PropertiesService public discovery and owner-contact privacy', () => {
     });
     try {
       const result = await service.create(
-        { transactionType: PropertyTransactionType.SITE_SALE, askingPrice: 100000, landArea: 100, landAreaUnit: 'SQ_FT' } as any,
+        {
+          transactionType: PropertyTransactionType.SITE_SALE,
+          askingPrice: 100000,
+          landArea: 100,
+          landAreaUnit: 'SQ_FT',
+        } as any,
         { id: 'owner-1' },
       );
       expect(result.property).not.toHaveProperty('surveyReference');
     } finally {
-      if (previous === undefined) delete process.env.PROPERTY_MARKETPLACE_ENABLED;
+      if (previous === undefined)
+        delete process.env.PROPERTY_MARKETPLACE_ENABLED;
       else process.env.PROPERTY_MARKETPLACE_ENABLED = previous;
     }
   });
@@ -219,18 +369,21 @@ describe('PropertiesService public discovery and owner-contact privacy', () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{
-        id: 'property-1',
-        transactionType: PropertyTransactionType.RENT,
-        surveyReference: 'PRIVATE-REFERENCE',
-        reviews: [],
-      }]);
+      .mockResolvedValueOnce([
+        {
+          id: 'property-1',
+          transactionType: PropertyTransactionType.RENT,
+          surveyReference: 'PRIVATE-REFERENCE',
+          reviews: [],
+        },
+      ]);
     prisma.property.groupBy = jest.fn().mockResolvedValue([]);
     try {
       const result = await service.home();
       expect(result.topRated[0]).not.toHaveProperty('surveyReference');
     } finally {
-      if (previous === undefined) delete process.env.PROPERTY_MARKETPLACE_ENABLED;
+      if (previous === undefined)
+        delete process.env.PROPERTY_MARKETPLACE_ENABLED;
       else process.env.PROPERTY_MARKETPLACE_ENABLED = previous;
     }
   });
@@ -243,7 +396,11 @@ describe('PropertiesService public discovery and owner-contact privacy', () => {
 
     for (const call of property.findMany.mock.calls) {
       expect(call[0].where).toEqual(
-        expect.objectContaining({ isAvailable: true, isVerified: true, transactionType: 'RENT' }),
+        expect.objectContaining({
+          isAvailable: true,
+          isVerified: true,
+          transactionType: 'RENT',
+        }),
       );
     }
     expect(prisma.property.groupBy).toHaveBeenCalledWith(
