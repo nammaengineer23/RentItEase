@@ -349,7 +349,6 @@ export class SocialMediaService {
         { status: SocialPostStatus.PENDING, scheduledAt: { lte: now } },
         { status: SocialPostStatus.READY, scheduledAt: { lte: now } },
         { status: SocialPostStatus.FAILED, nextRetryAt: { lte: now } },
-        { status: SocialPostStatus.PUBLISHING, processingLeaseUntil: { lt: now } },
       ] },
       select: { id: true }, take: 20, orderBy: { scheduledAt: 'asc' },
     });
@@ -367,6 +366,8 @@ export class SocialMediaService {
     if (!post) throw new NotFoundException('Social post not found.');
     if (post.status !== SocialPostStatus.FAILED)
       throw new BadRequestException('Only failed posts can be retried.');
+    if (post.error?.startsWith('RECONCILIATION_REQUIRED:'))
+      throw new BadRequestException('This post requires provider reconciliation before it can be retried.');
     if (post.attemptCount >= post.maxAttempts)
       throw new BadRequestException('Maximum retry attempts reached.');
     return this.publishPost(postId, actorId);
@@ -462,7 +463,6 @@ export class SocialMediaService {
       where: { id: postId, attemptCount: { lt: 3 }, OR: [
         { status: { in: [SocialPostStatus.PENDING, SocialPostStatus.READY, SocialPostStatus.FAILED] }, processingLeaseUntil: null },
         { status: { in: [SocialPostStatus.PENDING, SocialPostStatus.READY, SocialPostStatus.FAILED] }, processingLeaseUntil: { lt: now } },
-        { status: SocialPostStatus.PUBLISHING, processingLeaseUntil: { lt: now } },
       ] },
       data: { status: SocialPostStatus.PUBLISHING, attemptCount: { increment: 1 }, lastAttemptAt: now, nextRetryAt: null, processingToken, processingLeaseUntil: new Date(Date.now() + 10 * 60_000) },
     });
