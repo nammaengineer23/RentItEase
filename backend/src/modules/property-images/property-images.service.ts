@@ -166,8 +166,13 @@ export class PropertyImagesService {
       );
     }
 
-    // Verify the actual media container rather than trusting the client MIME type.
-    await this.readVideoDurationSeconds(file);
+    // Verify the actual media container and enforce the product's 60-second cap.
+    const durationSeconds = await this.readVideoDurationSeconds(file);
+    if (durationSeconds > 60) {
+      throw new BadRequestException(
+        'The property video must not exceed 60 seconds.',
+      );
+    }
 
     const uploaded = await this.storageService.uploadVideo(
       file,
