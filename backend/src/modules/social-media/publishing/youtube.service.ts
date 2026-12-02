@@ -45,16 +45,33 @@ export class YouTubeService {
       const channel = await youtube.channels.list({ part: ['contentDetails'], mine: true });
       const uploadsPlaylistId = channel.data.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
       if (!uploadsPlaylistId) throw new ServiceUnavailableException('YouTube uploads playlist is unavailable.');
-      const playlist = await youtube.playlistItems.list({
-        part: ['snippet', 'contentDetails'], playlistId: uploadsPlaylistId, maxResults: 50,
-      });
-      const recent = (playlist.data.items || []).filter((item) => {
+      const recentItems: Array<{ snippet?: { publishedAt?: string }; contentDetails?: { videoId?: string } }> = [];
+      let pageToken: string | undefined;
+      const maxPages = 5;
+      for (let page = 0; page < maxPages; page += 1) {
+        const playlist = await youtube.playlistItems.list({
+          part: ['snippet', 'contentDetails'],
+          playlistId: uploadsPlaylistId,
+          maxResults: 50,
+          ...(pageToken ? { pageToken } : {}),
+        });
+        const items = playlist.data.items || [];
+        recentItems.push(...items);
+        const hasOlderThanWindow = items.some((item) => {
+          const publishedAt = item.snippet?.publishedAt;
+          return publishedAt && Number.isFinite(new Date(publishedAt).getTime()) &&
+            new Date(publishedAt) < params.after;
+        });
+        pageToken = playlist.data.nextPageToken || undefined;
+        if (!pageToken || hasOlderThanWindow) break;
+      }
+      const recent = recentItems.filter((item) => {
         const publishedAt = item.snippet?.publishedAt;
         if (!publishedAt || !item.contentDetails?.videoId) return false;
         const date = new Date(publishedAt);
         return Number.isFinite(date.getTime()) && date >= params.after && date <= params.before;
       });
-      const ids = recent.map((item) => item.contentDetails!.videoId!).filter(Boolean);
+      const ids = [...new Set(recent.map((item) => item.contentDetails!.videoId!).filter(Boolean))];
       if (!ids.length) return [];
       const videos = await youtube.videos.list({ part: ['snippet', 'status'], id: ids });
       return (videos.data.items || []).filter((item) => item.id && item.snippet?.publishedAt)
