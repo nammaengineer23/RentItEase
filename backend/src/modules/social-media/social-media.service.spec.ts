@@ -335,6 +335,13 @@ describe('SocialMediaService social publishing security', () => {
   });
 
   it('marks provider acceptance followed by persistence failure as reconciliation-required', async () => {
+    prisma.socialMediaPost.updateMany.mockReset();
+    prisma.socialMediaPost.findUnique.mockReset();
+    prisma.socialMarketingConsent.findUnique.mockReset();
+    prisma.socialMediaAuditEvent.create.mockReset();
+    storage.getVideoDownloadUrl.mockReset();
+    storage.cleanupTempFile.mockReset();
+    publishing.publish.mockReset();
     prisma.socialMediaPost.updateMany
       .mockResolvedValueOnce({ count: 1 }) // claim
       .mockRejectedValueOnce(new Error('database write failed')) // persist provider ID
@@ -368,6 +375,13 @@ describe('SocialMediaService social publishing security', () => {
   });
 
   it('does not downgrade a persisted PUBLISHED post when its audit write fails', async () => {
+    prisma.socialMediaPost.updateMany.mockReset();
+    prisma.socialMediaPost.findUnique.mockReset();
+    prisma.socialMarketingConsent.findUnique.mockReset();
+    prisma.socialMediaAuditEvent.create.mockReset();
+    storage.getVideoDownloadUrl.mockReset();
+    storage.cleanupTempFile.mockReset();
+    publishing.publish.mockReset();
     prisma.socialMediaPost.updateMany
       .mockResolvedValueOnce({ count: 1 }) // claim
       .mockResolvedValueOnce({ count: 1 }); // persist publication
