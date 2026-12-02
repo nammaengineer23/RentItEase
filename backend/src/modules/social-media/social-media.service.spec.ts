@@ -546,6 +546,7 @@ describe('SocialMediaService social publishing security', () => {
 
 
   it('manually confirms an ambiguous post as published only with a provider ID and records an audit event', async () => {
+    prisma.$transaction.mockImplementation(async (callback: (tx: any) => Promise<any>) => callback(prisma));
     prisma.socialMediaPost.findUnique
       .mockResolvedValueOnce({
         id: 'post-ambiguous', propertyId: 'property-1', platform: 'INSTAGRAM',
@@ -582,6 +583,7 @@ describe('SocialMediaService social publishing security', () => {
   });
 
   it('keeps a manually confirmed non-published post failed and eligible only for explicit admin retry', async () => {
+    prisma.$transaction.mockImplementation(async (callback: (tx: any) => Promise<any>) => callback(prisma));
     prisma.socialMediaPost.findUnique
       .mockResolvedValueOnce({
         id: 'post-ambiguous', propertyId: 'property-1', platform: 'FACEBOOK',
