@@ -34,21 +34,15 @@ export class SocialMediaService {
       generated.videoUrl,
       dto.propertyId,
     );
-    await this.storage.deleteStoredVideo(consent.preparedVideoUrl);
-    await this.prisma.socialMarketingConsent.update({
-      where: { propertyId: dto.propertyId },
-      data: {
-        preparedVideoUrl: videoRef,
-        preparedCaption: generated.caption,
-        preparedTitle: generated.videoTitle,
-        preparedAt: new Date(),
-      },
+    await this.replacePreparedVideo(dto.propertyId, consent.preparedVideoUrl, videoRef, {
+      preparedCaption: generated.caption,
+      preparedTitle: generated.videoTitle,
     });
     return { ...generated, videoUrl: await this.storage.getVideoDownloadUrl(videoRef) };
   }
 
   async usePropertyVideo(propertyId: string, actorId: string, body: { title?: string; caption?: string }) {
-    await this.requireConsent(propertyId);
+    const consent = await this.requireConsent(propertyId);
     const property = await this.prisma.property.findUnique({
       where: { id: propertyId },
       select: { videoUrl: true },
@@ -68,16 +62,9 @@ export class SocialMediaService {
     const caption = body.caption?.trim() || generated.caption;
     this.validatePlatformContent(SocialPlatform.INSTAGRAM, title, caption);
 
-    const previousPreparedVideo = await this.prisma.socialMarketingConsent.findUnique({ where: { propertyId }, select: { preparedVideoUrl: true } });
-    await this.storage.deleteStoredVideo(previousPreparedVideo?.preparedVideoUrl);
-    await this.prisma.socialMarketingConsent.update({
-      where: { propertyId },
-      data: {
-        preparedVideoUrl: videoRef,
-        preparedTitle: title,
-        preparedCaption: caption,
-        preparedAt: new Date(),
-      },
+    await this.replacePreparedVideo(propertyId, consent.preparedVideoUrl, videoRef, {
+      preparedTitle: title,
+      preparedCaption: caption,
     });
     await this.audit(propertyId, actorId, 'PROPERTY_VIDEO_REEL_GENERATED', undefined, {
       sourceVideoUrl: property.videoUrl,
@@ -103,11 +90,10 @@ export class SocialMediaService {
     const title = body.title?.trim() || property.title || 'RentItEase property tour';
     const caption = body.caption?.trim() || '';
     this.validatePlatformContent(SocialPlatform.INSTAGRAM, title, caption);
-    const previousPreparedVideo = await this.prisma.socialMarketingConsent.findUnique({ where: { propertyId }, select: { preparedVideoUrl: true } });
-    await this.storage.deleteStoredVideo(previousPreparedVideo?.preparedVideoUrl);
-    await this.prisma.socialMarketingConsent.update({
-      where: { propertyId },
-      data: { preparedVideoUrl: videoRef, preparedTitle: title, preparedCaption: caption, preparedAt: new Date() },
+    const latestConsent = await this.requireConsent(propertyId);
+    await this.replacePreparedVideo(propertyId, latestConsent.preparedVideoUrl, videoRef, {
+      preparedTitle: title,
+      preparedCaption: caption,
     });
     await this.audit(propertyId, actorId, 'PREPARED_REEL_UPLOADED', undefined, { videoRef, bytes: file.size });
     return { videoUrl: await this.storage.getVideoDownloadUrl(videoRef), videoTitle: title, caption, source: 'UPLOADED_REEL' };
@@ -397,6 +383,34 @@ export class SocialMediaService {
     if (caption.length > limits[platform]) throw new BadRequestException('Social caption exceeds the selected platform limit.');
     const hashtagCount = (caption.match(/#[A-Za-z0-9_]+/g) || []).length;
     if (hashtagCount > 30) throw new BadRequestException('Too many hashtags in social caption.');
+  }
+
+  private async replacePreparedVideo(
+    propertyId: string,
+    previousVideoRef: string | null | undefined,
+    nextVideoRef: string,
+    content: { preparedTitle?: string; preparedCaption?: string },
+  ) {
+    try {
+      await this.prisma.socialMarketingConsent.update({
+        where: { propertyId },
+        data: {
+          ...content,
+          preparedVideoUrl: nextVideoRef,
+          preparedAt: new Date(),
+        },
+      });
+    } catch (error) {
+      // The previous reference remains valid if the database update fails.
+      // Delete only the new object that was never committed as the prepared reel.
+      await this.storage.deleteStoredVideo(nextVideoRef);
+      throw error;
+    }
+
+    // Delete the old object only after the database durably references the new one.
+    if (previousVideoRef && previousVideoRef !== nextVideoRef) {
+      await this.storage.deleteStoredVideo(previousVideoRef);
+    }
   }
 
   private async requireConsent(propertyId: string) {
