@@ -170,8 +170,16 @@ export class AdminService {
   }
 
   private async assertAdminActor(actorId: string) {
-    const actor = await this.prisma.user.findUnique({ where: { id: actorId } });
-    if (!actor || actor.role !== UserRole.ADMIN || !actor.isActive) {
+    const actor = await this.prisma.user.findUnique({
+      where: { id: actorId },
+      select: { id: true, role: true, isActive: true, deletedAt: true },
+    });
+    if (
+      !actor ||
+      actor.role !== UserRole.ADMIN ||
+      !actor.isActive ||
+      actor.deletedAt
+    ) {
       throw new ForbiddenException('Active admin authorization is required.');
     }
     return actor;
@@ -666,9 +674,20 @@ export class AdminService {
     context: AdminAuditContext,
     approveForSocialMedia = false,
   ) {
-    await this.assertAdminActor(actorId);
     const approved = await this.prisma.$transaction(
       async (tx) => {
+        const actor = await tx.user.findUnique({
+          where: { id: actorId },
+          select: { id: true, role: true, isActive: true, deletedAt: true },
+        });
+        if (
+          !actor ||
+          actor.role !== UserRole.ADMIN ||
+          !actor.isActive ||
+          actor.deletedAt
+        ) {
+          throw new ForbiddenException('Active admin authorization is required.');
+        }
         const property = await tx.property.findUnique({ where: { id } });
         if (!property) throw new NotFoundException('Property not found.');
         if (property.isVerified)
