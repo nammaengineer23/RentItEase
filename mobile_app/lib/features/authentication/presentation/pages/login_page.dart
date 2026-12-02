@@ -80,7 +80,83 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       );
       controller.dispose();
       if (!mounted || phone == null) return;
-      if (!RegExp(r'^\\d{10}$').hasMatch(phone)) {
+      if (!RegExp(r'^\d{10}).hasMatch(phone)) {
+        _showError('Enter a valid 10-digit phone number.');
+        return;
+      }
+      try {
+        final phoneToken = await FirebasePhoneOtpService().verifyPhone(
+          phoneNumber: '+91$phone',
+          requestCode: () => showOtpCodeDialog(
+            context,
+            title: context.tr('verifyPhoneNumber'),
+            destination: '+91 $phone',
+          ),
+        );
+        if (await provider.completeGoogleRegistration(phoneToken) && mounted) {
+          _openAuthenticatedHome(provider);
+          return;
+        }
+      } catch (error) {
+        if (mounted) _showError(error.toString());
+        return;
+      }
+    }
+
+    if (mounted) {
+      _showError(provider.errorMessage ?? context.tr('googleSignInFailed'));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = ref.watch(authenticationProvider);
+
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AuthHeader(
+                    title: context.tr('welcomeBack'),
+                    subtitle: context.tr('loginSubtitle'),
+                  ),
+                  const SizedBox(height: 32),
+                  SocialLoginButton(
+                    isLoading: provider.isLoading,
+                    onPressed: _googleLogin,
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Sign in securely with your Google account.',
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 28),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(context.tr('noAccount')),
+                      TextButton(
+                        onPressed: widget.onRegister,
+                        child: Text(context.tr('signUp')),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+).hasMatch(phone)) {
         _showError('Enter a valid 10-digit phone number.');
         return;
       }
