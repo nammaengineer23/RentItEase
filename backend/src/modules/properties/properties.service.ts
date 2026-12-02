@@ -898,6 +898,7 @@ export class PropertiesService {
         id: true,
         ownerId: true,
         isVerified: true,
+        isAvailable: true,
         transactionType: true,
         owner: {
           select: {
@@ -910,17 +911,23 @@ export class PropertiesService {
       },
     });
 
-    if (
-      !property ||
-      (!this.marketplaceEnabled() &&
-        property.transactionType !== PropertyTransactionType.RENT) ||
-      (!property.isVerified && property.ownerId !== user.id)
-    ) {
+    if (!property) {
       throw new NotFoundException('Property not found.');
     }
 
     const canViewWithoutMembership =
       user.role === UserRole.ADMIN || property.ownerId === user.id;
+    const isPublicListing =
+      property.isVerified === true && property.isAvailable === true;
+
+    if (
+      !canViewWithoutMembership &&
+      (!isPublicListing ||
+        (!this.marketplaceEnabled() &&
+          property.transactionType !== PropertyTransactionType.RENT))
+    ) {
+      throw new NotFoundException('Property not found.');
+    }
 
     if (!canViewWithoutMembership) {
       const now = new Date();
@@ -950,9 +957,24 @@ export class PropertiesService {
   async recordView(id: string, user: { id: string; role: UserRole }) {
     const property = await this.prisma.property.findUnique({
       where: { id },
-      select: { id: true, ownerId: true, viewCount: true },
+      select: {
+        id: true,
+        ownerId: true,
+        viewCount: true,
+        isVerified: true,
+        isAvailable: true,
+        transactionType: true,
+      },
     });
-    if (!property) throw new NotFoundException('Property not found.');
+    if (
+      !property ||
+      property.isVerified !== true ||
+      property.isAvailable !== true ||
+      (!this.marketplaceEnabled() &&
+        property.transactionType !== PropertyTransactionType.RENT)
+    ) {
+      throw new NotFoundException('Property not found.');
+    }
     if (user.role !== UserRole.USER || property.ownerId === user.id) {
       return { views: property.viewCount, counted: false };
     }
