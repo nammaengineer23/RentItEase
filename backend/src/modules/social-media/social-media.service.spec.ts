@@ -316,17 +316,58 @@ describe('SocialMediaService social publishing security', () => {
     expect(publishing.publish).not.toHaveBeenCalled();
   });
 
-  it('does not automatically reclaim expired PUBLISHING leases or schedule reconciliation-required posts', async () => {
-    prisma.socialMediaPost.findMany.mockResolvedValue([]);
+  it('moves expired PUBLISHING leases to reconciliation without automatically retrying them', async () => {
+    prisma.socialMediaPost.findMany
+      .mockResolvedValueOnce([{
+        id: 'stale-post', propertyId: 'property-1', platform: 'INSTAGRAM',
+      }])
+      .mockResolvedValueOnce([]);
+    prisma.socialMediaPost.updateMany.mockResolvedValue({ count: 1 });
+    prisma.socialMediaAuditEvent.create.mockResolvedValue({});
 
     await service.processDuePosts();
 
-    const where = prisma.socialMediaPost.findMany.mock.calls[0][0].where;
-    expect(where.AND[0].OR.some((candidate: any) => candidate.status === 'PUBLISHING')).toBe(false);
-    expect(where.AND[1].OR).toEqual([
+    expect(prisma.socialMediaPost.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        id: 'stale-post',
+        status: 'PUBLISHING',
+        processingLeaseUntil: expect.objectContaining({ lt: expect.any(Date) }),
+      }),
+      data: expect.objectContaining({
+        status: 'FAILED',
+        error: expect.stringMatching(/^RECONCILIATION_REQUIRED:/),
+        nextRetryAt: null,
+        processingToken: null,
+        processingLeaseUntil: null,
+      }),
+    }));
+    expect(prisma.socialMediaAuditEvent.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        eventType: 'POST_RECONCILIATION_REQUIRED',
+        postId: 'stale-post',
+      }),
+    }));
+    const scheduledQuery = prisma.socialMediaPost.findMany.mock.calls[1][0].where;
+    expect(scheduledQuery.AND[0].OR.some((candidate: any) => candidate.status === 'PUBLISHING')).toBe(false);
+    expect(scheduledQuery.AND[1].OR).toEqual([
       { error: null },
       { NOT: { error: { startsWith: 'RECONCILIATION_REQUIRED:' } } },
     ]);
+    expect(publishing.publish).not.toHaveBeenCalled();
+  });
+
+  it('does not overwrite a lease that was renewed or claimed by another worker', async () => {
+    prisma.socialMediaPost.findMany
+      .mockResolvedValueOnce([{
+        id: 'stale-post', propertyId: 'property-1', platform: 'YOUTUBE',
+      }])
+      .mockResolvedValueOnce([]);
+    prisma.socialMediaPost.updateMany.mockResolvedValue({ count: 0 });
+
+    await service.processDuePosts();
+
+    expect(prisma.socialMediaAuditEvent.create).not.toHaveBeenCalled();
+    expect(publishing.publish).not.toHaveBeenCalled();
   });
 
   it('rejects reconciliation-required posts in the atomic publish claim', async () => {
