@@ -844,10 +844,12 @@ export class PropertiesService {
       throw new NotFoundException('Property not found.');
     }
 
+    // Ownership, not the OWNER role, grants access to a user's own
+    // private draft/submitted listing. New owners are promoted only after
+    // their first listing is approved.
     const isOwnerOrAdmin =
       !!user &&
-      (user.role === UserRole.ADMIN ||
-        (user.role === UserRole.OWNER && property.ownerId === user.id));
+      (user.role === UserRole.ADMIN || property.ownerId === user.id);
 
     if (
       !this.marketplaceEnabled() &&
