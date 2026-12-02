@@ -480,6 +480,7 @@ describe('PropertiesService public discovery and owner-contact privacy', () => {
       id: 'property-1',
       ownerId: owner.id,
       isVerified: true,
+      isAvailable: true,
       transactionType: PropertyTransactionType.RENT,
       owner,
     });
