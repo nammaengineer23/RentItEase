@@ -67,8 +67,9 @@ describe('SocialMediaService social publishing security', () => {
   it('gives Meta a fresh signed URL while keeping the stable GCS reference in the post record', async () => {
     const stableRef = 'gcs://bucket/social-videos/property-1/reel.mp4';
     prisma.socialMediaPost.updateMany
-      .mockResolvedValueOnce({ count: 1 })
-      .mockResolvedValueOnce({ count: 1 });
+      .mockResolvedValueOnce({ count: 1 }) // claim
+      .mockResolvedValueOnce({ count: 1 }) // persist stable video reference
+      .mockResolvedValueOnce({ count: 1 }); // persist publication
     prisma.socialMediaPost.findUnique
       .mockResolvedValueOnce({
         id: 'post-1', propertyId: 'property-1', platform: 'INSTAGRAM',
@@ -91,6 +92,12 @@ describe('SocialMediaService social publishing security', () => {
       videoUrl: 'https://signed.example/reel.mp4',
     }));
     expect(prisma.socialMediaPost.updateMany).toHaveBeenNthCalledWith(2,
+      expect.objectContaining({
+        where: expect.objectContaining({ status: 'PUBLISHING' }),
+        data: { videoUrl: stableRef },
+      }),
+    );
+    expect(prisma.socialMediaPost.updateMany).toHaveBeenNthCalledWith(3,
       expect.objectContaining({
         data: expect.objectContaining({ videoUrl: stableRef, status: 'PUBLISHED' }),
       }),
@@ -425,6 +432,7 @@ describe('SocialMediaService social publishing security', () => {
     publishing.publish.mockReset();
     prisma.socialMediaPost.updateMany
       .mockResolvedValueOnce({ count: 1 }) // claim
+      .mockResolvedValueOnce({ count: 1 }) // persist stable video reference before provider call
       .mockRejectedValueOnce(new Error('database write failed')) // persist provider ID
       .mockResolvedValueOnce({ count: 1 }); // mark reconciliation required
     prisma.socialMediaPost.findUnique.mockResolvedValueOnce({
@@ -444,7 +452,13 @@ describe('SocialMediaService social publishing security', () => {
     await expect((service as any).publishPost('post-accepted', 'admin-1'))
       .rejects.toThrow('INSTAGRAM publish failed.');
 
-    const reconciliationUpdate = prisma.socialMediaPost.updateMany.mock.calls[2][0];
+    expect(prisma.socialMediaPost.updateMany).toHaveBeenNthCalledWith(2,
+      expect.objectContaining({
+        data: { videoUrl: 'gcs://bucket/social-videos/property-1/reel.mp4' },
+      }),
+    );
+    expect(publishing.publish).toHaveBeenCalled();
+    const reconciliationUpdate = prisma.socialMediaPost.updateMany.mock.calls[3][0];
     expect(reconciliationUpdate.data.status).toBe('FAILED');
     expect(reconciliationUpdate.data.error).toMatch(/^RECONCILIATION_REQUIRED:/);
     expect(reconciliationUpdate.data.nextRetryAt).toBeNull();
@@ -465,6 +479,7 @@ describe('SocialMediaService social publishing security', () => {
     publishing.publish.mockReset();
     prisma.socialMediaPost.updateMany
       .mockResolvedValueOnce({ count: 1 }) // claim
+      .mockResolvedValueOnce({ count: 1 }) // persist stable video reference
       .mockResolvedValueOnce({ count: 1 }); // persist publication
     prisma.socialMediaPost.findUnique
       .mockResolvedValueOnce({
