@@ -239,7 +239,7 @@ export class FirebaseService {
 
   async getPublicMediaDownloadUrl(
     publicId: string,
-    expiresInMs = 60 * 60 * 1000,
+    expiresInMs = 15 * 60 * 1000,
   ): Promise<string> {
     if (
       !/^(properties|property-videos)\/[A-Za-z0-9._-]{1,255}$/.test(publicId) ||
