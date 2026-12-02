@@ -643,7 +643,7 @@ describe('SocialMediaService social publishing security', () => {
       updatedAt: attemptedAt,
     });
     publishing.findRecentPublications.mockResolvedValueOnce([
-      { externalId: 'ig-123', text: 'A property caption', createdAt: '2026-12-02T10:01:00Z', url: 'https://instagram.example/ig-123' },
+      { externalId: 'ig-123', text: '  A   PROPERTY\nCAPTION  ', createdAt: '2026-12-02T10:01:00Z', url: 'https://instagram.example/ig-123' },
     ]);
 
     const result = await service.getReconciliationCandidates('post-ambiguous');
