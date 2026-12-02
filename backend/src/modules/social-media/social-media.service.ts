@@ -417,38 +417,50 @@ export class SocialMediaService {
     }
 
     const published = dto.outcome === SocialReconciliationOutcome.PUBLISHED;
-    const resolution = await this.prisma.socialMediaPost.updateMany({
-      where: {
-        id: postId,
-        status: SocialPostStatus.FAILED,
-        error: { startsWith: 'RECONCILIATION_REQUIRED:' },
-      },
-      data: published
-        ? {
-            status: SocialPostStatus.PUBLISHED,
-            externalId: dto.externalId!.trim(),
-            publishedAt: new Date(),
-            error: null,
-            nextRetryAt: null,
-            processingToken: null,
-            processingLeaseUntil: null,
-          }
-        : {
-            status: SocialPostStatus.FAILED,
-            error: 'MANUALLY_CONFIRMED_NOT_PUBLISHED: ' + note,
-            nextRetryAt: null,
-            processingToken: null,
-            processingLeaseUntil: null,
-          },
-    });
-    if (resolution.count !== 1) {
-      throw new BadRequestException('This post was changed by another operation; reload it before reconciling.');
-    }
+    // Persist the resolution and its audit record together. A failed audit write
+    // must not leave an operator decision committed without its audit trail.
+    await this.prisma.$transaction(async (tx) => {
+      const resolution = await tx.socialMediaPost.updateMany({
+        where: {
+          id: postId,
+          status: SocialPostStatus.FAILED,
+          error: { startsWith: 'RECONCILIATION_REQUIRED:' },
+        },
+        data: published
+          ? {
+              status: SocialPostStatus.PUBLISHED,
+              externalId: dto.externalId!.trim(),
+              publishedAt: new Date(),
+              error: null,
+              nextRetryAt: null,
+              processingToken: null,
+              processingLeaseUntil: null,
+            }
+          : {
+              status: SocialPostStatus.FAILED,
+              error: 'MANUALLY_CONFIRMED_NOT_PUBLISHED: ' + note,
+              nextRetryAt: null,
+              processingToken: null,
+              processingLeaseUntil: null,
+            },
+      });
+      if (resolution.count !== 1) {
+        throw new BadRequestException('This post was changed by another operation; reload it before reconciling.');
+      }
 
-    await this.audit(current.propertyId, actorId, published ? 'POST_MANUALLY_CONFIRMED_PUBLISHED' : 'POST_MANUALLY_CONFIRMED_NOT_PUBLISHED', postId, {
-      platform: current.platform,
-      externalId: published ? dto.externalId!.trim() : undefined,
-      note,
+      await tx.socialMediaAuditEvent.create({
+        data: {
+          propertyId: current.propertyId,
+          actorId,
+          eventType: published ? 'POST_MANUALLY_CONFIRMED_PUBLISHED' : 'POST_MANUALLY_CONFIRMED_NOT_PUBLISHED',
+          postId,
+          details: {
+            platform: current.platform,
+            ...(published ? { externalId: dto.externalId!.trim() } : {}),
+            note,
+          } as Prisma.InputJsonValue,
+        },
+      });
     });
     const resolved = await this.prisma.socialMediaPost.findUnique({ where: { id: postId } });
     return published ? this.withResolvedPostVideoUrl(resolved) : resolved;
