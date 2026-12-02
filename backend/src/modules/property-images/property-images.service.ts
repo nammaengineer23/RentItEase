@@ -162,25 +162,38 @@ export class PropertyImagesService {
       'property-videos',
     );
 
-    let updated;
-    try {
-      updated = await this.prisma.property.update({
-        where: { id: propertyId },
-        data: {
-          videoUrl: uploaded.imageUrl,
-          videoPublicId: uploaded.publicId,
-        },
-        select: {
-          id: true,
-          videoUrl: true,
-        },
-      });
-    } catch (error) {
+    // Compare-and-swap the reference observed before upload. This prevents
+    // concurrent replacements from deleting an object another request just
+    // made active. A failed CAS means this uploaded object was never referenced.
+    const result = await this.prisma.property.updateMany({
+      where: {
+        id: propertyId,
+        videoPublicId: property.videoPublicId,
+        videoUrl: property.videoUrl,
+        videoStorageProvider: 'FIREBASE',
+      },
+      data: {
+        videoUrl: uploaded.imageUrl,
+        videoPublicId: uploaded.publicId,
+        videoStorageProvider: 'FIREBASE',
+      },
+    });
+
+    if (result.count !== 1) {
       await this.storageService.deleteImage(uploaded.publicId).catch(() => {
-        // Preserve the original database error.
+        // Unreferenced upload cleanup can be retried by reconciliation.
       });
-      throw error;
+      throw new ConflictException(
+        'The property video changed during upload. Please refresh and try again.',
+      );
     }
+
+    // Read the committed reference for the response. If this read fails, keep
+    // the uploaded object: the database may already point to it.
+    const updated = await this.prisma.property.findUnique({
+      where: { id: propertyId },
+      select: { id: true, videoUrl: true },
+    });
 
     if (property.videoPublicId) {
       await this.storageService.deleteImage(property.videoPublicId).catch(() => {
