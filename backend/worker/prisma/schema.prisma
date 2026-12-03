@@ -13,3 +13,13 @@ model WorkerProbe {
   id    Int    @id @default(autoincrement())
   label String
 }
+
+// First real RentItEase model compatibility probe.
+// Mirrors backend/prisma/schema.prisma without importing production data.
+model AppDownload {
+  id        String   @id @default(cuid())
+  source    String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
