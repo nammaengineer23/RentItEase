@@ -326,3 +326,54 @@ The candidate controllers commonly use `JwtAuthGuard`, `RolesGuard`, `CurrentUse
 This was a focused import/constructor inspection of a subset of registered modules, not a repository-wide static dependency scan. It does not establish that the candidate modules can boot in Workers, and it does not classify every provider in the remaining modules. No package was bundled, no Worker runtime was invoked, and no production service was changed.
 
 Next audit: inspect the remaining registered modules (especially Auth/JWT/App Check, Properties/Storage/Uploads, Booking/Payments/Lease/Chat, Admin/AdminAudit, Membership/Invoices/UserDevices and push outbox) at controller/provider constructor level; then build a reproducible import-closure report and minimal Worker bundling spike.
+
+
+## High-risk request-module import-closure audit (2026-12-03)
+
+A targeted controller/provider inspection covered Auth, Properties, Booking, Payments, Chat, Lease, Admin/AdminAudit, Firebase, Mail and PushNotifications. This is not yet a complete import closure or runtime proof.
+
+### Auth and identity
+
+- `AuthService` directly imports Node `crypto`, native `bcrypt`, Nest `JwtService`, ConfigService, FirebaseService, MailService, OtpService and PrismaService. Node crypto random-byte/hash operations and bcrypt must be replaced or isolated behind proven Worker-compatible adapters. Preserve existing password and refresh-token hash compatibility; do not silently change stored password hashes.
+- Firebase identity verification is currently performed through Firebase Admin Auth (`getAuth().verifyIdToken(...)`). Firebase Admin initialization and Auth SDK compatibility are not established for Workers. Put token verification behind an explicit identity-verifier interface and test issuer, audience, revocation and claims behavior.
+- Signup OTP and welcome/password mail flows depend on MailService/Nodemailer. Keep the current product email policy; either prove SMTP/Nodemailer support in the selected Worker runtime or dispatch through a dedicated mail service/queue without changing message semantics.
+- Refresh-token rotation still uses the PostgreSQL row-locking transaction described above. This is a hard correctness blocker; conditional token consumption/unique constraints and concurrent refresh tests must replace the lock semantics.
+- AuthModule imports Firebase, Mail, OTP, Storage, Passport and JWT. The complete Auth module cannot be classified as Worker-ready by adapting only AuthService; strategy/guard and storage dependencies also belong to its closure.
+
+### Properties, booking, lease and chat
+
+- PropertiesService directly depends on PrismaService, StorageService and PushNotificationsService, reads `process.env.PROPERTY_MARKETPLACE_ENABLED`, uses groupBy and array/callback transactions. It needs injected Worker configuration, a platform-neutral private-media interface, and D1 query/atomicity tests.
+- BookingService relies on conditional `updateMany` state transitions and a transaction around booking creation/property availability. Preserve affected-row checks and prove competing booking attempts cannot both succeed under D1.
+- LeaseService has read-before-create and separate lease/property state writes (not all grouped atomically in the inspected implementation). Add uniqueness/conditional state enforcement and failure-recovery tests; do not assume a D1 port automatically fixes the existing race window.
+- ChatService reads marketplace configuration from `process.env`, creates a message and updates conversation activity as separate writes, and uses an array-form transaction for message page/count. Decide whether the two message writes require atomicity and test partial-failure behavior. Notifications and push remain transitive dependencies.
+- These modules may retain domain logic, but they are not ready to be included in a Worker composition until database, configuration, storage and notification boundaries are separated.
+
+### Payments and raw request body
+
+- PaymentsService imports the Node `razorpay` SDK and Node `crypto` HMAC/timing-safe comparison, uses `Buffer` for signature comparison and parsing, reads secrets from `process.env`, and uses `setTimeout` for retry backoff. The Razorpay SDK and its transitive Node dependencies are not proven Worker-compatible.
+- A Worker adapter must preserve the exact raw request bytes for webhook HMAC verification before JSON parsing. PaymentsController currently reads `req.rawBody`; the Hono/Fetch boundary must provide an equivalent immutable byte buffer and reject missing/altered raw bodies.
+- Payment event deduplication, payment/booking/property/invoice atomic updates, and provider-side verification remain correctness requirements. Use Web Crypto HMAC/constant-time comparison where suitable, and a fetch-based Razorpay adapter or isolated provider service only after signature, order, amount, currency and captured-status parity tests.
+- Retry/backoff that must survive request termination belongs in a durable queue/workflow; do not retain arbitrary timer-based retries in a Worker request.
+
+### Firebase, push and notification outbox
+
+- FirebaseService imports Firebase Admin App, Auth, Messaging and Storage SDKs and uses Node crypto UUID generation. This combines identity verification, FCM delivery and object storage in one provider. Split these capabilities into separate interfaces/adapters so the Worker request path does not transitively import Firebase Admin Storage when it only needs identity or notification enqueueing.
+- PushNotificationsService imports Node `crypto.randomUUID` and exposes Prisma transaction-client coupling. Replace with Web Crypto/injected ID generation and move atomic persistence into a repository method.
+- NotificationOutboxWorker implements Nest module init/destroy lifecycle hooks and starts a process-local `setInterval`; it also contains PostgreSQL-specific claim SQL. Do not register this provider in the Worker request graph. Use Queues/Scheduled Worker plus D1 lease/claim operations and idempotent FCM delivery.
+- Firebase Admin FCM and Storage compatibility has not been proven. Keep private property-media R2 migration separate from profile-image storage; this audit does not authorize moving profile images to R2.
+
+### Admin and audit
+
+- AdminModule imports SocialMediaModule and AdminAuditModule. AdminAuditService uses PrismaService and exposes a Prisma.TransactionClient method, so moderation requests transitively pull an audit persistence abstraction that is still Prisma-specific.
+- Separate moderation/search/audit request services from social publishing, scheduling, media storage and YouTube provider services. Do not import the existing broad AdminModule/SocialMediaModule graph wholesale into a Worker.
+- Admin approval/moderation state transitions must preserve the existing transaction/authorization invariants. The current inspection did not establish a complete Admin provider closure.
+
+### Confirmed Worker boundary work before prototype
+
+1. Define platform-neutral interfaces for database operations, identity verification, password hashing, mail delivery, push enqueue/delivery, private media storage, configuration, IDs and authenticated request context.
+2. Keep Node-specific implementations for Cloud Run and add separately tested Worker implementations; do not change existing production providers in place.
+3. Exclude NotificationOutboxWorker, Firebase Admin Storage, Nodemailer, Razorpay SDK and social publishing providers from the initial Worker request bundle until each has a verified adapter.
+4. Add parity tests for password hashes, Firebase token claims/revocation, JWT claims, Razorpay webhook raw-body signatures, payment idempotency, concurrent booking/refresh/lease transitions, and private media authorization.
+5. Run a real Worker bundle/runtime smoke test only after the minimal module composition and adapters are explicitly approved.
+
+No application code, dependencies, database, Firebase, R2, payment provider, DNS or deployment resources were changed or invoked during this source audit.
