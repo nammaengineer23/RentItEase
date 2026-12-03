@@ -61,6 +61,47 @@ app.get('/db/prisma-health', async (context) => {
   }
 });
 
+// Exercises Prisma CRUD against the first real RentItEase model shape.
+app.post('/db/prisma-app-download-test', async (context) => {
+  try {
+    const adapter = new PrismaD1(context.env.DB as never);
+    const prisma = new PrismaClient({ adapter });
+    const created = await prisma.appDownload.create({
+      data: { source: 'worker-prototype' },
+    });
+    const found = await prisma.appDownload.findUnique({
+      where: { id: created.id },
+    });
+    const total = await prisma.appDownload.count();
+
+    if (!found || found.source !== 'worker-prototype' || total !== 1) {
+      return context.json(
+        { status: 'failed', test: 'app-download-crud' },
+        500,
+      );
+    }
+
+    return context.json({
+      status: 'ok',
+      model: 'AppDownload',
+      create: 'verified',
+      read: 'verified',
+      count: total,
+      generatedId: Boolean(created.id),
+      createdAt: created.createdAt.toISOString(),
+    });
+  } catch (error) {
+    return context.json(
+      {
+        status: 'unavailable',
+        model: 'AppDownload',
+        reason: error instanceof Error ? error.message : String(error),
+      },
+      503,
+    );
+  }
+});
+
 // Verifies D1 batch rollback and an idempotent conditional state transition.
 app.post('/db/atomicity-test', async (context) => {
   const db = context.env.DB;
