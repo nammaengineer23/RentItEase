@@ -42,7 +42,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npx wrangler dev --local --ip 127.0.0.1 --port 8787 > /tmp/rentitease-worker.log 2>&1 &
+          npx wrangler dev --local --ip 127.0.0.1 --port 8787 --var PROTOTYPE_TEST_MODE:true > /tmp/rentitease-worker.log 2>&1 &
           worker_pid=$!
           trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
           ready=0
@@ -527,6 +527,22 @@ jobs:
           grep -q '"rounds":20' /tmp/atomicity.json
           grep -q '"successfulRounds":20' /tmp/atomicity.json
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8787/not-a-route)" = "404"
+
+          # A normal Worker start must not expose diagnostics or synthetic test routes.
+          npx wrangler dev --local --ip 127.0.0.1 --port 8788 > /tmp/rentitease-worker-guard.log 2>&1 &
+          guard_worker_pid=$!
+          guard_worker_ready=false
+          for attempt in $(seq 1 30); do
+            if curl --silent --output /dev/null http://127.0.0.1:8788/health; then
+              guard_worker_ready=true
+              break
+            fi
+            sleep 1
+          done
+          test "$guard_worker_ready" = "true"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8788/db/health)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/application-refresh-rotation-safety-test)" = "404"
+          kill "$guard_worker_pid"
           cat /tmp/health.json
           cat /tmp/db-health.json
           cat /tmp/prisma-health.json
