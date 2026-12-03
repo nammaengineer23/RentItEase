@@ -163,6 +163,8 @@ jobs:
           grep -q '"actionAndCreatedAtQueries":"verified"' /tmp/admin-audit-log.json
           grep -q '"userDeleteSetNull":"verified"' /tmp/admin-audit-log.json
           grep -q '"auditPreserved":true' /tmp/admin-audit-log.json
+          grep -q '"jsonValidFunction":"verified"' /tmp/admin-audit-log.json
+          grep -q '"invalidJsonAcceptedByCurrentSchema":true' /tmp/admin-audit-log.json
           user_relations_status=$(curl --silent --show-error --output /tmp/user-relations.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-relations-test)
           cat /tmp/user-relations.json
           test "$user_relations_status" = "200"
