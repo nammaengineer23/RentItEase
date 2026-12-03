@@ -10,6 +10,7 @@ CREATE TABLE "WorkerAtomicProbeEvents" (
     "event_key" TEXT NOT NULL UNIQUE
 );
 
-INSERT INTO "WorkerAtomicProbe" ("id", "status") VALUES (1, 'pending');
+INSERT INTO "WorkerAtomicProbe" ("id", "status")
+VALUES (1, 'pending'), (2, 'pending');
 INSERT INTO "WorkerAtomicProbeEvents" ("probe_id", "event_key")
 VALUES (1, 'already-used');
