@@ -433,3 +433,16 @@ jobs:
           cat /tmp/health.json
           cat /tmp/db-health.json
           cat /tmp/prisma-health.json
+
+          application_jwt_d1_user_status=$(curl --silent --show-error --output /tmp/application-jwt-d1-user.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/application-jwt-d1-user-test)
+          cat /tmp/application-jwt-d1-user.json
+          test "$application_jwt_d1_user_status" = "200"
+          grep -q '"status":"ok"' /tmp/application-jwt-d1-user.json
+          grep -q '"test":"application-jwt-d1-user-resolution"' /tmp/application-jwt-d1-user.json
+          grep -q '"prismaD1UserLookupById":"verified"' /tmp/application-jwt-d1-user.json
+          grep -q '"canonicalRoleLoadedFromD1":"verified"' /tmp/application-jwt-d1-user.json
+          grep -q '"inactiveUserRejected":"verified"' /tmp/application-jwt-d1-user.json
+          grep -q '"softDeletedUserRejected":"verified"' /tmp/application-jwt-d1-user.json
+          grep -q '"unknownUserRejected":"verified"' /tmp/application-jwt-d1-user.json
+          grep -q '"roleChangeObservedOnNextLookup":"verified"' /tmp/application-jwt-d1-user.json
+          grep -q '"syntheticRowsOnly":true' /tmp/application-jwt-d1-user.json
