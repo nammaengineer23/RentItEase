@@ -532,6 +532,56 @@ app.post('/db/prisma-canonical-user-test', async (context) => {
 
 
 // Exercises the canonical Amenity lookup table before introducing Property FKs.
+
+app.post('/db/prisma-user-relations-test', async (context) => {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  const userId = crypto.randomUUID();
+  const email = `user-relations-${userId}@fixture.invalid`;
+  try {
+    const user = await prisma.user.create({
+      data: {
+        id: userId, fullName: 'User Relations Fixture', email,
+        passwordHash: 'synthetic-fixture-hash',
+        settings: { create: {} },
+        appFeedback: { create: [
+          { rating: 5, comment: 'synthetic feedback', platform: 'worker-test' },
+          { rating: 4, appVersion: 'fixture' },
+        ] },
+      },
+      include: { settings: true, appFeedback: true },
+    });
+    const defaultsCorrect = user.settings?.pushNotifications === true
+      && user.settings.emailNotifications === true
+      && user.settings.smsNotifications === false
+      && user.settings.darkMode === false
+      && user.settings.language === 'en'
+      && user.appFeedback.length === 2;
+    let duplicateSettingsRejected = false;
+    try { await prisma.userSettings.create({ data: { userId } }); }
+    catch { duplicateSettingsRejected = true; }
+    const feedbackCountBeforeDelete = await prisma.appFeedback.count({ where: { userId } });
+    await prisma.user.delete({ where: { id: userId } });
+    const [settingsAfterDelete, feedbackAfterDelete, userAfterDelete] = await Promise.all([
+      prisma.userSettings.count({ where: { userId } }),
+      prisma.appFeedback.count({ where: { userId } }),
+      prisma.user.count({ where: { id: userId } }),
+    ]);
+    const cascadeVerified = settingsAfterDelete === 0 && feedbackAfterDelete === 0 && userAfterDelete === 0;
+    if (!defaultsCorrect || !duplicateSettingsRejected || feedbackCountBeforeDelete !== 2 || !cascadeVerified) {
+      return context.json({ status: 'failed', test: 'canonical-user-relations',
+        defaultsCorrect, duplicateSettingsRejected, feedbackCountBeforeDelete, cascadeVerified }, 500);
+    }
+    return context.json({ status: 'ok', test: 'canonical-user-relations',
+      relations: ['UserSettings (one-to-one)', 'AppFeedback (one-to-many)'],
+      settingsDefaults: 'verified', settingsUserUniqueConstraint: 'verified',
+      feedbackCount: feedbackCountBeforeDelete, userDeleteCascade: 'verified' });
+  } catch (error) {
+    await prisma.user.deleteMany({ where: { id: userId } }).catch(() => undefined);
+    return context.json({ status: 'unavailable', test: 'canonical-user-relations',
+      reason: error instanceof Error ? error.message : String(error) }, 503);
+  } finally { await prisma.$disconnect(); }
+});
+
 app.post('/db/prisma-canonical-amenity-test', async (context) => {
   const prisma = new PrismaClient({
     adapter: new PrismaD1(context.env.DB as never),
