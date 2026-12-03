@@ -71,7 +71,7 @@ export async function runApplicationRefreshRotationSyntheticTests() {
     preparationFailurePropagates: preparationFailurePropagated,
     preparationFailureDoesNotConsume: !consumeAfterPreparationFailure,
     malformedPairRejected: invalidPairRejected,
-    preparationInvokedExactlyForThreeConsumeCases: preparedCount === 3,
+    preparationInvokedForThreeConsumeCasesAndMalformedPair: preparedCount === 4,
     consumeInvokedExactlyForThreePreparedPairs: consumedCount === 3,
   };
 
