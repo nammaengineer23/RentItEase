@@ -286,6 +286,18 @@ jobs:
           grep -q '"malformedResponseFailsClosed":"verified"' /tmp/firebase-account-status.json
           grep -q '"FirebaseLookupOutageFailsClosed":"verified"' /tmp/firebase-account-status.json
           grep -q '"syntheticResponsesOnly":true' /tmp/firebase-account-status.json
+          application_access_jwt_status=$(curl --silent --show-error --output /tmp/application-access-jwt.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/application-access-jwt-test)
+          cat /tmp/application-access-jwt.json
+          test "$application_access_jwt_status" = "200"
+          grep -q '"status":"ok"' /tmp/application-access-jwt.json
+          grep -q '"nestJsHs256ContractAccepted":"verified"' /tmp/application-access-jwt.json
+          grep -q '"signatureTamperingRejected":"verified"' /tmp/application-access-jwt.json
+          grep -q '"expiredTokenRejected":"verified"' /tmp/application-access-jwt.json
+          grep -q '"futureNotBeforeRejected":"verified"' /tmp/application-access-jwt.json
+          grep -q '"algorithmConfusionRejected":"verified"' /tmp/application-access-jwt.json
+          grep -q '"refreshSecretTokenRejected":"verified"' /tmp/application-access-jwt.json
+          grep -q '"malformedClaimsRejected":"verified"' /tmp/application-access-jwt.json
+          grep -q '"syntheticTokensOnly":true' /tmp/application-access-jwt.json
           grep -q '"canonicalRoleAttached":"verified"' /tmp/firebase-auth-middleware.json
           grep -q '"syntheticVerifierOnly":true' /tmp/firebase-auth-middleware.json
           user_scalars_status=$(curl --silent --show-error --output /tmp/user-scalars.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-scalars-test)
