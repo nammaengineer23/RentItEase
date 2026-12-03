@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "wrangler dev --local",
     "prisma:generate": "prisma generate --schema prisma/schema.prisma",
-    "check": "npm run prisma:generate && wrangler deploy --dry-run --outdir=dist"
+    "prisma:validate": "prisma validate --schema prisma/schema.prisma",
+    "check": "npm run prisma:validate && npm run prisma:generate && wrangler deploy --dry-run --outdir=dist"
   },
   "dependencies": {
     "@prisma/adapter-d1": "6.19.3",
