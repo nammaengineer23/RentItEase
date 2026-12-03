@@ -256,6 +256,17 @@ jobs:
           grep -q '"deletedUserRejected":"verified"' /tmp/firebase-canonical-user.json
           grep -q '"invalidUidRejected":"verified"' /tmp/firebase-canonical-user.json
           grep -q '"automaticAccountCreation":false' /tmp/firebase-canonical-user.json
+          firebase_auth_middleware_status=$(curl --silent --show-error --output /tmp/firebase-auth-middleware.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/firebase-auth-middleware-test)
+          cat /tmp/firebase-auth-middleware.json
+          test "$firebase_auth_middleware_status" = "200"
+          grep -q '"status":"ok"' /tmp/firebase-auth-middleware.json
+          grep -q '"missingBearerRejected":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"malformedBearerRejected":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"wrongSchemeRejected":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"invalidTokenRejected":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"canonicalIdentityAttached":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"canonicalRoleAttached":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"syntheticVerifierOnly":true' /tmp/firebase-auth-middleware.json
           user_scalars_status=$(curl --silent --show-error --output /tmp/user-scalars.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-scalars-test)
           cat /tmp/user-scalars.json
           test "$user_scalars_status" = "200"
