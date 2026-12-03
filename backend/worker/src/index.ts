@@ -659,6 +659,7 @@ app.post('/db/auth-token-atomicity-test', async (context) => {
   const refreshFailureUserId = 'auth-refresh-failure-user';
   const collisionUserId = 'auth-token-collision-user';
   const forgotRaceUserId = 'auth-forgot-race-user';
+  const forgotFailureUserId = 'auth-forgot-failure-user';
   const resetToken = 'auth-reset-race-token';
   const oldRefreshId = 'auth-refresh-race-old';
   const now = new Date();
@@ -753,10 +754,43 @@ app.post('/db/auth-token-atomicity-test', async (context) => {
           .bind(tokenId, tokenId + '-digest', forgotRaceUserId, expiresAt),
       ])
     ));
+
+    // A failed replacement insert must roll back the preceding deletion so
+    // the user's previously valid reset token is not lost.
+    await db.batch([
+      db.prepare('INSERT INTO TokenUserProbe (id, passwordHash) VALUES (?, ?)')
+        .bind(forgotFailureUserId, 'forgot-failure-hash'),
+      db.prepare('INSERT INTO PasswordResetTokenProbe (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)')
+        .bind('auth-forgot-failure-old', 'auth-forgot-failure-old-digest', forgotFailureUserId, expiresAt),
+    ]);
+    let forgotReplacementFailureRejected = false;
+    try {
+      await db.batch([
+        db.prepare('DELETE FROM PasswordResetTokenProbe WHERE userId = ?')
+          .bind(forgotFailureUserId),
+        db.prepare('INSERT INTO PasswordResetTokenProbe (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)')
+          .bind('auth-forgot-failure-new', 'auth-reset-unique-collision', forgotFailureUserId, expiresAt),
+      ]);
+    } catch {
+      forgotReplacementFailureRejected = true;
+    }
+    const preservedForgotToken = await db.prepare(
+      'SELECT COUNT(*) AS count FROM PasswordResetTokenProbe WHERE token = ? AND userId = ?'
+    ).bind('auth-forgot-failure-old-digest', forgotFailureUserId)
+      .first<{ count: number }>();
+    const failedForgotReplacementCount = await db.prepare(
+      'SELECT COUNT(*) AS count FROM PasswordResetTokenProbe WHERE userId = ?'
+    ).bind(forgotFailureUserId).first<{ count: number }>();
     const activeForgotTokens = await db.prepare(
       'SELECT COUNT(*) AS count FROM PasswordResetTokenProbe WHERE userId = ? AND expiresAt > ?'
     ).bind(forgotRaceUserId, nowIso).first<{ count: number }>();
-    if (forgotRequests.length !== 2 || activeForgotTokens?.count !== 1) {
+    if (
+      forgotRequests.length !== 2 ||
+      activeForgotTokens?.count !== 1 ||
+      !forgotReplacementFailureRejected ||
+      preservedForgotToken?.count !== 1 ||
+      failedForgotReplacementCount?.count !== 1
+    ) {
       return context.json({
         status: 'failed',
         test: 'forgot-password-token-replacement',
@@ -857,6 +891,7 @@ app.post('/db/auth-token-atomicity-test', async (context) => {
       refreshRotation: { concurrentAttempts: 2, winners: refreshWinners, losers: refreshLosers, oneReplacementToken: true },
       failureRollback: { passwordReset: 'verified', refreshRotation: 'verified' },
       forgotPasswordReplacement: { concurrentRequests: 2, activeTokensAfter: activeForgotTokens?.count, verified: true },
+      failedForgotPasswordReplacement: { rejected: forgotReplacementFailureRejected, oldTokenPreserved: preservedForgotToken?.count === 1, verified: true },
       repeatedForgotPasswordReplacement: { rounds: repeatedForgotRounds, successfulRounds: successfulForgotRounds },
       semantics: 'D1 atomic batches; refresh hash candidate assumed prevalidated by application layer',
     });
@@ -867,7 +902,7 @@ app.post('/db/auth-token-atomicity-test', async (context) => {
       reason: error instanceof Error ? error.message : String(error),
     }, 503);
   } finally {
-    await db.prepare('DELETE FROM TokenUserProbe WHERE id IN (?, ?, ?, ?, ?, ?)').bind(resetUserId, refreshUserId, resetFailureUserId, refreshFailureUserId, collisionUserId, forgotRaceUserId).run().catch(() => undefined);
+    await db.prepare('DELETE FROM TokenUserProbe WHERE id IN (?, ?, ?, ?, ?, ?, ?)').bind(resetUserId, refreshUserId, resetFailureUserId, refreshFailureUserId, collisionUserId, forgotRaceUserId, forgotFailureUserId).run().catch(() => undefined);
   }
 });
 
