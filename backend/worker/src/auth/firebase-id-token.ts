@@ -33,10 +33,6 @@ function decodeJsonSegment<T>(value: string): T {
   return JSON.parse(new TextDecoder().decode(bytes)) as T;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 /**
  * Verifies Firebase Authentication ID tokens using Google's published Secure Token JWKS.
  * No user-supplied key URL, algorithm negotiation, or unsigned-token fallback is allowed.
@@ -117,6 +113,8 @@ export async function verifyFirebaseIdToken(
   }
   if (
     claims.exp <= now ||
+    claims.exp <= claims.iat ||
+    claims.exp - claims.iat > 3660 ||
     claims.iat > now + 60 ||
     claims.auth_time > now + 60 ||
     claims.auth_time > claims.iat + 60 ||
