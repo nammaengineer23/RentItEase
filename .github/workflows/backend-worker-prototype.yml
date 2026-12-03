@@ -244,6 +244,18 @@ jobs:
           grep -q '"wrongIssuerRejected":"verified"' /tmp/firebase-id-token.json
           grep -q '"futureIssuedAtRejected":"verified"' /tmp/firebase-id-token.json
           grep -q '"syntheticKeypairOnly":true' /tmp/firebase-id-token.json
+          firebase_canonical_user_status=$(curl --silent --show-error --output /tmp/firebase-canonical-user.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/firebase-canonical-user-test)
+          cat /tmp/firebase-canonical-user.json
+          test "$firebase_canonical_user_status" = "200"
+          grep -q '"status":"ok"' /tmp/firebase-canonical-user.json
+          grep -q '"firebaseUidLookup":"verified"' /tmp/firebase-canonical-user.json
+          grep -q '"emailNotUsedForAccountLinking":"verified"' /tmp/firebase-canonical-user.json
+          grep -q '"canonicalRoleReturned":"verified"' /tmp/firebase-canonical-user.json
+          grep -q '"unknownUidRejected":"verified"' /tmp/firebase-canonical-user.json
+          grep -q '"inactiveUserRejected":"verified"' /tmp/firebase-canonical-user.json
+          grep -q '"deletedUserRejected":"verified"' /tmp/firebase-canonical-user.json
+          grep -q '"invalidUidRejected":"verified"' /tmp/firebase-canonical-user.json
+          grep -q '"automaticAccountCreation":false' /tmp/firebase-canonical-user.json
           user_scalars_status=$(curl --silent --show-error --output /tmp/user-scalars.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-scalars-test)
           cat /tmp/user-scalars.json
           test "$user_scalars_status" = "200"
