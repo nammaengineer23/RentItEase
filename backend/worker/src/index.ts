@@ -120,33 +120,39 @@ app.post('/db/atomicity-test', async (context) => {
       );
     }
 
-    const concurrentClaims = await Promise.all([
-      db
-        .prepare(
-          "UPDATE WorkerAtomicProbe SET status = 'processed' WHERE id = 2 AND status = 'pending'",
-        )
-        .bind()
-        .run(),
-      db
-        .prepare(
-          "UPDATE WorkerAtomicProbe SET status = 'processed' WHERE id = 2 AND status = 'pending'",
-        )
-        .bind()
-        .run(),
-    ]);
-    const concurrentChanges = concurrentClaims.map(
-      (result) => result.meta.changes,
+    const contentionRounds = await Promise.all(
+      Array.from({ length: 20 }, async (_, round) => {
+        const probeId = round + 3;
+        const claims = await Promise.all([
+          db
+            .prepare(
+              "UPDATE WorkerAtomicProbe SET status = 'processed' WHERE id = ? AND status = 'pending'",
+            )
+            .bind(probeId)
+            .run(),
+          db
+            .prepare(
+              "UPDATE WorkerAtomicProbe SET status = 'processed' WHERE id = ? AND status = 'pending'",
+            )
+            .bind(probeId)
+            .run(),
+        ]);
+
+        const changes = claims.map((result) => result.meta.changes);
+        return {
+          probeId,
+          winnerCount: changes.filter((count) => count === 1).length,
+          loserCount: changes.filter((count) => count === 0).length,
+        };
+      }),
     );
-    const concurrentWinnerCount = concurrentChanges.filter(
-      (changes) => changes === 1,
-    ).length;
-    const concurrentLoserCount = concurrentChanges.filter(
-      (changes) => changes === 0,
+    const successfulRounds = contentionRounds.filter(
+      (round) => round.winnerCount === 1 && round.loserCount === 1,
     ).length;
 
-    if (concurrentWinnerCount !== 1 || concurrentLoserCount !== 1) {
+    if (successfulRounds !== contentionRounds.length) {
       return context.json(
-        { status: 'failed', test: 'concurrent-claim', concurrentChanges },
+        { status: 'failed', test: 'repeated-concurrent-claims', contentionRounds },
         500,
       );
     }
@@ -159,9 +165,14 @@ app.post('/db/atomicity-test', async (context) => {
         duplicateAttemptChanges: duplicateClaim.meta.changes,
       },
       concurrentClaim: {
-        changes: concurrentChanges,
-        winnerCount: concurrentWinnerCount,
-        loserCount: concurrentLoserCount,
+        singleRound: {
+          winnerCount: concurrentWinnerCount,
+          loserCount: concurrentLoserCount,
+        },
+        repeatedContention: {
+          rounds: contentionRounds.length,
+          successfulRounds,
+        },
       },
     });
   } catch {
