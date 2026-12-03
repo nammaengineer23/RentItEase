@@ -133,6 +133,13 @@ jobs:
           grep -q '"expiryFilters":"verified"' /tmp/auth-token-models.json
           grep -q '"userCascadeDelete":"verified"' /tmp/auth-token-models.json
           grep -q '"userIdIndexes":"schema-and-query-verified"' /tmp/auth-token-models.json
+          auth_token_atomicity_status=$(curl --silent --show-error --output /tmp/auth-token-atomicity.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-token-atomicity-test)
+          cat /tmp/auth-token-atomicity.json
+          test "$auth_token_atomicity_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-token-atomicity.json
+          grep -q '"passwordReset":{"concurrentAttempts":2,"winners":1,"losers":1,"tokenConsumedOnce":true}' /tmp/auth-token-atomicity.json
+          grep -q '"refreshRotation":{"concurrentAttempts":2,"winners":1,"losers":1,"oneReplacementToken":true}' /tmp/auth-token-atomicity.json
+          grep -q '"semantics":"D1 atomic batches; refresh hash candidate assumed prevalidated by application layer"' /tmp/auth-token-atomicity.json
           atomicity_status=$(curl --silent --show-error --output /tmp/atomicity.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/atomicity-test)
           cat /tmp/atomicity.json
           test "$atomicity_status" = "200"
