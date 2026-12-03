@@ -80,3 +80,37 @@ A second targeted pass inspected another 15 backend service/integration files an
 - The social media video pipeline depends on Node filesystem/temp paths, `child_process`/FFmpeg/FFprobe, `createReadStream`, Firebase Admin Storage, and YouTube upload streaming. This is not a direct Workers port. Keep it as a separate migration workstream (e.g. external render/publish service or Cloudflare Containers where appropriate); do not block a basic API Worker proof-of-concept on silently replacing this pipeline.
 - Firebase Admin Auth/App Check/FCM/Storage and Google APIs appear in backend integrations. Each SDK/API needs a Workers compatibility check or a fetch-based/service binding adapter; successful Nest/Hono bootstrap alone will not establish compatibility.
 - Social media publishing includes outbound network calls and retry timers. Move durable retries to queue/workflow primitives; do not depend on in-memory timers surviving Worker execution.
+
+## Supplemental source scan: core modules and remaining high-impact services
+
+A further pass inspected the application/database bootstrap and 15 core service files. This remains targeted; it is not a complete parse or execution of all 247 TypeScript files.
+
+### Additional transaction and query findings
+
+- `backend/src/modules/admin/admin.service.ts` contains several serializable `$transaction` workflows for privileged user/property moderation and approval operations, in addition to dashboard count snapshots. These are correctness-sensitive administrative state transitions, not merely ORM convenience calls. Preserve authorization checks and atomic transitions when porting.
+- `backend/src/modules/booking/booking.service.ts` uses conditional `updateMany` writes for booking/property lifecycle transitions. D1 port must verify affected-row semantics and ensure each conditional write is part of an atomic workflow; a later read-back is not a substitute for atomicity.
+- `backend/src/modules/membership/membership.service.ts` contains transactional membership/invoice workflows, repeated `Prisma.Decimal` usage, and a number of read-before-write checks for active memberships. D1 migration needs unique/conditional enforcement for concurrent activation and explicit payment idempotency.
+- `backend/src/modules/payments/payments.service.ts` has webhook event deduplication implemented as a read followed by create, before downstream payment processing. Concurrent duplicate webhook delivery can race unless the unique event key and atomic insert/claim path enforce idempotency. Payment, booking and invoice changes are grouped in transactions and must remain atomic.
+- `backend/src/modules/notifications/notifications.service.ts` groups notification creation in a transaction and uses JSON input values. D1 adapter JSON write/read behavior and notification/outbox atomicity require integration tests.
+- `backend/src/modules/properties/properties.service.ts` uses `groupBy`, paginated read/count transactions, and multi-write transactions for property amenities. Keep search/filter behavior equivalent and validate SQLite query plans/indexes for production-scale filters.
+- `backend/src/modules/property-images/property-images.service.ts` uses transactions for image ordering/primary-image changes and invokes `child_process`, temporary filesystem writes, and FFprobe for video validation. The media validation path is not Workers-compatible as currently implemented; isolate it behind a media-validation service or move it to a compatible external runtime.
+- `backend/src/modules/push-notifications/push-notifications.service.ts` accepts `Prisma.TransactionClient | PrismaService` as a dependency parameter, another Prisma transaction-client leak across service boundaries. Replace with a provider-neutral persistence contract or move the atomic notification/outbox write into a repository method.
+- `backend/src/modules/chat/chat.service.ts` uses a transaction for messages plus count pagination; this is likely a read-snapshot choice, but should be deliberately preserved or relaxed rather than assumed portable.
+- `backend/src/modules/admin/admin.service.ts` and `reviews.service.ts` use transaction array/callback patterns and Serializable isolation. Verify the exact D1 adapter's supported behavior; SQLite's single-writer concurrency model is not equivalent to PostgreSQL Serializable.
+
+### Bootstrap, process and integration findings
+
+- `backend/src/app.module.ts` configures static uploads using `process.cwd()` and `ServeStaticModule`; a Worker API should not assume a writable local filesystem or serve the Flutter static site from this Nest module. Keep the Flutter Worker/site deployment separate and move uploads to R2/service bindings.
+- `backend/src/database/prisma.service.ts` registers a `process.on('beforeExit')` handler. This process lifecycle hook is not a valid Worker lifecycle strategy; the Worker entrypoint must create/reuse request-safe database client resources without relying on process exit hooks.
+- Firebase Admin Storage is used by `social-media.storage.service.ts`, including Node filesystem reads/writes and timer-based retries. Firebase Admin SDK compatibility and service-account handling require separate verification; use Worker-compatible fetch/service-binding integration where appropriate rather than assuming Node SDK support.
+- `payments.service.ts` uses `setTimeout` for retry/backoff around external payment operations. Worker execution should use bounded request logic and durable queue/workflow retries for work that must survive execution termination.
+- The existing app imports both `database/prisma.service.ts` and `prisma/prisma.service.ts` across modules. Consolidate the duplicate Prisma providers behind one explicit database adapter boundary before attempting runtime portability; do not allow separate generated clients/connections per module.
+
+### Additional D1 migration test requirements
+
+- Concurrent duplicate Razorpay webhook deliveries for the same event ID.
+- Concurrent membership activation for the same user/plan and concurrent lease creation for the same property.
+- Admin approval/moderation races and property amenity/image reorder races.
+- Notification + outbox creation failure injection to prove no orphaned or missing event.
+- Conditional `updateMany` affected-row checks for booking, social post lease tokens, and outbox delivery leases.
+- Query equivalence tests for property search, grouping, dashboard counts, reviews aggregates, and admin search, including case-insensitive matching and enum filters.
