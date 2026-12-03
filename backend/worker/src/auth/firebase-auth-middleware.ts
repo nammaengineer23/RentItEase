@@ -4,9 +4,11 @@ import type { CanonicalFirebaseUser } from './canonical-user';
 import { resolveCanonicalFirebaseUser } from './canonical-user';
 import type { FirebaseIdentity, FirebaseTokenVerifierOptions } from './firebase-id-token';
 import { verifyFirebaseIdToken } from './firebase-id-token';
+import { checkFirebaseAccountStatus, FirebaseAccountStatusUnavailableError } from './firebase-account-status';
 
 export interface FirebaseAuthBindings {
   FIREBASE_PROJECT_ID?: string;
+  FIREBASE_WEB_API_KEY?: string;
 }
 
 export interface FirebaseAuthVariables {
@@ -23,6 +25,12 @@ export interface FirebaseAuthDependencies<Bindings extends FirebaseAuthBindings>
     token: string,
     options: FirebaseTokenVerifierOptions,
   ) => Promise<FirebaseIdentity>;
+  checkAccountStatus?: (
+    token: string,
+    identity: FirebaseIdentity,
+    apiKey: string,
+    bindings: Bindings,
+  ) => Promise<boolean>;
   fetcher?: typeof fetch;
 }
 
@@ -33,9 +41,9 @@ export function extractBearerToken(authorization: string | undefined): string | 
 }
 
 /**
- * Strict Firebase bearer authentication. This establishes an active canonical
- * account in request context; resource authorization must still be performed
- * by each handler before reading or signing private property media.
+ * Strict Firebase bearer authentication. Checks the Firebase account's current
+ * disabled/revocation state before resolving the active canonical account.
+ * Resource authorization remains the responsibility of each handler.
  */
 export function createFirebaseAuthMiddleware<
   Bindings extends FirebaseAuthBindings,
@@ -55,8 +63,9 @@ export function createFirebaseAuthMiddleware<
     }
 
     const projectId = context.env.FIREBASE_PROJECT_ID;
-    if (!projectId) {
-      return context.json({ status: 'unavailable', error: 'Firebase authentication is not configured' }, 503);
+    const apiKey = context.env.FIREBASE_WEB_API_KEY;
+    if (!projectId || !apiKey) {
+      return context.json({ status: 'unavailable', error: 'Firebase authentication is not fully configured' }, 503);
     }
 
     let identity: FirebaseIdentity;
@@ -67,6 +76,23 @@ export function createFirebaseAuthMiddleware<
       });
     } catch {
       return context.json({ status: 'unauthorized', error: 'Invalid Firebase ID token' }, 401);
+    }
+
+    let accountActive: boolean;
+    try {
+      accountActive = await (dependencies.checkAccountStatus ?? ((idToken, verifiedIdentity, key) =>
+        checkFirebaseAccountStatus(idToken, verifiedIdentity.uid, verifiedIdentity.authTime, {
+          apiKey: key,
+          ...(dependencies.fetcher ? { fetcher: dependencies.fetcher } : {}),
+        })))(token, identity, apiKey, context.env);
+    } catch (error) {
+      if (error instanceof FirebaseAccountStatusUnavailableError) {
+        return context.json({ status: 'unavailable', error: 'Firebase account status could not be checked' }, 503);
+      }
+      return context.json({ status: 'unavailable', error: 'Firebase account status could not be checked' }, 503);
+    }
+    if (!accountActive) {
+      return context.json({ status: 'unauthorized', error: 'Firebase account is disabled or token is revoked' }, 401);
     }
 
     let user: CanonicalFirebaseUser | null;
