@@ -44,9 +44,19 @@ interface WorkerEnv {
   JWT_REFRESH_SECRET?: string;
   FIREBASE_PROJECT_ID?: string;
   FIREBASE_WEB_API_KEY?: string;
+  // Diagnostic and synthetic routes are disabled unless explicitly enabled for local CI.
+  PROTOTYPE_TEST_MODE?: string;
 }
 
 const app = new Hono<{ Bindings: WorkerEnv }>();
+
+// Fail closed: no /db diagnostics or synthetic mutation probes in a normal deployment.
+app.use('/db/*', async (context, next) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') {
+    return context.json({ status: 'not_found' }, 404);
+  }
+  await next();
+});
 
 app.get('/health', (context) => {
   return context.json({
