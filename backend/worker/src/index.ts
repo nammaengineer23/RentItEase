@@ -2996,8 +2996,15 @@ app.post('/db/firebase-id-token-test', async (context) => {
       true,
       ['sign', 'verify'],
     ) as CryptoKeyPair;
+    const rotatedKeyPair = await crypto.subtle.generateKey(
+      { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+      true,
+      ['sign', 'verify'],
+    ) as CryptoKeyPair;
     const publicJwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey);
+    const rotatedPublicJwk = await crypto.subtle.exportKey('jwk', rotatedKeyPair.publicKey);
     const signingJwk = { ...publicJwk, kid: 'worker-fixture-kid', alg: 'RS256', use: 'sig' };
+    const rotatedSigningJwk = { ...rotatedPublicJwk, kid: 'rotated-fixture-kid', alg: 'RS256', use: 'sig' };
 
     const encode = (value: unknown): string => {
       const bytes = new TextEncoder().encode(JSON.stringify(value));
@@ -3005,8 +3012,12 @@ app.post('/db/firebase-id-token-test', async (context) => {
       for (const byte of bytes) binary += String.fromCharCode(byte);
       return btoa(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
     };
-    const createToken = async (overrides: Record<string, unknown> = {}): Promise<string> => {
-      const header = encode({ alg: 'RS256', typ: 'JWT', kid: 'worker-fixture-kid' });
+    const createToken = async (
+      overrides: Record<string, unknown> = {},
+      signingKey: CryptoKey = keyPair.privateKey,
+      kid = 'worker-fixture-kid',
+    ): Promise<string> => {
+      const header = encode({ alg: 'RS256', typ: 'JWT', kid });
       const payload = encode({
         iss: 'https://securetoken.google.com/' + projectId,
         aud: projectId,
@@ -3021,7 +3032,7 @@ app.post('/db/firebase-id-token-test', async (context) => {
       const unsigned = header + '.' + payload;
       const signature = await crypto.subtle.sign(
         'RSASSA-PKCS1-v1_5',
-        keyPair.privateKey,
+        signingKey,
         new TextEncoder().encode(unsigned),
       );
       let binary = '';
@@ -3029,10 +3040,14 @@ app.post('/db/firebase-id-token-test', async (context) => {
       const encodedSignature = btoa(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
       return unsigned + '.' + encodedSignature;
     };
-    const fetcher: typeof fetch = async () => new Response(
-      JSON.stringify({ keys: [signingJwk] }),
-      { status: 200, headers: { 'content-type': 'application/json' } },
-    );
+    let fetchCount = 0;
+    const fetcher: typeof fetch = async () => {
+      fetchCount += 1;
+      return new Response(
+        JSON.stringify({ keys: [signingJwk] }),
+        { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600' } },
+      );
+    };
 
     const validToken = await createToken();
     const identity = await verifyFirebaseIdToken(validToken, {
@@ -3040,6 +3055,24 @@ app.post('/db/firebase-id-token-test', async (context) => {
       fetcher,
       nowSeconds,
     });
+    await verifyFirebaseIdToken(validToken, { projectId, fetcher, nowSeconds });
+    const cacheReused = fetchCount === 1;
+
+    let rotationFetchCount = 0;
+    const rotatingFetcher: typeof fetch = async () => {
+      rotationFetchCount += 1;
+      return new Response(
+        JSON.stringify({ keys: rotationFetchCount === 1 ? [signingJwk] : [rotatedSigningJwk] }),
+        { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600' } },
+      );
+    };
+    const rotatedToken = await createToken({}, rotatedKeyPair.privateKey, 'rotated-fixture-kid');
+    const rotatedIdentity = await verifyFirebaseIdToken(rotatedToken, {
+      projectId,
+      fetcher: rotatingFetcher,
+      nowSeconds,
+    });
+    const keyRotationRefreshed = rotatedIdentity.uid === 'firebase-fixture-user-123' && rotationFetchCount === 2;
 
     const expectRejected = async (token: string): Promise<boolean> => {
       try {
@@ -3071,6 +3104,8 @@ app.post('/db/firebase-id-token-test', async (context) => {
       identity.email === 'fixture@example.invalid' &&
       identity.emailVerified === true &&
       identity.expiresAt === nowSeconds + 3480 &&
+      cacheReused &&
+      keyRotationRefreshed &&
       wrongAudienceRejected &&
       expiredTokenRejected &&
       wrongIssuerRejected &&
@@ -3102,6 +3137,8 @@ app.post('/db/firebase-id-token-test', async (context) => {
       expiredTokenRejected: 'verified',
       wrongIssuerRejected: 'verified',
       futureIssuedAtRejected: 'verified',
+      jwksCacheReused: 'verified',
+      unknownKeyTriggersRotationRefresh: 'verified',
       syntheticKeypairOnly: true,
     });
   } catch (error) {
