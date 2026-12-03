@@ -589,6 +589,7 @@ app.post('/db/auth-token-atomicity-test', async (context) => {
   const resetFailureUserId = 'auth-reset-failure-user';
   const refreshFailureUserId = 'auth-refresh-failure-user';
   const collisionUserId = 'auth-token-collision-user';
+  const forgotRaceUserId = 'auth-forgot-race-user';
   const resetToken = 'auth-reset-race-token';
   const oldRefreshId = 'auth-refresh-race-old';
   const now = new Date();
@@ -670,6 +671,30 @@ app.post('/db/auth-token-atomicity-test', async (context) => {
       }, 500);
     }
 
+
+    await db.batch([
+      db.prepare('INSERT INTO TokenUserProbe (id, passwordHash) VALUES (?, ?)').bind(forgotRaceUserId, 'forgot-race-hash'),
+      db.prepare('INSERT INTO PasswordResetTokenProbe (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)')
+        .bind('auth-forgot-old-token', 'auth-forgot-old-digest', forgotRaceUserId, expiresAt),
+    ]);
+    const forgotRequests = await Promise.all(['auth-forgot-new-a', 'auth-forgot-new-b'].map((tokenId) =>
+      db.batch([
+        db.prepare('DELETE FROM PasswordResetTokenProbe WHERE userId = ?').bind(forgotRaceUserId),
+        db.prepare('INSERT INTO PasswordResetTokenProbe (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)')
+          .bind(tokenId, tokenId + '-digest', forgotRaceUserId, expiresAt),
+      ])
+    ));
+    const activeForgotTokens = await db.prepare(
+      'SELECT COUNT(*) AS count FROM PasswordResetTokenProbe WHERE userId = ? AND expiresAt > ?'
+    ).bind(forgotRaceUserId, nowIso).first<{ count: number }>();
+    if (forgotRequests.length !== 2 || activeForgotTokens?.count !== 1) {
+      return context.json({
+        status: 'failed',
+        test: 'forgot-password-token-replacement',
+        activeTokens: activeForgotTokens?.count,
+      }, 500);
+    }
+
     const resetAttempts = await Promise.all(['new-password-hash-a', 'new-password-hash-b'].map((newHash) =>
       db.batch([
         db.prepare(`UPDATE TokenUserProbe
@@ -727,6 +752,7 @@ app.post('/db/auth-token-atomicity-test', async (context) => {
       passwordReset: { concurrentAttempts: 2, winners: resetWinners, losers: resetLosers, tokenConsumedOnce: true },
       refreshRotation: { concurrentAttempts: 2, winners: refreshWinners, losers: refreshLosers, oneReplacementToken: true },
       failureRollback: { passwordReset: 'verified', refreshRotation: 'verified' },
+      forgotPasswordReplacement: { concurrentRequests: 2, activeTokensAfter: activeForgotTokens?.count, verified: true },
       semantics: 'D1 atomic batches; refresh hash candidate assumed prevalidated by application layer',
     });
   } catch (error) {
@@ -736,7 +762,7 @@ app.post('/db/auth-token-atomicity-test', async (context) => {
       reason: error instanceof Error ? error.message : String(error),
     }, 503);
   } finally {
-    await db.prepare('DELETE FROM TokenUserProbe WHERE id IN (?, ?, ?, ?, ?)').bind(resetUserId, refreshUserId, resetFailureUserId, refreshFailureUserId, collisionUserId).run().catch(() => undefined);
+    await db.prepare('DELETE FROM TokenUserProbe WHERE id IN (?, ?, ?, ?, ?, ?)').bind(resetUserId, refreshUserId, resetFailureUserId, refreshFailureUserId, collisionUserId, forgotRaceUserId).run().catch(() => undefined);
   }
 });
 
