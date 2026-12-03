@@ -134,6 +134,86 @@ app.post('/db/prisma-app-download-test', async (context) => {
   }
 });
 
+// Exercises nullable unique keys and DateTime defaults on a second real model.
+app.post('/db/prisma-landing-visit-test', async (context) => {
+  const prisma = new PrismaClient({
+    adapter: new PrismaD1(context.env.DB as never),
+  });
+  const createdIds: string[] = [];
+
+  try {
+    const nullVisitOne = await prisma.landingVisit.create({ data: {} });
+    createdIds.push(nullVisitOne.id);
+    const nullVisitTwo = await prisma.landingVisit.create({ data: {} });
+    createdIds.push(nullVisitTwo.id);
+
+    const visitorVisit = await prisma.landingVisit.create({
+      data: { visitorId: 'worker-prototype-visitor' },
+    });
+    createdIds.push(visitorVisit.id);
+
+    let duplicateRejected = false;
+    try {
+      await prisma.landingVisit.create({
+        data: { visitorId: 'worker-prototype-visitor' },
+      });
+    } catch {
+      duplicateRejected = true;
+    }
+
+    const found = await prisma.landingVisit.findUnique({
+      where: { visitorId: 'worker-prototype-visitor' },
+    });
+    const updated = await prisma.landingVisit.update({
+      where: { id: visitorVisit.id },
+      data: { lastSeenAt: new Date('2026-01-02T03:04:05.000Z') },
+    });
+    const nullCount = await prisma.landingVisit.count({
+      where: { visitorId: null },
+    });
+
+    if (
+      !duplicateRejected ||
+      found?.id !== visitorVisit.id ||
+      nullCount !== 2 ||
+      !(visitorVisit.createdAt instanceof Date) ||
+      !(visitorVisit.lastSeenAt instanceof Date) ||
+      updated.lastSeenAt.toISOString() !== '2026-01-02T03:04:05.000Z'
+    ) {
+      return context.json(
+        { status: 'failed', test: 'landing-visit-constraints' },
+        500,
+      );
+    }
+
+    return context.json({
+      status: 'ok',
+      model: 'LandingVisit',
+      multipleNullUniqueValues: 'verified',
+      duplicateNonNullRejected: 'verified',
+      uniqueLookup: 'verified',
+      dateDefaults: 'verified',
+      dateUpdate: 'verified',
+    });
+  } catch (error) {
+    return context.json(
+      {
+        status: 'unavailable',
+        model: 'LandingVisit',
+        reason: error instanceof Error ? error.message : String(error),
+      },
+      503,
+    );
+  } finally {
+    if (createdIds.length > 0) {
+      await prisma.landingVisit.deleteMany({
+        where: { id: { in: createdIds } },
+      });
+    }
+    await prisma.$disconnect();
+  }
+});
+
 // Verifies D1 batch rollback and an idempotent conditional state transition.
 app.post('/db/atomicity-test', async (context) => {
   const db = context.env.DB;
