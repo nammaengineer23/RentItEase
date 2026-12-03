@@ -68,6 +68,38 @@ Monetary precision contract:
   Verify the exact response shape of each property endpoint and preserve it in
   Worker output. Add maximum-value tests for JavaScript and Flutter decoding.
 
+## Dependent-table scalar parity findings
+
+The rebuild must also correct or explicitly account for constraints on dependent
+rows; preserving their bytes alone is not enough to establish PostgreSQL scalar
+parity:
+
+- `PropertyImage.isPrimary` is Prisma Boolean but migration `0019` declares
+  SQLite BOOLEAN without a CHECK restricting stored values to integer 0 or 1.
+- `PropertyImage.displayOrder` is Prisma Int but migration `0019` declares
+  INTEGER without an explicit SQLite integer-storage-class or signed 32-bit
+  range check. Its current DTO/repository ordering policy must be checked
+  before adding a nonnegative business rule; do not infer one from the name.
+- `PropertyImage.section` has a CHECK matching the current enum members, and
+  `objectKey` has a UNIQUE constraint. Preserve both during any rebuild.
+- `PropertyTermsAcceptance` has no Boolean or Int fields; preserve its
+  append-only IDs, version strings, and timestamps exactly.
+- `PropertyAmenity` has a composite primary key and two cascading FKs; preserve
+  both keys and do not apply a delete cascade to shared Amenity records merely
+  to rebuild Property.
+
+For the parent table, SQLite INTEGER affinity also does not guarantee that
+Prisma Int fields are stored as integers or fit signed 32-bit bounds. The
+existing Property checklist covers those columns, including nullable
+leaseTermMonths and coordinate columns. API validation of numeric values does
+not by itself establish integer-ness; Prisma Int persistence is an additional
+boundary. Raw SQL probes must verify the actual D1 storage class and bounds.
+
+Before adding a CHECK to `PropertyImage.displayOrder`, compare its canonical
+PostgreSQL column and every writer's accepted range. The current API DTO does
+not define this field, so a nonnegative restriction would be a new domain rule
+unless confirmed elsewhere.
+
 ## Required SQLite/D1 behavior experiments before implementation
 
 Run all experiments against disposable local D1 databases and synthetic rows;
