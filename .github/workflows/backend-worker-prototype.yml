@@ -243,6 +243,8 @@ jobs:
           grep -q '"expiredTokenRejected":"verified"' /tmp/firebase-id-token.json
           grep -q '"wrongIssuerRejected":"verified"' /tmp/firebase-id-token.json
           grep -q '"futureIssuedAtRejected":"verified"' /tmp/firebase-id-token.json
+          grep -q '"jwksCacheReused":"verified"' /tmp/firebase-id-token.json
+          grep -q '"unknownKeyTriggersRotationRefresh":"verified"' /tmp/firebase-id-token.json
           grep -q '"syntheticKeypairOnly":true' /tmp/firebase-id-token.json
           firebase_canonical_user_status=$(curl --silent --show-error --output /tmp/firebase-canonical-user.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/firebase-canonical-user-test)
           cat /tmp/firebase-canonical-user.json
