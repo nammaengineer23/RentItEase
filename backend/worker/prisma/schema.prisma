@@ -23,3 +23,16 @@ model AppDownload {
 
   @@index([createdAt])
 }
+
+
+// Second real RentItEase model compatibility probe.
+// Exercises nullable unique keys and DateTime defaults in SQLite/D1.
+model LandingVisit {
+  id         String   @id @default(cuid())
+  visitorId  String?  @unique
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([lastSeenAt])
+}
