@@ -2344,7 +2344,6 @@ app.post('/db/prisma-canonical-property-test', async (context) => {
         area: 2400.5,
         propertyType: 'LAND',
         furnishing: 'UNFURNISHED',
-        securityDepositPaise: BigInt('500000'),
         ownerId,
         latitudeMicrodegrees: 12345678,
         longitudeMicrodegrees: -98765432,
