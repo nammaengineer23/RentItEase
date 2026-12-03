@@ -166,3 +166,15 @@ Migration `0017_create_canonical_property.sql` introduces Property and PropertyA
 5. Lifecycle defaults differ by creation path. Preserve PostgreSQL model defaults in schema, but the Worker create repository must explicitly create server-controlled drafts as unavailable and unverified, and only move to SUBMITTED after required backend terms acceptance and validation.
 
 The next schema unit is PropertyTermsAcceptance and the related append-only submission evidence, followed by PropertyImage/private R2 references in a separate reviewed slice. Do not add booking/social/enquiry relations until their complete model slices are ready.
+
+## Property submission terms evidence slice (migration 0018)
+
+Migration `0018_create_property_terms_acceptance.sql` and the Worker Prisma model now represent the canonical PostgreSQL `PropertyTermsAcceptance` model:
+
+- CUID primary key, `propertyId`, `ownerId`, `termsVersion`, and `acceptedAt` defaulting to the database timestamp.
+- Both parent relations use the source `ON DELETE CASCADE` behavior.
+- Composite lookup indexes are preserved for `(propertyId, acceptedAt)` and `(ownerId, acceptedAt)`.
+- A new row is created for each submission or resubmission. Previous terms versions and timestamps are retained; there is no update/upsert operation in the model slice.
+- Worker local-D1 test creates two acceptance records for successive terms versions, verifies both histories and owner/property relations, checks indexes and timestamps, then verifies the source cascade behavior.
+
+This is a schema and compatibility-test slice only. It does not yet expose a public submission API or enforce terms acceptance in a Worker property submission handler. Before that handler is implemented, its D1 write sequence must atomically validate the owner and DRAFT lifecycle, insert the acceptance row, transition the property to SUBMITTED while keeping it unavailable/unverified, and enqueue the admin push notification. Never accept a Flutter checkbox as sufficient evidence; require explicit terms version and affirmative acceptance at the backend on every submission/resubmission.
