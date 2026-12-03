@@ -122,6 +122,7 @@ model User {
   passwordResetTokens   PasswordResetToken[]
   otpCodes              OtpCode[]
   adminAuditLogs        AdminAuditLog[] @relation("AdminAuditLogs")
+  properties            Property[]
 }
 
 
@@ -267,9 +268,128 @@ model AuthPortPasswordResetTokenProbe {
 
 // Canonical Amenity lookup model. PropertyAmenity relation is added with Property.
 model Amenity {
-  id        String   @id @default(cuid())
-  name      String   @unique
-  createdAt DateTime @default(now())
+  id         String            @id @default(cuid())
+  name       String            @unique
+  createdAt  DateTime          @default(now())
+  properties PropertyAmenity[]
+}
+
+// Canonical Property scalar foundation. Currency uses integer paise; coordinates
+// use signed integer microdegrees. Related domain models are staged separately.
+enum PropertyTransactionType {
+  RENT
+  LEASE
+  SALE
+  SITE_RENT
+  SITE_LEASE
+  SITE_SALE
+}
+
+enum PropertyDocumentReviewStatus {
+  NOT_SUBMITTED
+  SUBMITTED
+  UNDER_REVIEW
+  VERIFIED
+  REJECTED
+}
+
+enum PropertyType {
+  APARTMENT
+  HOUSE
+  LAND
+  VILLA
+  STUDIO
+  ROOM
+  PG
+}
+
+enum FurnishingType {
+  UNFURNISHED
+  SEMI_FURNISHED
+  FULLY_FURNISHED
+}
+
+enum PropertyLifecycleStatus {
+  DRAFT
+  SUBMITTED
+  VERIFIED
+  PUBLISHED
+  BOOKED
+  OCCUPIED
+  UNAVAILABLE
+  ARCHIVED
+}
+
+model Property {
+  id                    String                       @id @default(cuid())
+  title                 String
+  description           String
+  pricePaise            BigInt
+  transactionType       PropertyTransactionType      @default(RENT)
+  askingPricePaise      BigInt?
+  priceNegotiable       Boolean                      @default(false)
+  leaseTermMonths       Int?
+  leaseRenewalTerms     String?
+  landArea              Float?
+  landAreaUnit          String?
+  siteFrontage          Float?
+  siteFacing            String?
+  roadAccess            Boolean?
+  zoning                String?
+  layoutApprovalDetails String?
+  surveyReference       String?
+  documentReviewStatus  PropertyDocumentReviewStatus @default(NOT_SUBMITTED)
+  dailyRentEnabled      Boolean                      @default(false)
+  dailyRentPaise        BigInt?
+  address               String
+  city                  String
+  state                 String
+  country               String
+  pincode               String
+  bedrooms              Int
+  bathrooms             Int
+  balconies             Int                          @default(0)
+  floor                 Int                          @default(0)
+  totalFloors           Int                          @default(0)
+  area                  Float
+  propertyType          PropertyType
+  furnishing            FurnishingType
+  parking               Boolean                      @default(false)
+  petFriendly           Boolean                      @default(false)
+  securityDepositPaise  BigInt
+  isAvailable           Boolean                      @default(true)
+  isVerified            Boolean                      @default(false)
+  lifecycleStatus       PropertyLifecycleStatus      @default(DRAFT)
+  ownerId               String
+  createdAt             DateTime                     @default(now())
+  updatedAt             DateTime                     @updatedAt
+  landmark              String?
+  latitudeMicrodegrees  Int?
+  locality              String?
+  longitudeMicrodegrees Int?
+  displayOrder          Int                          @default(0)
+  viewCount             Int                          @default(0)
+  videoUrl              String?
+  videoPublicId         String?
+  owner                 User                         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  amenities             PropertyAmenity[]
+
+  @@index([dailyRentEnabled])
+  @@index([transactionType, isAvailable, createdAt])
+  @@index([transactionType, city, isAvailable])
+  @@index([isVerified, isAvailable, createdAt])
+  @@index([isVerified, isAvailable, city, createdAt])
+  @@index([ownerId, createdAt])
+  @@index([latitudeMicrodegrees, longitudeMicrodegrees, isVerified, isAvailable])
+}
+
+model PropertyAmenity {
+  propertyId String
+  amenityId  String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  amenity    Amenity  @relation(fields: [amenityId], references: [id], onDelete: Cascade)
+
+  @@id([propertyId, amenityId])
 }
 
 
