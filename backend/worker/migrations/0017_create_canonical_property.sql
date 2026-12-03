@@ -7,7 +7,7 @@ CREATE TABLE "Property" (
   "description" TEXT NOT NULL,
   "pricePaise" BIGINT NOT NULL CHECK ("pricePaise" BETWEEN -9999999999 AND 9999999999),
   "transactionType" TEXT NOT NULL DEFAULT 'RENT' CHECK ("transactionType" IN ('RENT','LEASE','SALE','SITE_RENT','SITE_LEASE','SITE_SALE')),
-  "askingPricePaise" BIGINT CHECK ("askingPricePaise" IS NULL OR "askingPricePaise" BETWEEN -99999999999 AND 99999999999),
+  "askingPricePaise" BIGINT CHECK ("askingPricePaise" IS NULL OR "askingPricePaise" BETWEEN -999999999999 AND 999999999999),
   "priceNegotiable" BOOLEAN NOT NULL DEFAULT 0,
   "leaseTermMonths" INTEGER,
   "leaseRenewalTerms" TEXT,
