@@ -1037,7 +1037,7 @@ app.post('/db/auth-port-reset-revoke-test', async (context) => {
       concurrentConsumption: { attempts: 2, winners, losers, passwordUpdatedOnce: true },
       refreshRevocation: { priorRefreshTokens: 2, remaining: refreshCount?.count, sameBatchAsPasswordReset: true },
       failureRollback: { rejected: rollbackRejected, passwordUnchanged: true, resetTokenRetained: true, refreshTokenRetained: true },
-      accountEligibility: 'active and not soft-deleted predicates enforced',
+      probeOnlyAccountEligibility: 'active and not soft-deleted predicates enforced in this fixture; production policy remains undecided',
     });
   } catch (error) {
     return context.json({
