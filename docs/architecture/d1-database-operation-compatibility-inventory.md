@@ -531,3 +531,52 @@ Inspected the complete Git tree for Wrangler/Worker/deployment files, then read 
 ### State
 
 This pass only inspected repository files and updated this architecture inventory. No Wrangler config, Worker code, package manifest, workflow, D1 database, R2 bucket, route, secret, DNS record, or deployment was changed.
+
+
+## Pinned dependency compatibility proposal for isolated Hono + D1 proof (2026-12-03)
+
+Reviewed current Cloudflare D1/Hono documentation, Prisma ORM v6 D1 and Workers deployment guidance, and npm package release metadata. Also inspected the committed backend lockfile: the current project resolves both `prisma` and `@prisma/client` to **6.19.3**; it has no Hono, D1 adapter, Wrangler-local, or Cloudflare Workers types dependency.
+
+### Proposed isolated prototype pins (not installed)
+
+| Package | Proposed version | Scope / reason |
+|---|---:|---|
+| `hono` | `4.13.23` | Stable Hono v4 release; Hono documents Workers support and uses Web APIs |
+| `prisma` | `6.19.3` | Keep existing backend Prisma toolchain aligned; do not upgrade the production backend |
+| `@prisma/client` | `6.19.3` | Keep generated client/tooling version aligned |
+| `@prisma/adapter-d1` | `6.19.3` (candidate; verify registry/peer dependencies before install) | Must match Prisma v6 line; D1 adapter remains Preview |
+| `wrangler` | `4.169.1` | Local project CLI pin, avoiding unpinned `npx wrangler`; current v4 line |
+| `typescript` | existing backend lockfile resolution | Avoid a TypeScript upgrade during the runtime proof |
+
+Do not add `@cloudflare/workers-types` by default. Prefer Wrangler-generated binding declarations (`wrangler types`) for the isolated Worker if the installed Wrangler version provides the needed types; add a separately pinned type package only if the generated declarations are insufficient. Keep the Worker dependencies in its own package manifest/lockfile rather than modifying the production backend package or lockfile.
+
+### Prisma D1 generator/configuration implications
+
+- Use a separate SQLite datasource schema; do not change `backend/prisma/schema.prisma` or its PostgreSQL generator.
+- For Prisma v6, use the v6 D1 adapter setup and validate its exact generator flags against the pinned versions. The engine-less client option (`engineType = "client"`) is available from Prisma v6.16; it requires a driver adapter. Prisma's v6 D1 guide still labels D1 support Preview.
+- D1 schema changes should be generated from the separate SQLite schema with `prisma migrate diff`, then tracked/applied as Wrangler D1 SQL migrations. Do not reuse the PostgreSQL migration directory or migration lock.
+- Wrangler's JSONC config is Cloudflare's recommended format. Keep a separate backend Worker config with a distinct Worker name, no production route, and no production D1 identifier.
+
+### Critical transaction blocker (stronger than a normal adapter caveat)
+
+Prisma's current v6 D1 documentation explicitly states that D1 transactions are not supported. With the D1 adapter, implicit and explicit Prisma transactions are ignored and execute as individual queries, so ACID guarantees are lost. This is not merely a limitation on callback-style `$transaction`; array-form and implicit transactional operations must also be treated as unsafe until proven otherwise.
+
+Consequences for this application:
+- Do not route any existing multi-write workflow through Prisma D1 as-is where correctness relies on atomicity: payments/webhooks, membership activation, booking/lease transitions, refresh-token rotation, property submission + terms acceptance + notification/outbox, notification creation, and admin moderation.
+- A successful typecheck or simple CRUD smoke test does not clear this blocker.
+- Before any business module is ported, design and test an explicit D1-safe atomicity/concurrency strategy for each workflow (including conditional writes, unique/idempotency constraints, failure recovery, and race tests). If required guarantees cannot be preserved, D1 is not a safe replacement for that workflow/database.
+
+### Decision
+
+Proceed only with an isolated runtime spike using the candidate pins above, starting with Hono liveness and a read-only D1 query. Do not add production business services, run migrations against a remote database, or deploy. First verify that the candidate adapter version exists and its peer dependency range matches Prisma 6.19.3; if it does not, stop and compare a coordinated Prisma 7 upgrade in the isolated prototype rather than silently mixing major versions.
+
+### Sources reviewed
+
+- Cloudflare: D1 + Hono binding example (updated 2026-11-30): https://developers.cloudflare.com/d1/examples/d1-and-hono/
+- Cloudflare: Query D1 using Prisma ORM (updated 2026-10-12): https://developers.cloudflare.com/d1/tutorials/d1-and-prisma-orm/
+- Prisma ORM v6: Cloudflare D1 integration and explicit transaction limitation: https://www.prisma.io/docs/orm/v6/overview/databases/cloudflare-d1
+- Prisma ORM v6: Deploy to Cloudflare Workers and engine-less client: https://www.prisma.io/docs/orm/v6/prisma-client/deployment/edge/deploy-to-cloudflare
+- Cloudflare: Wrangler configuration and compatibility date guidance: https://developers.cloudflare.com/workers/wrangler/configuration/
+- npm package metadata: Hono 4.13.23; Wrangler 4.169.1 line; D1 adapter is currently Preview.
+
+No dependencies, lockfiles, schemas, Worker files, D1 databases, or deployment resources were changed in this audit.
