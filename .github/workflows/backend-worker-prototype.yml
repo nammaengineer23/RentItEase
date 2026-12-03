@@ -150,6 +150,15 @@ jobs:
           grep -q '"refreshRevocation":{"priorRefreshTokens":2,"remaining":0,"sameBatchAsPasswordReset":true}' /tmp/auth-port-reset-revoke.json
           grep -q '"failureRollback":{"rejected":true,"passwordUnchanged":true,"resetTokenRetained":true,"refreshTokenRetained":true}' /tmp/auth-port-reset-revoke.json
           grep -q '"accountEligibility":"active and not soft-deleted predicates enforced"' /tmp/auth-port-reset-revoke.json
+          auth_eligibility_status=$(curl --silent --show-error --output /tmp/auth-eligibility.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-port-reset-eligibility-test)
+          cat /tmp/auth-eligibility.json
+          test "$auth_eligibility_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-eligibility.json
+          grep -q '"activeUnexpired":"accepted"' /tmp/auth-eligibility.json
+          grep -q '"inactiveUnexpired":"rejected"' /tmp/auth-eligibility.json
+          grep -q '"softDeletedUnexpired":"rejected"' /tmp/auth-eligibility.json
+          grep -q '"activeExpired":"rejected"' /tmp/auth-eligibility.json
+          grep -q 'stricter than current NestJS resetPassword' /tmp/auth-eligibility.json
           atomicity_status=$(curl --silent --show-error --output /tmp/atomicity.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/atomicity-test)
           cat /tmp/atomicity.json
           test "$atomicity_status" = "200"
