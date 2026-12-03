@@ -1,0 +1,59 @@
+# D1 forgot-password compatibility audit
+
+**Status:** design/audit only; no production repository or live email flow is implemented here.
+
+## Current NestJS behavior
+
+The current `AuthService.forgotPassword` implementation:
+
+1. Trims and lowercases the submitted email, then performs an exact user lookup.
+2. Returns the same generic success response when the account is unknown or has an empty password hash (including Google-only accounts); it does not create a reset token or send mail in those cases.
+3. Deletes all existing reset tokens for the user in one Prisma operation.
+4. Generates 32 cryptographically random bytes and encodes them as 64 lowercase hexadecimal characters.
+5. Stores only the SHA-256 hex digest, with a one-hour expiry.
+6. Sends the raw token only in the reset link after the database delete/create operations have completed.
+7. Awaits mail delivery. If mail delivery fails, the request errors but the newly persisted token remains valid and the previous token has already been deleted.
+
+The delete and create are separate database operations, not one transaction. If creation fails after deletion, the user's previous valid reset token is lost. Concurrent requests can also interleave the delete/create sequence.
+
+## D1 probe coverage already present
+
+The Worker prototype contains isolated direct-D1 probes for:
+
+- Generic response parity for unknown and Google-only/no-password accounts.
+- Replacing an existing token with a SHA-256 digest, preserving a one-hour expiry, and characterizing the state after simulated SMTP failure.
+- Comparing the current split delete/insert sequence with a single D1 batch when the replacement insert fails due to a unique-token collision.
+- Concurrent replacement batches, including repeated independent fixture users, asserting exactly one active reset token remains per user.
+
+These routes use synthetic fixture tables and direct D1 SQL. They do not call the NestJS service, send email, or exercise a production D1 repository. The concurrent replacement probe demonstrates the final single-token invariant under its test workload; it is not a proof of every possible request/mail delivery interleaving.
+
+## Recommended D1 persistence contract
+
+For an eligible account, use one D1 `batch()` containing:
+1. Delete existing reset tokens for that user.
+2. Insert the newly generated SHA-256 token digest and one-hour expiry.
+
+This makes replacement persistence atomic: if the insert fails, the delete is rolled back and the previous token remains. That is safer than the current PostgreSQL split sequence, but it is a deliberate failure-mode improvement and should be documented as such. It does not alter the generic API response or token format.
+
+The raw token must never be included in SQL parameters, logs, telemetry, or repository method inputs except as part of the outbound reset link assembled by the application/email layer. The repository should accept only the digest and metadata.
+
+## Mail delivery and concurrency limitations
+
+Keep the current order of operations for initial compatibility: persist the replacement token, then send the email. Therefore a mail failure can still leave the new token valid while the HTTP request reports an error. Do not delete the new token automatically on mail failure: that could race with another request and invalidate a later token.
+
+There is also an inherent stale-email race: request A can persist token A, request B can replace it with token B, and then request A's email may arrive after B's email. Token A is correctly invalidated by B's replacement. A D1 batch cannot atomically include SMTP delivery, so it cannot eliminate this ordering problem. A transactional outbox or versioned delivery coordination would be a separate architecture change and is not included in this prototype.
+
+## Required tests before production use
+
+1. Unknown email and empty-password account return identical generic success with no token or email.
+2. Eligible account stores only the SHA-256 digest, with exactly the expected one-hour expiry; raw token is sent only to the mail layer.
+3. Successful replacement leaves exactly one current reset token.
+4. A failed replacement insert rolls back the preceding delete and preserves the previous token.
+5. Concurrent requests leave one current token; only the token matching the final stored digest can reset the password.
+6. Mail failure after persistence leaves the new digest stored, matching the current service behavior.
+7. Interleaved request/mail completion is explicitly characterized so stale email links are understood and do not result in false success.
+8. API response remains generic and does not disclose account existence.
+
+## Evidence boundary
+
+Existing Worker routes test D1 SQL behavior against synthetic fixtures only. They are useful persistence probes, not end-to-end tests of the future D1 repository, mail delivery, or production authentication. No PostgreSQL schema, production database, live SMTP account, secret, route, or deployment is changed by this audit.
