@@ -107,6 +107,21 @@ jobs:
           grep -q '"indexedLookups":"verified"' /tmp/otp-code.json
           grep -q '"updateIsUsed":"verified"' /tmp/otp-code.json
           grep -q '"onDeleteCascade":"verified"' /tmp/otp-code.json
+          canonical_user_status=$(curl --silent --show-error --output /tmp/canonical-user.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-canonical-user-test)
+          cat /tmp/canonical-user.json
+          test "$canonical_user_status" = "200"
+          grep -q '"status":"ok"' /tmp/canonical-user.json
+          grep -q '"model":"User"' /tmp/canonical-user.json
+          grep -q '"uuidAndTimestampDefaults":"verified"' /tmp/canonical-user.json
+          grep -q '"roleAndOwnerStatusDefaults":"verified"' /tmp/canonical-user.json
+          grep -q '"nullableUniqueValues":"verified"' /tmp/canonical-user.json
+          grep -q '"emailUniqueConstraint":"verified"' /tmp/canonical-user.json
+          grep -q '"roleAndOwnerStatusUpdates":"verified"' /tmp/canonical-user.json
+          grep -q '"booleanUpdate":"verified"' /tmp/canonical-user.json
+          grep -q '"roleCheckConstraint":"verified"' /tmp/canonical-user.json
+          grep -q '"ownerStatusCheckConstraint":"verified"' /tmp/canonical-user.json
+          grep -q '"booleanCheckConstraint":"verified"' /tmp/canonical-user.json
+          grep -q '"ownerRequestStatusIndex":"query-verified"' /tmp/canonical-user.json
           user_scalars_status=$(curl --silent --show-error --output /tmp/user-scalars.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-scalars-test)
           cat /tmp/user-scalars.json
           test "$user_scalars_status" = "200"
