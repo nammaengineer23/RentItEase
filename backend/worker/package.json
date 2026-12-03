@@ -18,5 +18,9 @@
   "devDependencies": {
     "prisma": "6.19.3",
     "wrangler": "4.169.1"
+  },
+  "overrides": {
+    "effect": "^3.22.1",
+    "deepmerge-ts": "^8.0.0"
   }
 }
