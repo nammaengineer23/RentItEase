@@ -2316,6 +2316,19 @@ app.post('/db/prisma-canonical-property-test', async (context) => {
     });
     amenityId = amenity.id;
 
+    const ownerRow = await context.env.DB
+      .prepare('SELECT "id" FROM "User" WHERE "id" = ?')
+      .bind(ownerId)
+      .first<{ id: string }>();
+    if (!ownerRow || ownerRow.id !== ownerId) {
+      return context.json({
+        status: 'failed',
+        test: 'canonical-property-owner-fixture',
+        ownerId,
+        ownerExists: Boolean(ownerRow),
+      }, 500);
+    }
+
     const created = await prisma.property.create({
       data: {
         title: 'D1 Property Fixture',
@@ -2344,7 +2357,7 @@ app.post('/db/prisma-canonical-property-test', async (context) => {
         area: 2400.5,
         propertyType: 'LAND',
         furnishing: 'UNFURNISHED',
-        ownerId,
+        owner: { connect: { id: ownerId } },
         latitudeMicrodegrees: 12345678,
         longitudeMicrodegrees: -98765432,
       },
