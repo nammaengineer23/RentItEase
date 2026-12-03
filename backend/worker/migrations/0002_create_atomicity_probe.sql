@@ -11,6 +11,28 @@ CREATE TABLE "WorkerAtomicProbeEvents" (
 );
 
 INSERT INTO "WorkerAtomicProbe" ("id", "status")
-VALUES (1, 'pending'), (2, 'pending');
+VALUES
+    (1, 'pending'),
+    (2, 'pending'),
+    (3, 'pending'),
+    (4, 'pending'),
+    (5, 'pending'),
+    (6, 'pending'),
+    (7, 'pending'),
+    (8, 'pending'),
+    (9, 'pending'),
+    (10, 'pending'),
+    (11, 'pending'),
+    (12, 'pending'),
+    (13, 'pending'),
+    (14, 'pending'),
+    (15, 'pending'),
+    (16, 'pending'),
+    (17, 'pending'),
+    (18, 'pending'),
+    (19, 'pending'),
+    (20, 'pending'),
+    (21, 'pending'),
+    (22, 'pending');
 INSERT INTO "WorkerAtomicProbeEvents" ("probe_id", "event_key")
 VALUES (1, 'already-used');
