@@ -8,6 +8,7 @@ import { createFirebaseAuthMiddleware } from './auth/firebase-auth-middleware';
 import type { FirebaseAuthVariables } from './auth/firebase-auth-middleware';
 import { checkFirebaseAccountStatus, FirebaseAccountStatusUnavailableError } from './auth/firebase-account-status';
 import { verifyRentItEaseAccessToken } from './auth/application-access-jwt';
+import { resolveCanonicalApplicationUser } from './auth/canonical-application-user';
 import { runApplicationJwtMiddlewareSyntheticTests } from './auth/application-jwt-middleware.synthetic-test';
 
 interface D1PreparedStatement {
@@ -3623,4 +3624,114 @@ app.post('/db/firebase-auth-middleware-test', async (context) => {
     canonicalRoleAttached: 'verified',
     syntheticVerifierOnly: true,
   });
+});
+
+
+// Exercises the application JWT subject resolver against real local D1 User rows.
+app.post('/db/application-jwt-d1-user-test', async (context) => {
+  const prisma = new PrismaClient({
+    adapter: new PrismaD1(context.env.DB as never),
+  });
+  const createdIds: string[] = [];
+  const suffix = crypto.randomUUID();
+
+  try {
+    const active = await prisma.user.create({
+      data: {
+        fullName: 'Application JWT Active Fixture',
+        email: `app-jwt-active-${suffix}@example.invalid`,
+        passwordHash: 'synthetic-application-jwt-fixture',
+        role: 'OWNER',
+      },
+    });
+    createdIds.push(active.id);
+
+    const inactive = await prisma.user.create({
+      data: {
+        fullName: 'Application JWT Inactive Fixture',
+        email: `app-jwt-inactive-${suffix}@example.invalid`,
+        passwordHash: 'synthetic-application-jwt-fixture',
+        role: 'USER',
+        isActive: false,
+      },
+    });
+    createdIds.push(inactive.id);
+
+    const deleted = await prisma.user.create({
+      data: {
+        fullName: 'Application JWT Deleted Fixture',
+        email: `app-jwt-deleted-${suffix}@example.invalid`,
+        passwordHash: 'synthetic-application-jwt-fixture',
+        role: 'ADMIN',
+        deletedAt: new Date('2026-12-01T00:00:00.000Z'),
+      },
+    });
+    createdIds.push(deleted.id);
+
+    const resolvedActive = await resolveCanonicalApplicationUser(prisma, active.id);
+    const resolvedInactive = await resolveCanonicalApplicationUser(prisma, inactive.id);
+    const resolvedDeleted = await resolveCanonicalApplicationUser(prisma, deleted.id);
+    const unknownUser = await resolveCanonicalApplicationUser(prisma, `missing-${suffix}`);
+    const emptyId = await resolveCanonicalApplicationUser(prisma, '');
+    const oversizedId = await resolveCanonicalApplicationUser(prisma, 'x'.repeat(129));
+
+    // Change the persisted role after creation to prove the resolver reads D1,
+    // rather than trusting any role copied from an access-token claim.
+    await prisma.user.update({
+      where: { id: active.id },
+      data: { role: 'ADMIN' },
+    });
+    const roleAfterDatabaseChange = await resolveCanonicalApplicationUser(prisma, active.id);
+
+    const valid =
+      resolvedActive?.id === active.id &&
+      resolvedActive.role === 'OWNER' &&
+      resolvedActive.email === active.email &&
+      resolvedActive.fullName === active.fullName &&
+      resolvedInactive === null &&
+      resolvedDeleted === null &&
+      unknownUser === null &&
+      emptyId === null &&
+      oversizedId === null &&
+      roleAfterDatabaseChange?.role === 'ADMIN';
+
+    if (!valid) {
+      return context.json({
+        status: 'failed',
+        test: 'application-jwt-d1-user-resolution',
+        activeCanonicalUser: resolvedActive?.id === active.id,
+        canonicalRoleInitiallyResolved: resolvedActive?.role === 'OWNER',
+        inactiveRejected: resolvedInactive === null,
+        softDeletedRejected: resolvedDeleted === null,
+        unknownUserRejected: unknownUser === null,
+        invalidSubjectRejected: emptyId === null && oversizedId === null,
+        roleReloadedFromD1: roleAfterDatabaseChange?.role === 'ADMIN',
+      }, 500);
+    }
+
+    return context.json({
+      status: 'ok',
+      test: 'application-jwt-d1-user-resolution',
+      prismaD1UserLookupById: 'verified',
+      canonicalEmailAndName: 'verified',
+      canonicalRoleLoadedFromD1: 'verified',
+      inactiveUserRejected: 'verified',
+      softDeletedUserRejected: 'verified',
+      unknownUserRejected: 'verified',
+      invalidSubjectRejected: 'verified',
+      roleChangeObservedOnNextLookup: 'verified',
+      syntheticRowsOnly: true,
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'application-jwt-d1-user-resolution',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
+  } finally {
+    if (createdIds.length > 0) {
+      await prisma.user.deleteMany({ where: { id: { in: createdIds } } }).catch(() => undefined);
+    }
+    await prisma.$disconnect();
+  }
 });
