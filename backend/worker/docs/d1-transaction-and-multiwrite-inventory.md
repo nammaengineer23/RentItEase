@@ -548,3 +548,7 @@ D1 stores a unique private R2 `objectKey`, never a public media URL. A PropertyI
 - Upload: authenticate the owner, verify ownership and editable lifecycle, validate image magic bytes/MIME/size, generate the key server-side, then write R2 and metadata with compensating cleanup if the D1 write fails.
 - Delivery: authorize the listing request first; only then mint a short-lived R2 signed URL. Do not expose permanent public bucket URLs or let clients choose arbitrary object keys.
 - Delete/replace: coordinate R2 deletion with metadata replacement. Never delete an existing object before the replacement is safely stored and its metadata committed. Parent row cascades do not delete R2 objects; explicit cleanup/reconciliation is required.
+
+
+### R2 signed URL primitive boundary
+The isolated Worker now has a pure SigV4 GET presigner (HTTPS endpoint, `properties/` key namespace, 1–900 second expiry, no path traversal). It is a signing primitive only: no request handler calls it for user-supplied objects yet. Authorization must be performed against the parent Property before signing; never trust a client-provided object key or property ID without checking ownership/visibility. R2 uploads remain a separate saga: server-generated key, byte-level type/size validation, R2 put, D1 metadata insert, and compensating R2 delete if D1 fails. A committed DB reference swap must precede deletion of the old object.
