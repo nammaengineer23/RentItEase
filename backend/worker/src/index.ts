@@ -2332,6 +2332,7 @@ async function createSyntheticApplicationJwt(
 
 // Exercises the NestJS-issued application access-token contract using synthetic JWTs only.
 app.post('/db/application-access-jwt-test', async (context) => {
+  try {
   const secret = 'synthetic-worker-access-secret-at-least-32-bytes';
   const now = 1_800_000_000;
   const baseClaims = {
@@ -2406,7 +2407,9 @@ app.post('/db/application-access-jwt-test', async (context) => {
     refreshSecretTokenRejected: 'verified',
     malformedClaimsRejected: 'verified',
     syntheticTokensOnly: true,
-  });
+  });  } catch (error) {
+    return context.json({ status: 'unavailable', test: 'application-access-jwt', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
 });
 
 app.notFound((context) => context.json({ status: 'not_found' }, 404));
