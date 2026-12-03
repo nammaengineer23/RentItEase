@@ -1583,50 +1583,50 @@ app.post('/db/auth-port-reset-cross-user-test', async (context) => {
   const suffix = crypto.randomUUID();
   const nowIso = new Date().toISOString().replace(/Z$/, '+00:00');
   const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString().replace(/Z$/, '+00:00');
-  const tokenOwnerId = \`cross-user-token-owner-\${suffix}\`;
-  const targetUserId = \`cross-user-target-\${suffix}\`;
-  const token = \`cross-user-reset-token-\${suffix}\`;
+  const tokenOwnerId = `cross-user-token-owner-${suffix}`;
+  const targetUserId = `cross-user-target-${suffix}`;
+  const token = `cross-user-reset-token-${suffix}`;
   const newHash = 'cross-user-attempted-password-hash';
 
   try {
     await db.batch([
-      db.prepare(\`INSERT INTO AuthPortUserProbe
+      db.prepare(`INSERT INTO AuthPortUserProbe
         (id, fullName, email, updatedAt, passwordHash, isActive)
-        VALUES (?, ?, ?, ?, ?, 1)\`)
-        .bind(tokenOwnerId, 'Token Owner Fixture', \`token-owner-\${suffix}@fixture.invalid\`, nowIso, 'owner-original-hash'),
-      db.prepare(\`INSERT INTO AuthPortUserProbe
+        VALUES (?, ?, ?, ?, ?, 1)`)
+        .bind(tokenOwnerId, 'Token Owner Fixture', `token-owner-${suffix}@fixture.invalid`, nowIso, 'owner-original-hash'),
+      db.prepare(`INSERT INTO AuthPortUserProbe
         (id, fullName, email, updatedAt, passwordHash, isActive)
-        VALUES (?, ?, ?, ?, ?, 1)\`)
-        .bind(targetUserId, 'Target User Fixture', \`target-user-\${suffix}@fixture.invalid\`, nowIso, 'target-original-hash'),
-      db.prepare(\`INSERT INTO AuthPortPasswordResetTokenProbe
-        (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)\`)
-        .bind(\`cross-user-reset-id-\${suffix}\`, token, tokenOwnerId, expiresAt),
-      db.prepare(\`INSERT INTO AuthPortRefreshTokenProbe
-        (id, expiresAt, userId, hashedToken) VALUES (?, ?, ?, ?)\`)
-        .bind(\`cross-user-owner-refresh-\${suffix}\`, expiresAt, tokenOwnerId, 'owner-refresh-hash'),
-      db.prepare(\`INSERT INTO AuthPortRefreshTokenProbe
-        (id, expiresAt, userId, hashedToken) VALUES (?, ?, ?, ?)\`)
-        .bind(\`cross-user-target-refresh-\${suffix}\`, expiresAt, targetUserId, 'target-refresh-hash'),
+        VALUES (?, ?, ?, ?, ?, 1)`)
+        .bind(targetUserId, 'Target User Fixture', `target-user-${suffix}@fixture.invalid`, nowIso, 'target-original-hash'),
+      db.prepare(`INSERT INTO AuthPortPasswordResetTokenProbe
+        (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)`)
+        .bind(`cross-user-reset-id-${suffix}`, token, tokenOwnerId, expiresAt),
+      db.prepare(`INSERT INTO AuthPortRefreshTokenProbe
+        (id, expiresAt, userId, hashedToken) VALUES (?, ?, ?, ?)`)
+        .bind(`cross-user-owner-refresh-${suffix}`, expiresAt, tokenOwnerId, 'owner-refresh-hash'),
+      db.prepare(`INSERT INTO AuthPortRefreshTokenProbe
+        (id, expiresAt, userId, hashedToken) VALUES (?, ?, ?, ?)`)
+        .bind(`cross-user-target-refresh-${suffix}`, expiresAt, targetUserId, 'target-refresh-hash'),
     ]);
 
     // Simulate a mismatched repository call: token belongs to A, target user is B.
     const writes = await db.batch([
-      db.prepare(\`UPDATE AuthPortUserProbe SET passwordHash = ?, updatedAt = ?
+      db.prepare(`UPDATE AuthPortUserProbe SET passwordHash = ?, updatedAt = ?
         WHERE id = ? AND isActive = 1 AND deletedAt IS NULL
           AND EXISTS (SELECT 1 FROM AuthPortPasswordResetTokenProbe
-            WHERE token = ? AND userId = ? AND expiresAt > ?)\`)
+            WHERE token = ? AND userId = ? AND expiresAt > ?)`)
         .bind(newHash, nowIso, targetUserId, token, targetUserId, nowIso),
-      db.prepare(\`DELETE FROM AuthPortRefreshTokenProbe
+      db.prepare(`DELETE FROM AuthPortRefreshTokenProbe
         WHERE userId = ?
           AND EXISTS (SELECT 1 FROM AuthPortPasswordResetTokenProbe
             WHERE token = ? AND userId = ? AND expiresAt > ?)
           AND EXISTS (SELECT 1 FROM AuthPortUserProbe
-            WHERE id = ? AND isActive = 1 AND deletedAt IS NULL)\`)
+            WHERE id = ? AND isActive = 1 AND deletedAt IS NULL)`)
         .bind(targetUserId, token, targetUserId, nowIso, targetUserId),
-      db.prepare(\`DELETE FROM AuthPortPasswordResetTokenProbe
+      db.prepare(`DELETE FROM AuthPortPasswordResetTokenProbe
         WHERE token = ? AND userId = ? AND expiresAt > ?
           AND EXISTS (SELECT 1 FROM AuthPortUserProbe
-            WHERE id = ? AND isActive = 1 AND deletedAt IS NULL)\`)
+            WHERE id = ? AND isActive = 1 AND deletedAt IS NULL)`)
         .bind(token, targetUserId, nowIso, targetUserId),
     ]);
 
