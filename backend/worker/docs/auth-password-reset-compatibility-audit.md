@@ -34,7 +34,11 @@ The isolated prototype now demonstrates:
 - Rollback when a later operation in the batch violates a unique constraint.
 - Concurrent forgot-password token replacement resulting in exactly one retained token.
 
-The latest Worker Prototype, Backend CI, and Flutter Fast Check workflows passed on commit `3b27a47d63cee2c884e908c106e6765d8ed9eeaf`.
+The latest Worker Prototype, Backend CI, and Flutter Fast Check workflows passed on commit `33ea9ba8e7548b36bb1415a8999e6af3216481db`.
+
+### Execution boundary (important)
+
+The Prisma-backed token-model probe verifies D1 schema mapping, generated defaults, CRUD, timestamp round-trips, and expiry filters through Prisma Client + `@prisma/adapter-d1`. The production-shaped reset/revoke, concurrency, and rollback probes use direct `D1Database.batch()` SQL. They do **not** prove that Prisma interactive transactions work on D1, nor do they exercise a production repository implementation. Keep those claims separate in migration reviews. Any eventual repository must explicitly own conditional writes, batch ordering, affected-row checks, rollback/error mapping, and concurrency behavior without relying on Prisma `$transaction`.
 
 ## Compatibility gap requiring a decision
 
