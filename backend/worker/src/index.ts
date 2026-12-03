@@ -9,6 +9,8 @@ import type { FirebaseAuthVariables } from './auth/firebase-auth-middleware';
 import { checkFirebaseAccountStatus, FirebaseAccountStatusUnavailableError } from './auth/firebase-account-status';
 import { verifyRentItEaseAccessToken } from './auth/application-access-jwt';
 import { runApplicationRefreshJwtSyntheticTests } from './auth/application-refresh-jwt.synthetic-test';
+import { runApplicationRefreshUserSyntheticTests } from './auth/application-refresh-user.synthetic-test';
+import { resolveCanonicalRefreshUser } from './auth/application-refresh-user';
 import { resolveCanonicalApplicationUser } from './auth/canonical-application-user';
 import { createApplicationJwtMiddleware } from './auth/application-jwt-middleware';
 import type { ApplicationJwtVariables } from './auth/application-jwt-middleware';
@@ -2463,6 +2465,29 @@ app.post('/db/application-refresh-jwt-test', async (context) => {
     return context.json({
       status: 'unavailable',
       test: 'application-refresh-jwt',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 500);
+  }
+});
+
+
+// Exercises canonical refresh-token subject eligibility with synthetic records only.
+app.post('/db/application-refresh-user-test', async (context) => {
+  try {
+    const checks = await runApplicationRefreshUserSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    if (!passed) {
+      return context.json({ status: 'failed', test: 'application-refresh-user', checks }, 500);
+    }
+    return context.json({
+      status: 'ok',
+      test: 'application-refresh-user',
+      ...checks,
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'application-refresh-user',
       reason: error instanceof Error ? error.message : String(error),
     }, 500);
   }
