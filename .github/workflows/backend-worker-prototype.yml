@@ -217,6 +217,19 @@ jobs:
           grep -q '"uniqueObjectKey":"verified"' /tmp/property-image.json
           grep -q '"propertyDisplayOrderIndex":"verified"' /tmp/property-image.json
           grep -q '"ownerPropertyRelationAndCascade":"verified"' /tmp/property-image.json
+
+          r2_presigner_status=$(curl --silent --show-error --output /tmp/r2-presigner.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/r2-presigner-test)
+          cat /tmp/r2-presigner.json
+          test "$r2_presigner_status" = "200"
+          grep -q '"status":"ok"' /tmp/r2-presigner.json
+          grep -q '"sigV4QueryFields":"verified"' /tmp/r2-presigner.json
+          grep -q '"encodedObjectPath":"verified"' /tmp/r2-presigner.json
+          grep -q '"boundedExpiry":"verified"' /tmp/r2-presigner.json
+          grep -q '"traversalRejected":"verified"' /tmp/r2-presigner.json
+          grep -q '"insecureEndpointRejected":"verified"' /tmp/r2-presigner.json
+          grep -q '"secretNotIncludedInUrl":"verified"' /tmp/r2-presigner.json
+          grep -q '"signatureFormat":"verified"' /tmp/r2-presigner.json
+          grep -q '"syntheticCredentialsOnly":true' /tmp/r2-presigner.json
           user_scalars_status=$(curl --silent --show-error --output /tmp/user-scalars.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-scalars-test)
           cat /tmp/user-scalars.json
           test "$user_scalars_status" = "200"
