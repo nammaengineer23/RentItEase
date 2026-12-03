@@ -377,3 +377,30 @@ A targeted controller/provider inspection covered Auth, Properties, Booking, Pay
 5. Run a real Worker bundle/runtime smoke test only after the minimal module composition and adapters are explicitly approved.
 
 No application code, dependencies, database, Firebase, R2, payment provider, DNS or deployment resources were changed or invoked during this source audit.
+
+
+## Repository tree and orphan-candidate scan (2026-12-03)
+
+The Git tree API returned a complete, non-truncated tree containing 247 TypeScript files under `backend/src/`. The tree was used to enumerate all source paths and inspect the application composition root plus selected legacy/provider files. This pass is a repository-tree and targeted reference scan, not a complete parsed import graph: GitHub code-search responses for exact symbol searches returned zero results with `incomplete_results: true`, so absence of a search result is not evidence that a symbol is unused.
+
+### Directly observed registration and legacy candidates
+
+- `AppModule` directly registers the application feature modules, global throttling and App Check guards, and both DatabaseModule and PrismaModule. It also configures ServeStatic from `process.cwd()/uploads`; this confirms the current AppModule is not an appropriate Worker composition root.
+- `SocialMediaContentModule` exists and exports CaptionService, HashtagService and ContentValidatorService, but it is not imported by the inspected `SocialMediaModule` or `AppModule`. Treat it as a provisional orphan module pending complete import-reference verification.
+- `VideoService` directly injects VideoGeneratorService and VideoTemplateService and uses local filesystem plus FFmpeg/FFprobe. The active `SocialMediaModule` registers RemotionVideoService and VideoTemplateService, not VideoService or VideoGeneratorService. Treat VideoService/VideoGeneratorService as legacy/unregistered candidates, not confirmed deletions; perform a complete source, test, script and external invocation scan before retirement.
+- `uploads/multer.config.ts` defines a diskStorage Multer configuration writing to `./uploads/temp`. The inspected UploadsModule does not import it; the active UploadsController still uses its own Express/Multer memory upload path. Treat this config as a likely unused legacy artifact, but do not delete until all imports/config references are proven absent.
+- `modules/testing/phase30-security.spec.ts` is a Jest regression suite importing services directly. It is test-only and should not enter any production Worker bundle; retain it in the Node test lane unless test organization is intentionally changed.
+- The active SocialMediaModule registers a broad provider set including CampaignSchedulerService, SocialMediaStorageService, YouTubeService, FacebookService, InstagramService, PublishingService, SocialMediaProcessor and RemotionVideoService. It does not register the legacy VideoService/VideoGeneratorService or SocialMediaContentModule in the inspected module declaration.
+
+### Worker composition implications
+
+1. Create a new minimal Worker composition root rather than importing AppModule. Explicitly register only approved request controllers/providers and Fetch-compatible guards/interceptors.
+2. Exclude static serving, Multer/Express uploads, NotificationOutboxWorker, SocialMediaModule and all Node media/publishing services from the initial Worker graph.
+3. Keep provisional orphan candidates in place until a reliable full-reference scan covers TypeScript imports, dynamic imports, reflection/module metadata, scripts, tests, build configuration and external operational entrypoints.
+4. Generate a machine-readable import graph and compare it against Nest module registrations before the first Worker bundle. The current source-level spot checks cannot certify absence of dynamic or string-based loading.
+
+### Scope and limitations
+
+- The complete Git tree contained 247 backend source TypeScript files; this does not mean all 247 file contents were parsed.
+- The GitHub code-search API returned incomplete results for exact symbol lookups. No “unused” or “safe to delete” conclusion is based solely on those results.
+- No source file, application code, dependency, database, Firebase, R2, DNS or deployment resource was modified during this scan.
