@@ -114,3 +114,35 @@ A further pass inspected the application/database bootstrap and 15 core service 
 - Notification + outbox creation failure injection to prove no orphaned or missing event.
 - Conditional `updateMany` affected-row checks for booking, social post lease tokens, and outbox delivery leases.
 - Query equivalence tests for property search, grouping, dashboard counts, reviews aggregates, and admin search, including case-insensitive matching and enum filters.
+
+## Prisma schema and migration-history compatibility audit
+
+Inspected the committed Prisma schema, migration lock, and selected historical migrations for membership-plan, social-media, notification-outbox, property-terms, and performance-index changes. This is a targeted migration-history review, not a full automated schema-vs-database drift comparison.
+
+### Confirmed schema/provider blockers
+
+- The current Prisma datasource is `postgresql`; `backend/prisma/migrations/migration_lock.toml` also pins `provider = "postgresql"`. Neither this schema nor its existing migration history can be reused as a D1/SQLite migration set. Create a separate SQLite Prisma schema and a new Wrangler/D1 SQL migration history; preserve PostgreSQL history as-is.
+- `SocialCampaign.hashtags` is declared `String[]`, and its historical migration creates a PostgreSQL `TEXT[]` column. SQLite/D1 has no PostgreSQL array type. Confirm whether this legacy campaign model is still used; if retained, represent hashtags as validated JSON text or a normalized child table in the SQLite schema.
+- The schema contains 17 PostgreSQL `@db.Decimal` annotations (from the earlier schema count). SQLite has no equivalent fixed-precision DECIMAL enforcement. Monetary values need an explicit exact representation—prefer integer minor units for INR with conversion at the API boundary, subject to Flutter/API compatibility tests. Coordinates also need an explicit precision/range strategy.
+- PostgreSQL enum types are created in historical migrations. SQLite has no native enum type; preserve the same API/domain validation using text plus CHECK constraints or a controlled application-level mapping. Test all existing enum filters and serialized values.
+- JSON fields are stored as PostgreSQL JSONB in migrations. D1/SQLite JSON support is different; define canonical JSON text storage and validate JSON1 availability/semantics for each query before using JSON operators or aggregate behavior.
+- `SocialCampaign.propertyId` is an `Int` with no relation to `Property`, whose primary key is `String`; its migration likewise creates an integer without a foreign key. This is a legacy integrity gap. Do not silently cast it or create a relation during migration without confirming whether the table contains live/needed data.
+
+### Confirmed schema/migration/application drift
+
+- `20260916154500_expand_membership_plan_admin_fields` adds `trialDays`, `features`, and `displayOrder` to `MembershipPlan`; `20261003080000_sync_schema_hardening` later explicitly drops all three columns and says they are no longer part of the Prisma model. However, `backend/src/modules/admin-billing/admin-plan-config.controller.ts` still selects, inserts, updates, and returns those columns. The controller also accepts `trialDays`, `features`, and `displayOrder` in its DTO. On a database that has applied the later migration, those raw SQL operations will fail with missing-column errors. This is a pre-existing PostgreSQL/schema drift defect, not a D1-only issue. Resolve it against the intended admin plan-config contract before migration.
+- The initial social migration creates `SocialAnalyticsSnapshot.campaignId` with no foreign key; the later `20260830040000_harden_social_marketing_workflow` migration renames it to `postId` and adds a foreign key to `SocialMediaPost`. The current Prisma schema correctly models `postId` and the relation. D1 migration generation must represent the final state, not replay PostgreSQL-specific intermediate steps.
+- The original social campaign migration creates a standalone legacy `SocialCampaign` table with `TEXT[]` hashtags and integer property IDs. The current service code inspected uses `SocialMediaPost` and `SocialAnalyticsSnapshot` instead. Before deciding to omit this legacy table from the fresh D1 schema, complete a repository-wide reference/data-retention check and document whether it is intentionally retired.
+
+### Index and constraint portability notes
+
+- Existing schema relies heavily on compound unique/index definitions for idempotency and concurrency (e.g. `Booking.activePropertyKey`, `Booking.visitId`, `Payment.bookingId`, `RazorpayWebhookEvent.eventId`, `SocialMediaPost.idempotencyKey`, `NotificationOutbox.idempotencyKey`, and `(eventId, deviceId)`). Recreate the final unique constraints and indexes in D1 and add race tests; do not assume application-level prechecks are equivalent.
+- PostgreSQL migrations use constructs such as `ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, `ALTER COLUMN ... SET NOT NULL`, `DROP COLUMN IF EXISTS`, `DO $$ ... $$`, enum types/casts, JSONB casts, `TIMESTAMP(3)`, and `md5()`. These scripts are not directly executable as SQLite/D1 migrations. Translate the final schema and data transformations into reviewed SQLite-compatible migrations.
+- PostgreSQL cascade/set-null foreign-key behavior is extensively relied upon. Ensure D1 foreign-key enforcement is enabled in the Worker/database configuration and test cascade behavior for users, properties, notifications/outbox deliveries, messages, and media metadata.
+
+### Required follow-up before D1 schema authoring
+
+- Resolve the MembershipPlan raw-SQL/schema mismatch and add a regression test for the admin plan-config endpoints.
+- Decide whether legacy `SocialCampaign` is retained, migrated, or excluded after verifying code references and any required data.
+- Produce a final-state SQLite schema from the domain model, not by mechanically rewriting the PostgreSQL migrations.
+- Add migration tests that create a fresh D1 database from zero and verify all tables, foreign keys, unique indexes, JSON fields, enum checks, timestamps, and money representation.
