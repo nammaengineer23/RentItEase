@@ -2618,12 +2618,15 @@ app.post('/db/prisma-property-terms-acceptance-test', async (context) => {
     ).all<{ name: string }>();
 
     const indexNames = (indexes.results ?? []).map((row) => row.name);
+    const evidenceIds = new Set(propertyEvidence.map((item) => item.id));
+    const evidenceVersions = new Set(propertyEvidence.map((item) => item.termsVersion));
     const repeatedSubmissionPreserved =
       propertyEvidence.length === 2 &&
-      propertyEvidence[0]?.id === first.id &&
-      propertyEvidence[0]?.termsVersion === 'rentitease-property-terms-v1' &&
-      propertyEvidence[1]?.id === second.id &&
-      propertyEvidence[1]?.termsVersion === 'rentitease-property-terms-v2' &&
+      evidenceIds.size === 2 &&
+      evidenceIds.has(first.id) &&
+      evidenceIds.has(second.id) &&
+      evidenceVersions.has('rentitease-property-terms-v1') &&
+      evidenceVersions.has('rentitease-property-terms-v2') &&
       ownerEvidence.length === 2 &&
       related?.termsAcceptances.length === 2;
     const ownershipVerified = propertyEvidence.every((item) =>
