@@ -4491,7 +4491,7 @@ app.post('/db/foreign-key-shadow-rebuild-test', async (context) => {
   try {
     const fkState = await db.prepare('PRAGMA foreign_keys').first<{ foreign_keys: number }>();
     if (fkState?.foreign_keys !== 1) throw new Error('Foreign-key enforcement is not enabled');
-    await db.prepare(`CREATE TABLE "${external}" ("id" TEXT PRIMARY KEY NOT NULL, "label" TEXT NOT NULL)`).run();
+    await db.prepare(`CREATE TABLE "${external}" ("id" TEXT PRIMARY KEY NOT NULL, "label" TEXT NOT NULL UNIQUE)`).run();
     await db.prepare(`CREATE TABLE "${parent}" ("id" TEXT PRIMARY KEY NOT NULL, "label" TEXT NOT NULL, "externalId" TEXT NOT NULL, FOREIGN KEY ("externalId") REFERENCES "${external}"("id") ON DELETE CASCADE ON UPDATE CASCADE)`).run();
     await db.prepare(`CREATE TABLE "${childA}" ("id" TEXT PRIMARY KEY NOT NULL, "parentId" TEXT NOT NULL, "value" TEXT NOT NULL, FOREIGN KEY ("parentId") REFERENCES "${parent}"("id") ON DELETE CASCADE ON UPDATE CASCADE, FOREIGN KEY ("value") REFERENCES "${external}"("label") ON DELETE CASCADE ON UPDATE CASCADE)`).run();
     await db.prepare(`CREATE TABLE "${childB}" ("id" TEXT PRIMARY KEY NOT NULL, "parentId" TEXT NOT NULL, "value" TEXT NOT NULL, FOREIGN KEY ("parentId") REFERENCES "${parent}"("id") ON DELETE CASCADE ON UPDATE CASCADE)`).run();
