@@ -58,6 +58,20 @@ Recommended D1 flow:
 
 Updating the existing row in place is a deliberate D1 implementation choice. It preserves the logical one-session-to-one-refresh-token behavior while making the old hash replacement a single-statement CAS. It keeps that row's optional device metadata; current NestJS refresh creates a new row with null metadata. No current caller-visible session ID is returned, but confirm no future API contract depends on row identity before implementation. An alternative delete-plus-insert batch is acceptable only if the insert is guarded by the exact successful consume operation and failure rollback is proven.
 
+## 2.2 Worker HS256 refresh-JWT verifier
+
+The Worker now has an isolated `verifyRentItEaseRefreshToken` verifier for the NestJS refresh-token contract. It requires HS256, rejects unsupported critical/b64 header extensions, verifies the signature using a dedicated secret input, validates `sub`, `email`, integer `iat`/`exp`, expiry and optional `nbf`, and enforces token/secret size limits.
+
+The synthetic probe `POST /db/application-refresh-jwt-test` covers:
+- valid NestJS-shaped HS256 token acceptance;
+- expired and future-not-before rejection;
+- signature tampering rejection;
+- rejection of a token signed with the access-token secret;
+- rejection when the verifier is given the access-token secret;
+- malformed token rejection.
+
+The probe signs synthetic fixtures with separate test-only access and refresh secrets. No production secret is read or returned. The Worker environment interface reserves `JWT_REFRESH_SECRET` for future secret-store wiring; this verifier is not mounted as a refresh endpoint and does not query D1, compare stored refresh hashes, or rotate sessions. Database eligibility and CAS rotation remain separate required steps.
+
 ## 2.1 Worker bcrypt compatibility proof
 
 The Worker uses the pure-JavaScript `bcryptjs` implementation at cost 10 to avoid native Node addons in the Workers runtime. Its adapter rejects malformed hashes and oversized inputs before comparison.
