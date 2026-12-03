@@ -1,0 +1,103 @@
+# NestJS refresh-token rotation — D1 compatibility audit
+
+**Status:** source audit and repository design only. No D1 refresh-rotation implementation, live refresh endpoint, secret provisioning, or deployment is included.
+
+## 1. Current PostgreSQL behavior
+
+Source: `backend/src/modules/auth/auth.service.ts`, methods `createSession`, `saveRefreshToken`, `refreshToken`, `generateTokens`, `logout`, `resetPassword`, and `changePassword`.
+
+### Token issuance
+
+- Access and refresh JWTs both carry `sub=userId` and `email`.
+- Access JWT uses `JWT_ACCESS_SECRET` and configured `JWT_ACCESS_EXPIRES_IN` (default 15 minutes).
+- Refresh JWT uses the separate `JWT_REFRESH_SECRET` and a seven-day expiry.
+- Refresh JWT is currently signed by Nest's default HMAC algorithm (HS256 in the current jsonwebtoken default). Unlike the access JWT, refresh signing/verification has not yet been explicitly pinned to HS256.
+- A bcrypt hash (cost 10) of the complete raw refresh JWT is stored in `RefreshToken.hashedToken`; raw refresh JWT is returned to the client and is not stored.
+- Each login/session creates a new refresh-token row with a seven-day database expiry. Device metadata fields are nullable and are not populated by the current `saveRefreshToken` call.
+
+### Refresh request
+
+1. Verify the submitted refresh JWT with `JWT_REFRESH_SECRET`. The service currently relies on the JWT library's default accepted algorithm set; explicitly restrict it to HS256 before a Worker port.
+2. Read `sub`; reject missing/blank subject.
+3. Start a PostgreSQL transaction and lock the corresponding User row using `SELECT ... FOR UPDATE`.
+4. Load the user and reject missing, inactive, or soft-deleted accounts.
+5. Load all refresh rows for that user and bcrypt-compare the submitted raw JWT against each stored hash.
+6. Reject if no hash matches or if the matched row's `expiresAt <= now`.
+7. Conditionally delete exactly the matched row by row ID, user ID, and strict expiry (`expiresAt > now`); reject unless exactly one row was consumed.
+8. Generate a new access JWT and refresh JWT using the current database email.
+9. Bcrypt-hash the new refresh JWT and insert a new seven-day row in the same transaction.
+10. Return the new token pair only after transaction commit.
+
+The row lock serializes refresh attempts for the same user, while the conditional delete ensures a token is consumed only once. Other sessions belonging to that user remain valid.
+
+### Related revocation behavior
+
+- Logout deletes every refresh-token row for the user. Existing access JWTs are not immediately revoked; they remain usable until expiry unless the canonical user becomes inactive/deleted.
+- Password reset and change-password delete every refresh-token row for the user in their respective database transactions.
+- Refresh rejects inactive and soft-deleted users even if their refresh row still exists.
+- There is no explicit session-family reuse detection or automatic revocation of all sessions after a replay attempt; the losing replay is simply unauthorized.
+- The refresh JWT itself has no `jti`, issuer, or audience requirement in the current service.
+
+## 2. D1 incompatibility and recommended compare-and-swap
+
+D1 does not provide the PostgreSQL row-lock/interactive-transaction semantics used by the current method. A read-then-delete sequence by itself is unsafe.
+
+Recommended D1 flow:
+
+1. Verify refresh JWT signature, expiry, and required `sub` using `JWT_REFRESH_SECRET`; reject access tokens and malformed subjects.
+2. Load the canonical active, non-deleted user from D1.
+3. Read that user's refresh rows and bcrypt-compare the submitted raw token against each `hashedToken`. Do not attempt to compare bcrypt hashes in SQL.
+4. For the matching row, generate the replacement JWT pair using the current D1 email and bcrypt-hash the replacement refresh JWT.
+5. Perform a single guarded D1 compare-and-swap update on that exact refresh row:
+   - match `id`, `userId`, and the exact previously read `hashedToken`;
+   - require `expiresAt > now`;
+   - require an `EXISTS` canonical User row with `isActive = 1 AND deletedAt IS NULL`;
+   - replace `hashedToken` and `expiresAt` with the replacement hash and seven-day expiry.
+6. Return tokens only when the update reports exactly one changed row. Zero changes means another request consumed/rotated the token, it expired, or the account became ineligible; return the same unauthorized result.
+7. Treat D1 errors and ambiguous transport outcomes as internal/indeterminate failures. Never blindly retry a rotation batch or return the generated token pair unless the CAS is confirmed.
+
+Updating the existing row in place is a deliberate D1 implementation choice. It preserves the logical one-session-to-one-refresh-token behavior while making the old hash replacement a single-statement CAS. It keeps that row's optional device metadata; current NestJS refresh creates a new row with null metadata. No current caller-visible session ID is returned, but confirm no future API contract depends on row identity before implementation. An alternative delete-plus-insert batch is acceptable only if the insert is guarded by the exact successful consume operation and failure rollback is proven.
+
+### Why the CAS is safe
+
+Two requests may both read the same bcrypt hash and both pass bcrypt comparison. Only the first conditional update can match the old hash. After it changes the hash, the second update's old-hash predicate matches zero rows. The update also checks strict expiry and canonical account eligibility at the write boundary, so stale preflight reads do not authorize rotation.
+
+A request must never update a different session row merely because it belongs to the same user. Multiple independent device sessions remain independently refreshable.
+
+## 3. Required D1 tests before implementation acceptance
+
+Use isolated synthetic fixtures and real D1 SQL; do not use production credentials or real JWTs.
+
+1. **Single rotation:** valid raw refresh JWT matches its bcrypt hash; one CAS succeeds; new bcrypt hash and seven-day expiry are stored.
+2. **Replay:** submit the old token again; CAS changes zero rows and returns unauthorized.
+3. **Concurrent same-token race:** run two rotations after both have pre-read and bcrypt-matched the old token; exactly one CAS changes one row, the other changes zero.
+4. **Different sessions:** two valid refresh tokens for one user can rotate independently; rotating one does not revoke the other.
+5. **Wrong user/session:** a row ID from another user cannot be rotated even if supplied to the repository.
+6. **Expired JWT:** cryptographic JWT expiry is rejected before DB rotation.
+7. **Database expiry boundary:** `expiresAt = now` is rejected; only strict `expiresAt > now` is valid, preserving milliseconds and UTC serialization.
+8. **Inactive/soft-deleted/missing user:** CAS changes zero rows.
+9. **Account deactivation race:** user deactivation concurrent with rotation cannot result in a successful rotation after the account is ineligible.
+10. **Password reset/change-password race:** refresh cannot leave a valid new refresh row after a password operation revokes all sessions. This requires an explicit D1 concurrency test for both operation orders.
+11. **Logout race:** logout concurrent with rotation must have defined linearizable behavior; no session should silently survive a logout that is ordered after the rotation.
+12. **Ambiguous response:** do not retry; verify the old token is not reusable, and surface an indeterminate result rather than falsely claiming success or invalidity.
+13. **Algorithm/key separation:** reject HS384/other algorithms, access JWTs, wrong refresh secret, and malformed tokens.
+14. **Canonical email:** replacement access/refresh JWTs use the current D1 email, not the email claim from the old token.
+15. **Failure injection:** a failed D1 write leaves the original hash and expiry unchanged.
+
+## 4. PostgreSQL hardening before any Worker refresh port
+
+Before implementing the Worker path, pin refresh-token signing and verification explicitly to HS256 in NestJS, matching the access-token hardening already applied on this branch. Add NestJS tests proving:
+- refresh JWTs use HS256 and the separate refresh secret;
+- access JWTs cannot be used at `/auth/refresh`;
+- refresh JWTs cannot be used as ordinary bearer access tokens;
+- expiry and malformed-subject rejection remain unchanged.
+
+This is a compatibility/security hardening change, not a token format change for correctly issued existing HS256 refresh JWTs.
+
+## 5. Scope and safety boundary
+
+- This audit does not implement refresh rotation in Worker.
+- Existing `AuthPort*Probe` tables are test fixtures, not a production D1 auth schema.
+- Existing reset/revoke D1 probes do not prove refresh rotation, logout races, or refresh-vs-password-change races.
+- No production PostgreSQL schema/migration, production data, Firebase, R2, DNS, API route, or deployment is changed.
+- Do not mount the application JWT middleware or expose a refresh endpoint until this design and its tests are reviewed and explicitly approved.
