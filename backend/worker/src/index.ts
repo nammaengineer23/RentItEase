@@ -8,6 +8,7 @@ import { createFirebaseAuthMiddleware } from './auth/firebase-auth-middleware';
 import type { FirebaseAuthVariables } from './auth/firebase-auth-middleware';
 import { checkFirebaseAccountStatus, FirebaseAccountStatusUnavailableError } from './auth/firebase-account-status';
 import { verifyRentItEaseAccessToken } from './auth/application-access-jwt';
+import { runApplicationJwtMiddlewareSyntheticTests } from './auth/application-jwt-middleware.synthetic-test';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -2409,6 +2410,30 @@ app.post('/db/application-access-jwt-test', async (context) => {
     syntheticTokensOnly: true,
   });  } catch (error) {
     return context.json({ status: 'unavailable', test: 'application-access-jwt', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+
+
+// Exercises the application JWT middleware boundary with synthetic identities only.
+app.post('/db/application-jwt-middleware-test', async (context) => {
+  try {
+    const checks = await runApplicationJwtMiddlewareSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    if (!passed) {
+      return context.json({ status: 'failed', test: 'application-jwt-middleware', checks }, 500);
+    }
+    return context.json({
+      status: 'ok',
+      test: 'application-jwt-middleware',
+      ...checks,
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'application-jwt-middleware',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 500);
   }
 });
 
