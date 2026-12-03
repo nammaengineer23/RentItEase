@@ -143,17 +143,20 @@ canonical persistence range with a consistent validation response.
 The remaining parity issues are the sign and scale rules: `price` must be
 nonnegative; present `askingPrice` and enabled `dailyRent` must be strictly
 positive; and all four monetary fields must be converted to paise without
-binary floating-point multiplication or silent rounding. The DTO limits
-price, askingPrice and dailyRent to two decimal places, but does not currently
-limit securityDeposit's decimal places. PostgreSQL Decimal(10,2) has scale 2;
-the D1 API conversion must explicitly decide and test whether excess precision
-is rejected (preferred for deterministic parity) rather than silently rounded.
+binary floating-point multiplication. The DTO applies
+`@IsNumber({ maxDecimalPlaces: 2 })` to `price`, `askingPrice`, and
+`dailyRent`, so excess fractional digits are rejected at the API boundary.
+`securityDeposit` has no such DTO rule. PostgreSQL `Decimal(10,2)` applies its
+numeric scale behavior when persisted, so the D1 adapter must deliberately
+match that behavior (including tie cases) instead of imposing a new rejection
+rule. Do not invent a nonnegative constraint for securityDeposit: its DTO and
+signed PostgreSQL Decimal column currently permit negative values.
 
-The DTO does not currently impose a nonnegative minimum on
-`securityDeposit`; do not silently invent one as part of this parity fix.
-Its existing PostgreSQL Decimal(10,2) column permits signed values, and the
-current D1 signed range reflects that. Any sign-policy change requires an
-explicit canonical API/schema decision.
+The property service's `serializePrisma` helper converts Prisma Decimal values
+with `toNumber()`. Endpoints using this helper therefore return JSON numbers;
+the Worker must preserve the actual endpoint response shape and test values at
+the maximum Decimal boundaries. Do not infer a decimal-string contract solely
+from the Prisma Decimal `toJSON` override in `main.ts`.
 
 These are schema-enforcement parity gaps, not proof that arbitrary direct D1
 writes are currently exposed. Before any D1 cutover, add matching constraints
