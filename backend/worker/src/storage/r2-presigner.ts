@@ -6,7 +6,6 @@ export interface R2PresignConfig {
 }
 
 export interface R2PresignOptions {
-  method?: 'GET';
   expiresInSeconds?: number;
   now?: Date;
 }
@@ -17,10 +16,10 @@ function assertObjectKey(objectKey: string): void {
   if (
     !objectKey.startsWith('properties/') ||
     objectKey.startsWith('/') ||
-    objectKey.includes('\\\\') ||
+    objectKey.includes('\\') ||
     objectKey.includes('//') ||
     objectKey.split('/').some((part) => !part || part === '.' || part === '..') ||
-    /[\\u0000-\\u001f\\u007f]/.test(objectKey)
+    /[\u0000-\u001f\u007f]/.test(objectKey)
   ) {
     throw new Error('Invalid private property-media object key');
   }
@@ -28,12 +27,12 @@ function assertObjectKey(objectKey: string): void {
 
 function awsEncode(value: string): string {
   return encodeURIComponent(value).replace(/[!'()*]/g, (character) =>
-    `%${character.charCodeAt(0).toString(16).toUpperCase()}`
+    \`%\${character.charCodeAt(0).toString(16).toUpperCase()}\`
   );
 }
 
 function toAmzDate(date: Date): { timestamp: string; date: string } {
-  const iso = date.toISOString().replace(/[:-]|\\.\\d{3}/g, '');
+  const iso = date.toISOString().replace(/[:-]|\\.\d{3}/g, '');
   return { timestamp: iso, date: iso.slice(0, 8) };
 }
 
@@ -59,9 +58,9 @@ function canonicalQuery(entries: Array<[string, string]>): string {
   return entries
     .map(([key, value]) => [awsEncode(key), awsEncode(value)] as const)
     .sort(([keyA, valueA], [keyB, valueB]) =>
-      keyA.localeCompare(keyB) || valueA.localeCompare(valueB)
+      keyA < keyB ? -1 : keyA > keyB ? 1 : valueA < valueB ? -1 : valueA > valueB ? 1 : 0
     )
-    .map(([key, value]) => `${key}=${value}`)
+    .map(([key, value]) => \`\${key}=\${value}\`)
     .join('&');
 }
 
@@ -74,12 +73,10 @@ export async function createR2PresignedGetUrl(
   objectKey: string,
   options: R2PresignOptions = {},
 ): Promise<string> {
-  const method = options.method ?? 'GET';
   const expiresInSeconds = options.expiresInSeconds ?? 300;
   const now = options.now ?? new Date();
 
   assertObjectKey(objectKey);
-  if (method !== 'GET') throw new Error('Only GET presigning is supported');
   if (!Number.isInteger(expiresInSeconds) || expiresInSeconds < 1 || expiresInSeconds > 900) {
     throw new Error('R2 signed URL expiry must be between 1 and 900 seconds');
   }
@@ -105,21 +102,21 @@ export async function createR2PresignedGetUrl(
   const { timestamp, date } = toAmzDate(now);
   const region = 'auto';
   const service = 's3';
-  const scope = `${date}/${region}/${service}/aws4_request`;
+  const scope = \`\${date}/\${region}/\${service}/aws4_request\`;
   const host = endpoint.host;
-  const canonicalUri = `/${awsEncode(config.bucket)}/${objectKey.split('/').map(awsEncode).join('/')}`;
+  const canonicalUri = \`/\${awsEncode(config.bucket)}/\${objectKey.split('/').map(awsEncode).join('/')}\`;
   const query = canonicalQuery([
     ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
-    ['X-Amz-Credential', `${config.accessKeyId}/${scope}`],
+    ['X-Amz-Credential', \`\${config.accessKeyId}/\${scope}\`],
     ['X-Amz-Date', timestamp],
     ['X-Amz-Expires', String(expiresInSeconds)],
     ['X-Amz-SignedHeaders', 'host'],
   ]);
   const canonicalRequest = [
-    method,
+    'GET',
     canonicalUri,
     query,
-    `host:${host}\\n`,
+    \`host:\${host}\\n\`,
     'host',
     'UNSIGNED-PAYLOAD',
   ].join('\\n');
@@ -130,7 +127,7 @@ export async function createR2PresignedGetUrl(
     await sha256Hex(canonicalRequest),
   ].join('\\n');
 
-  const dateKey = await hmac(encoder.encode(`AWS4${config.secretAccessKey}`), date);
+  const dateKey = await hmac(encoder.encode(\`AWS4\${config.secretAccessKey}\`), date);
   const regionKey = await hmac(dateKey, region);
   const serviceKey = await hmac(regionKey, service);
   const signingKey = await hmac(serviceKey, 'aws4_request');
@@ -139,5 +136,5 @@ export async function createR2PresignedGetUrl(
     byte.toString(16).padStart(2, '0')
   ).join('');
 
-  return `${endpoint.origin}${canonicalUri}?${query}&X-Amz-Signature=${signature}`;
+  return \`\${endpoint.origin}\${canonicalUri}?\${query}&X-Amz-Signature=\${signature}\`;
 }
