@@ -181,6 +181,14 @@ jobs:
           grep -q '"expiryApproximatelyOneHour":true' /tmp/forgot-password-mail-failure.json
           grep -q '"mailDeliveryRejected":true' /tmp/forgot-password-mail-failure.json
           grep -q '"tokenRemainsPersistedAfterMailFailure":true' /tmp/forgot-password-mail-failure.json
+
+          forgot_password_replacement_failure_status=$(curl --silent --show-error --output /tmp/forgot-password-replacement-failure.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-port-forgot-password-replacement-failure-test)
+          cat /tmp/forgot-password-replacement-failure.json
+          test "$forgot_password_replacement_failure_status" = "200"
+          grep -q '"status":"ok"' /tmp/forgot-password-replacement-failure.json
+          grep -q '"replacementInsertRejected":true' /tmp/forgot-password-replacement-failure.json
+          grep -q '"previousTokenLost":true' /tmp/forgot-password-replacement-failure.json
+          grep -q '"previousTokenPreserved":true' /tmp/forgot-password-replacement-failure.json
           atomicity_status=$(curl --silent --show-error --output /tmp/atomicity.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/atomicity-test)
           cat /tmp/atomicity.json
           test "$atomicity_status" = "200"
