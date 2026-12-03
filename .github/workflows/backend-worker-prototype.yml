@@ -31,6 +31,17 @@ jobs:
           node-version: "22"
       - name: Install isolated Worker dependencies
         run: npm install --no-audit --no-fund
+      - name: Inspect Prisma D1 adapter 6.19.3 package metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          if npm view @prisma/adapter-d1@6.19.3 version; then
+            npm view @prisma/adapter-d1@6.19.3 peerDependencies dependencies --json
+          else
+            echo "::warning::No published @prisma/adapter-d1@6.19.3 package; do not pair an unverified adapter with Prisma 6.19.3."
+            echo "Current published adapter version:"
+            npm view @prisma/adapter-d1 version
+          fi
       - name: Bundle Worker without deploying
         run: npm run check
       - name: Initialize disposable local D1 and verify read-only query
