@@ -1518,15 +1518,23 @@ app.post('/db/auth-port-forgot-password-replacement-failure-test', async (contex
         .bind(splitUserId),
       db.prepare('SELECT COUNT(*) AS count FROM AuthPortPasswordResetTokenProbe WHERE userId = ? AND token = ?')
         .bind(atomicUserId, atomicOldToken),
+      db.prepare('SELECT COUNT(*) AS count FROM AuthPortPasswordResetTokenProbe WHERE userId = ? AND token = ?')
+        .bind(collisionUserId, collisionToken),
+      db.prepare('SELECT COUNT(*) AS count FROM AuthPortPasswordResetTokenProbe WHERE userId = ? AND token = ?')
+        .bind(atomicUserId, collisionToken),
     ]);
     const splitRemaining = (counts[0].results?.[0] as { count: number } | undefined)?.count ?? -1;
     const atomicOldRemaining = (counts[1].results?.[0] as { count: number } | undefined)?.count ?? -1;
+    const collisionOwnerRemaining = (counts[2].results?.[0] as { count: number } | undefined)?.count ?? -1;
+    const crossUserCollisionInsertCount = (counts[3].results?.[0] as { count: number } | undefined)?.count ?? -1;
 
-    if (!splitInsertRejected || !atomicBatchRejected || splitRemaining !== 0 || atomicOldRemaining !== 1) {
+    if (!splitInsertRejected || !atomicBatchRejected || splitRemaining !== 0 ||
+      atomicOldRemaining !== 1 || collisionOwnerRemaining !== 1 || crossUserCollisionInsertCount !== 0) {
       return context.json({
         status: 'failed',
         test: 'auth-port-forgot-password-replacement-failure',
         splitInsertRejected, splitRemaining, atomicBatchRejected, atomicOldRemaining,
+        collisionOwnerRemaining, crossUserCollisionInsertCount,
       }, 500);
     }
 
@@ -1535,6 +1543,8 @@ app.post('/db/auth-port-forgot-password-replacement-failure-test', async (contex
       test: 'auth-port-forgot-password-replacement-failure',
       currentSplitSequence: { replacementInsertRejected: true, previousTokenLost: true },
       atomicBatchAlternative: { replacementInsertRejected: true, previousTokenPreserved: true },
+      collisionTokenOwnerPreserved: true,
+      crossUserCollisionInsertCount: 0,
       policyNote: 'characterization only; atomic D1 batch behavior must be validated with the production repository adapter before adoption',
     });
   } catch (error) {
