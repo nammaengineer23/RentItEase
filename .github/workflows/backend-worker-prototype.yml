@@ -158,6 +158,8 @@ jobs:
           grep -q '"inactiveUnexpired":"rejected"' /tmp/auth-eligibility.json
           grep -q '"softDeletedUnexpired":"rejected"' /tmp/auth-eligibility.json
           grep -q '"activeExpired":"rejected"' /tmp/auth-eligibility.json
+          grep -q '"refreshTokensRetainedForRejectedCases":true' /tmp/auth-eligibility.json
+          grep -q '"refreshTokensRevokedForAcceptedCase":true' /tmp/auth-eligibility.json
           grep -q 'stricter than current NestJS resetPassword' /tmp/auth-eligibility.json
           atomicity_status=$(curl --silent --show-error --output /tmp/atomicity.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/atomicity-test)
           cat /tmp/atomicity.json
