@@ -887,12 +887,6 @@ app.post('/db/auth-port-reset-revoke-test', async (context) => {
   const refreshIds = [`auth-port-refresh-a-${suffix}`, `auth-port-refresh-b-${suffix}`];
 
   const consumeAndRevoke = (passwordHash: string) => db.batch([
-    db.prepare(`DELETE FROM AuthPortRefreshTokenProbe
-      WHERE userId = ?
-        AND EXISTS (
-          SELECT 1 FROM AuthPortPasswordResetTokenProbe
-          WHERE token = ? AND userId = ? AND expiresAt > ?
-        )`).bind(userId, resetToken, userId, nowIso),
     db.prepare(`UPDATE AuthPortUserProbe
       SET passwordHash = ?, updatedAt = ?
       WHERE id = ? AND isActive = 1 AND deletedAt IS NULL
@@ -900,12 +894,17 @@ app.post('/db/auth-port-reset-revoke-test', async (context) => {
           SELECT 1 FROM AuthPortPasswordResetTokenProbe
           WHERE token = ? AND userId = ? AND expiresAt > ?
         )`).bind(passwordHash, nowIso, userId, resetToken, userId, nowIso),
+    db.prepare(`DELETE FROM AuthPortRefreshTokenProbe
+      WHERE userId = ?
+        AND EXISTS (
+          SELECT 1 FROM AuthPortPasswordResetTokenProbe
+          WHERE token = ? AND userId = ? AND expiresAt > ?
+        )`).bind(userId, resetToken, userId, nowIso),
     db.prepare(`DELETE FROM AuthPortPasswordResetTokenProbe
       WHERE token = ? AND userId = ? AND expiresAt > ?
         AND EXISTS (SELECT 1 FROM AuthPortUserProbe WHERE id = ? AND isActive = 1 AND deletedAt IS NULL)`)
-      .bind(resetToken, userId, nowIso, userId),
+      .bind(resetToken, userId, nowIso, userId)
   ]);
-
   try {
     await db.batch([
       db.prepare(`INSERT INTO AuthPortUserProbe
@@ -919,7 +918,7 @@ app.post('/db/auth-port-reset-revoke-test', async (context) => {
     ]);
 
     const attempts = await Promise.all([newPasswordHashA, newPasswordHashB].map(consumeAndRevoke));
-    const winners = attempts.filter((batch) => batch[0].meta.changes === 2 && batch[1].meta.changes === 1 && batch[2].meta.changes === 1).length;
+    const winners = attempts.filter((batch) => batch[0].meta.changes === 1 && batch[1].meta.changes === 2 && batch[2].meta.changes === 1).length;
     const losers = attempts.filter((batch) => batch[0].meta.changes === 0 && batch[1].meta.changes === 0 && batch[2].meta.changes === 0).length;
     const user = await db.prepare('SELECT passwordHash, isActive, deletedAt FROM AuthPortUserProbe WHERE id = ?')
       .bind(userId).first<{ passwordHash: string; isActive: number; deletedAt: string | null }>();
