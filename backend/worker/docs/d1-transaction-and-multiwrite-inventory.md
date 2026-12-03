@@ -499,3 +499,16 @@ Two Worker prototype changes were committed:
 - No production data is copied, and no remote D1 database is provisioned or mutated.
 
 Next acceptance step: run Prisma schema validation/generation and apply migrations 0001–0011 to a fresh local D1 database; verify the renamed OTP fixture still cascades, canonical User constraints/defaults work, and User nullable unique columns accept multiple NULLs but reject duplicate non-NULL values. Only after those checks should Property/Amenity tables be added.
+
+
+## 20. Canonical Amenity lookup foundation added
+
+A separate D1 model slice now follows the validated canonical User scalar table:
+
+- Migration `0012_create_canonical_amenity.sql` creates `Amenity(id, name, createdAt)`, with a primary key and unique name constraint.
+- Worker Prisma schema now contains the matching standalone `Amenity` model.
+- A local Worker/D1 compatibility endpoint and CI assertions cover CUID creation, timestamp default, unique-name rejection, unique lookup and ordered list query.
+- `PropertyAmenity` and the `Property` table are intentionally not added yet. This keeps the Amenity model independently verifiable and avoids introducing an incomplete Property owner relation or guessed property fields.
+- No PostgreSQL schema/migrations, production data, remote D1 database or deployed Worker were changed.
+
+Acceptance gate: require Prisma validation/generation, all migrations 0001–0012 on fresh local D1, canonical User and Amenity probes, and existing OTP/auth-token/atomicity probes to pass before introducing Property.
