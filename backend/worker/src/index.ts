@@ -3250,6 +3250,12 @@ app.post('/db/firebase-auth-middleware-test', async (context) => {
   const invalid = await authProbe.request('/protected', {
     headers: { Authorization: 'Bearer invalid-token' },
   }, env);
+  const unknownUser = await authProbe.request('/protected', {
+    headers: { Authorization: 'Bearer synthetic-unknown-user-token' },
+  }, env);
+  const missingProjectConfig = await authProbe.request('/protected', {
+    headers: { Authorization: 'Bearer synthetic-valid-token' },
+  }, { DB: context.env.DB } as WorkerEnv);
   const success = await authProbe.request('/protected', {
     headers: { Authorization: 'Bearer synthetic-valid-token' },
   }, env);
@@ -3265,6 +3271,8 @@ app.post('/db/firebase-auth-middleware-test', async (context) => {
     malformed.status === 401 &&
     wrongScheme.status === 401 &&
     invalid.status === 401 &&
+    unknownUser.status === 401 &&
+    missingProjectConfig.status === 503 &&
     success.status === 200 &&
     successBody.status === 'ok' &&
     successBody.userId === 'canonical-user-fixture-id' &&
@@ -3280,6 +3288,8 @@ app.post('/db/firebase-auth-middleware-test', async (context) => {
         malformed: malformed.status,
         wrongScheme: wrongScheme.status,
         invalid: invalid.status,
+        unknownUser: unknownUser.status,
+        missingProjectConfig: missingProjectConfig.status,
         success: success.status,
       },
       successBody,
@@ -3293,6 +3303,8 @@ app.post('/db/firebase-auth-middleware-test', async (context) => {
     malformedBearerRejected: 'verified',
     wrongSchemeRejected: 'verified',
     invalidTokenRejected: 'verified',
+    unknownCanonicalUserRejected: 'verified',
+    missingProjectConfigurationUnavailable: 'verified',
     canonicalIdentityAttached: 'verified',
     canonicalRoleAttached: 'verified',
     syntheticVerifierOnly: true,
