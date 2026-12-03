@@ -2250,6 +2250,7 @@ app.post('/db/prisma-admin-audit-log-test', async (context) => {
   const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
   let adminId: string | undefined;
   let auditId: string | undefined;
+  let malformedJsonProbeId: string | undefined;
   try {
     const admin = await prisma.user.create({
       data: {
@@ -2290,6 +2291,29 @@ app.post('/db/prisma-admin-audit-log-test', async (context) => {
     const reread = await prisma.adminAuditLog.findUnique({ where: { id: auditId } });
     const jsonVerified = JSON.stringify(reread?.before) === JSON.stringify(before)
       && JSON.stringify(reread?.after) === JSON.stringify(after);
+
+    // Characterize raw SQLite JSONB behavior before adding a validity CHECK.
+    // This fixture is isolated to local synthetic Worker tests and is always removed.
+    malformedJsonProbeId = `audit-json-invalid-${crypto.randomUUID()}`;
+    await context.env.DB.prepare(
+      'INSERT INTO "AdminAuditLog" ("id", "action", "resource", "before") VALUES (?, ?, ?, ?)',
+    ).bind(malformedJsonProbeId, 'JSON_VALIDITY_PROBE', 'WorkerTest', '{not-json').run();
+    const rawJsonProbe = await context.env.DB.prepare(
+      'SELECT typeof("before") AS storageClass, json_valid("before") AS isValid FROM "AdminAuditLog" WHERE "id" = ?',
+    ).bind(malformedJsonProbeId).first<{ storageClass: string; isValid: number }>();
+    const malformedJsonAcceptedByCurrentSchema = rawJsonProbe?.storageClass === 'text'
+      && Number(rawJsonProbe.isValid) === 0;
+    if (!malformedJsonAcceptedByCurrentSchema) {
+      return context.json({
+        status: 'failed', test: 'admin-audit-json-validity',
+        storageClass: rawJsonProbe?.storageClass ?? null,
+        jsonValidResult: rawJsonProbe?.isValid ?? null,
+      }, 500);
+    }
+    await context.env.DB.prepare('DELETE FROM "AdminAuditLog" WHERE "id" = ?')
+      .bind(malformedJsonProbeId).run();
+    malformedJsonProbeId = undefined;
+
     const nullableVerified = anonymous.adminId === null
       && anonymous.resourceId === null
       && anonymous.before === null
@@ -2311,10 +2335,16 @@ app.post('/db/prisma-admin-audit-log-test', async (context) => {
       status: 'ok', test: 'admin-audit-log', cuidDefault: 'verified', jsonRoundTrip: 'verified',
       nullableFields: 'verified', adminAndResourceQueries: 'verified', actionAndCreatedAtQueries: 'verified',
       userDeleteSetNull: 'verified', auditPreserved: true,
+      jsonValidFunction: 'verified',
+      invalidJsonAcceptedByCurrentSchema: true,
     });
   } catch (error) {
     return context.json({ status: 'unavailable', test: 'admin-audit-log', reason: error instanceof Error ? error.message : String(error) }, 503);
   } finally {
+    if (malformedJsonProbeId) {
+      await context.env.DB.prepare('DELETE FROM "AdminAuditLog" WHERE "id" = ?')
+        .bind(malformedJsonProbeId).run().catch(() => undefined);
+    }
     if (adminId) await prisma.user.delete({ where: { id: adminId } }).catch(() => undefined);
     if (auditId) await prisma.adminAuditLog.delete({ where: { id: auditId } }).catch(() => undefined);
     await prisma.$disconnect();
