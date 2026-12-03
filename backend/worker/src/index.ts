@@ -80,6 +80,13 @@ app.post('/db/prisma-app-download-test', async (context) => {
     const updatedRead = await prisma.appDownload.findUnique({
       where: { id: created.id },
     });
+    const nullableUpdated = await prisma.appDownload.update({
+      where: { id: created.id },
+      data: { source: null },
+    });
+    const nullableRead = await prisma.appDownload.findUnique({
+      where: { id: created.id },
+    });
     const deleted = await prisma.appDownload.delete({
       where: { id: created.id },
     });
@@ -91,6 +98,8 @@ app.post('/db/prisma-app-download-test', async (context) => {
       total !== 1 ||
       updated.source !== 'worker-prototype-updated' ||
       updatedRead?.source !== 'worker-prototype-updated' ||
+      nullableUpdated.source !== null ||
+      nullableRead?.source !== null ||
       deleted.id !== created.id ||
       remaining !== 0
     ) {
@@ -106,6 +115,7 @@ app.post('/db/prisma-app-download-test', async (context) => {
       create: 'verified',
       read: 'verified',
       update: 'verified',
+      nullableField: 'verified',
       delete: 'verified',
       countBeforeDelete: total,
       countAfterDelete: remaining,
