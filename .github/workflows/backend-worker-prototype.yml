@@ -173,6 +173,24 @@ jobs:
           grep -q '"uniqueNameConstraint":"verified"' /tmp/canonical-amenity.json
           grep -q '"uniqueNameLookup":"verified"' /tmp/canonical-amenity.json
           grep -q '"orderedListQuery":"verified"' /tmp/canonical-amenity.json
+
+          canonical_property_status=$(curl --silent --show-error --output /tmp/canonical-property.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-canonical-property-test)
+          cat /tmp/canonical-property.json
+          test "$canonical_property_status" = "200"
+          grep -q '"status":"ok"' /tmp/canonical-property.json
+          grep -q '"model":"Property"' /tmp/canonical-property.json
+          grep -q '"paiseBigIntRoundTrip":"verified"' /tmp/canonical-property.json
+          grep -q '"decimal12MaximumPaiseRange":"verified"' /tmp/canonical-property.json
+          grep -q '"nullableLandAndSiteFields":"verified"' /tmp/canonical-property.json
+          grep -q '"microdegreeCoordinateRoundTrip":"verified"' /tmp/canonical-property.json
+          grep -q '"coordinateRangeAndEnumChecks":"verified"' /tmp/canonical-property.json
+          grep -q '"transactionAndLifecycleEnums":"verified"' /tmp/canonical-property.json
+          grep -q '"sourceDefaults":"verified"' /tmp/canonical-property.json
+          grep -q '"propertyIndexes":"schema-and-query-verified"' /tmp/canonical-property.json
+          grep -q '"ownerAndAmenityRelations":"verified"' /tmp/canonical-property.json
+          grep -q '"propertyAmenityCompositeUnique":"verified"' /tmp/canonical-property.json
+          grep -q '"ownerDeleteCascade":"verified"' /tmp/canonical-property.json
+          grep -q '"sharedAmenityPreserved":true' /tmp/canonical-property.json
           user_scalars_status=$(curl --silent --show-error --output /tmp/user-scalars.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-scalars-test)
           cat /tmp/user-scalars.json
           test "$user_scalars_status" = "200"
