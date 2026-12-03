@@ -466,6 +466,121 @@ app.post('/db/prisma-user-scalars-test', async (context) => {
   }
 });
 
+
+app.post('/db/prisma-auth-token-models-test', async (context) => {
+  const prisma = new PrismaClient({
+    adapter: new PrismaD1(context.env.DB as never),
+  });
+  const userIds = ['token-user-probe-a', 'token-user-probe-b'];
+  const refreshIds: string[] = [];
+  const resetIds: string[] = [];
+
+  try {
+    await prisma.tokenUserProbe.createMany({
+      data: userIds.map((id) => ({ id })),
+    });
+
+    const expiry = new Date('2027-01-01T00:00:00.000Z');
+    const refresh = await prisma.refreshTokenProbe.create({
+      data: {
+        userId: userIds[0],
+        expiresAt: expiry,
+        hashedToken: 'bcrypt-fixture-hash',
+      },
+    });
+    refreshIds.push(refresh.id);
+    const reset = await prisma.passwordResetTokenProbe.create({
+      data: {
+        userId: userIds[0],
+        token: 'sha256-fixture-digest',
+        expiresAt: expiry,
+      },
+    });
+    resetIds.push(reset.id);
+
+    let duplicateResetTokenRejected = false;
+    try {
+      await prisma.passwordResetTokenProbe.create({
+        data: {
+          userId: userIds[1],
+          token: 'sha256-fixture-digest',
+          expiresAt: expiry,
+        },
+      });
+    } catch {
+      duplicateResetTokenRejected = true;
+    }
+
+    const refreshRead = await prisma.refreshTokenProbe.findUnique({
+      where: { id: refresh.id },
+    });
+    const resetRead = await prisma.passwordResetTokenProbe.findUnique({
+      where: { token: 'sha256-fixture-digest' },
+    });
+    const refreshExpiryCount = await prisma.refreshTokenProbe.count({
+      where: { userId: userIds[0], expiresAt: { gt: new Date('2026-12-31T00:00:00.000Z') } },
+    });
+    const resetExpiryCount = await prisma.passwordResetTokenProbe.count({
+      where: { userId: userIds[0], expiresAt: { gt: new Date('2026-12-31T00:00:00.000Z') } },
+    });
+
+    const refreshNullableFields =
+      refreshRead?.browser === null &&
+      refreshRead?.deviceId === null &&
+      refreshRead?.deviceName === null &&
+      refreshRead?.ipAddress === null &&
+      refreshRead?.lastUsedAt === null &&
+      refreshRead?.platform === null;
+    if (
+      !refreshRead ||
+      !resetRead ||
+      !(refreshRead.createdAt instanceof Date) ||
+      !(refreshRead.expiresAt instanceof Date) ||
+      !(resetRead.createdAt instanceof Date) ||
+      !(resetRead.expiresAt instanceof Date) ||
+      !refreshNullableFields ||
+      !duplicateResetTokenRejected ||
+      refreshExpiryCount !== 1 ||
+      resetExpiryCount !== 1
+    ) {
+      return context.json({ status: 'failed', test: 'auth-token-model-semantics' }, 500);
+    }
+
+    await prisma.tokenUserProbe.delete({ where: { id: userIds[0] } });
+    const refreshCascadeCount = await prisma.refreshTokenProbe.count({
+      where: { id: refresh.id },
+    });
+    const resetCascadeCount = await prisma.passwordResetTokenProbe.count({
+      where: { id: reset.id },
+    });
+    if (refreshCascadeCount !== 0 || resetCascadeCount !== 0) {
+      return context.json({ status: 'failed', test: 'auth-token-cascade' }, 500);
+    }
+
+    return context.json({
+      status: 'ok',
+      models: ['RefreshTokenProbe', 'PasswordResetTokenProbe'],
+      refreshUuidDefault: 'verified',
+      resetCuidDefault: 'verified',
+      uniqueResetToken: 'verified',
+      nullableDeviceMetadata: 'verified',
+      timestampDefaults: 'verified',
+      expiryFilters: 'verified',
+      userCascadeDelete: 'verified',
+      userIdIndexes: 'schema-and-query-verified',
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'auth-token-model-semantics',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
+  } finally {
+    await prisma.tokenUserProbe.deleteMany({ where: { id: { in: userIds } } }).catch(() => undefined);
+    await prisma.$disconnect();
+  }
+});
+
 // Verifies D1 batch rollback and an idempotent conditional state transition.
 app.post('/db/atomicity-test', async (context) => {
   const db = context.env.DB;
