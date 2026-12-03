@@ -32,9 +32,9 @@ mirror all of them with SQL CHECK constraints:
 
 | Field / API field | Canonical API validation | Current D1 constraint | Proposed parity direction |
 | --- | --- | --- | --- |
-| price / pricePaise | >= 0; no DTO maximum | permits negative; storage cap | nonnegative CHECK; resolve supported maximum with API contract |
-| askingPrice / askingPricePaise | strictly positive when present; no DTO maximum | permits zero/negative; storage cap | NULL or strictly positive; resolve supported maximum |
-| dailyRent / dailyRentPaise | strictly positive when dailyRentEnabled | permits zero/negative; storage cap | enabled requires positive amount; disabled/null semantics must match canonical service behavior |
+| price / pricePaise | >= 0; PostgreSQL Decimal(10,2) maximum INR 99,999,999.99 | permits negative; matching precision cap | nonnegative CHECK; preserve Decimal(10,2) upper bound |
+| askingPrice / askingPricePaise | strictly positive when present; PostgreSQL Decimal(12,2) maximum INR 9,999,999,999.99 | permits zero/negative; matching precision cap | NULL or strictly positive; preserve Decimal(12,2) upper bound |
+| dailyRent / dailyRentPaise | strictly positive when dailyRentEnabled; PostgreSQL Decimal(10,2) maximum INR 99,999,999.99 | permits zero/negative; matching precision cap | enabled requires positive amount; preserve Decimal(10,2) upper bound and canonical null semantics |
 | area | 0..10,000,000 | finite numeric only | enforce inclusive API range |
 | bedrooms, bathrooms | 0..100 | no range CHECK | enforce inclusive API range |
 | balconies | 0..100 | no range CHECK | enforce inclusive API range |
@@ -42,23 +42,27 @@ mirror all of them with SQL CHECK constraints:
 | leaseTermMonths | positive and <= 600 when present | no range CHECK | NULL or 1..600 |
 | landArea | positive and <= 100,000,000 when present | finite numeric only | NULL or >0 and <= API maximum |
 | siteFrontage | 0..100,000 when present | finite numeric only | NULL or inclusive API range |
-| securityDeposit | no DTO min/max | signed storage cap | do not add a stricter min/max until canonical product/API policy is decided |
+| securityDeposit | no DTO min/max; PostgreSQL Decimal(10,2) maximum INR 99,999,999.99 | signed precision cap | preserve signed Decimal(10,2) range; do not invent a sign rule |
 
-Important unresolved monetary contract:
-- D1 stores integer paise, with current caps of 9,999,999,999 paise for
-  price, daily rent and security deposit, and 999,999,999,999 paise for asking
-  price.
-- The canonical DTO does not impose corresponding maximums. These D1 caps
-  therefore must not silently become undocumented API behavior.
-- Confirm supported INR maximums and whether API responses remain JSON numbers
-  or move to a lossless decimal-string contract. Flutter serialization and
-  JavaScript safe-integer behavior must be included in that decision.
-- Conversion must parse decimal INR input exactly, reject more than two
-  fractional digits, reject overflow before writing, preserve nullable values,
-  and serialize without floating-point loss. Do not multiply binary floating
-  point values by 100 as the authoritative conversion.
-- The DTO currently has no nonnegative minimum for securityDeposit. Do not
-  silently invent one as part of the parity migration.
+Monetary precision contract:
+- The D1 caps correspond exactly to the canonical PostgreSQL Decimal columns:
+  Decimal(10,2) for price, daily rent and security deposit; Decimal(12,2) for
+  asking price. They preserve existing database precision and should not be
+  widened just because DTO decorators omit explicit maximums.
+- The resulting maximums are INR 99,999,999.99 for Decimal(10,2) and
+  INR 9,999,999,999.99 for Decimal(12,2).
+- The existing API serializer converts Prisma Decimal values to JavaScript
+  numbers via `Decimal.toNumber()`. The D1 adapter must preserve the same
+  outward JSON-number contract unless a separately reviewed API version
+  changes it. Add explicit Flutter/JavaScript boundary and round-trip tests.
+- Conversion must parse decimal INR input exactly, reject overflow before
+  writing, preserve nullable values, and convert to integer paise without
+  binary floating-point multiplication. For excess fractional digits, align
+  behavior with PostgreSQL Decimal(10,2): test whether canonical writes round
+  or reject, then make the D1 API behavior explicit and identical. Do not
+  introduce a new rounding policy by accident.
+- The DTO currently has no nonnegative minimum for securityDeposit and the
+  PostgreSQL Decimal column is signed. Do not silently invent a sign rule.
 
 ## Required SQLite/D1 behavior experiments before implementation
 
