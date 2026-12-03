@@ -123,22 +123,37 @@ constraints do not fully mirror API validation:
 - `siteFrontage` is 0 through 100,000 in the DTO; the D1 table currently
   checks only finite numeric representation.
 
-The integer storage caps are also stricter than the DTO for several
-monetary values: `price` has no DTO maximum, `askingPrice` and `dailyRent`
-have no DTO maximum, and `securityDeposit` has neither a DTO minimum nor
-maximum. The D1 migration currently caps `pricePaise`, `dailyRentPaise`,
-and `securityDepositPaise` at 9,999,999,999, while
-`askingPricePaise` is capped at 999,999,999,999. Treat these as deliberate
-storage/API contract limits only after product confirmation and add matching
-DTO/API error behavior; otherwise revise the storage representation or
-document the accepted maximums. Do not allow BigInt overflow or lossy numeric
-conversion when serializing these values to the existing Flutter/API number
-contract.
+The monetary storage caps are not arbitrary new D1 limits: they correspond
+exactly to the canonical PostgreSQL Decimal precision in
+`backend/prisma/schema.prisma`:
+
+- `price Decimal(10,2)`, `dailyRent Decimal(10,2)`, and
+  `securityDeposit Decimal(10,2)` map to at most 9,999,999,999 paise
+  (INR 99,999,999.99).
+- `askingPrice Decimal(12,2)` maps to at most 999,999,999,999 paise
+  (INR 9,999,999,999.99).
+
+The DTO has no explicit maximum for these fields, but the canonical PostgreSQL
+column precision already imposes one at persistence time. Therefore the
+current D1 integer bounds preserve the existing database precision envelope;
+they should not be widened merely because the DTO omits `@Max`. Add explicit
+boundary and overflow tests and ensure the API rejects values outside the
+canonical persistence range with a consistent validation response.
+
+The remaining parity issues are the sign and scale rules: `price` must be
+nonnegative; present `askingPrice` and enabled `dailyRent` must be strictly
+positive; and all four monetary fields must be converted to paise without
+binary floating-point multiplication or silent rounding. The DTO limits
+price, askingPrice and dailyRent to two decimal places, but does not currently
+limit securityDeposit's decimal places. PostgreSQL Decimal(10,2) has scale 2;
+the D1 API conversion must explicitly decide and test whether excess precision
+is rejected (preferred for deterministic parity) rather than silently rounded.
 
 The DTO does not currently impose a nonnegative minimum on
-`securityDeposit`; do not silently invent a stricter cross-runtime rule as
-part of this parity fix. Review whether that validation is intentional with
-the product owner and canonical PostgreSQL behavior.
+`securityDeposit`; do not silently invent one as part of this parity fix.
+Its existing PostgreSQL Decimal(10,2) column permits signed values, and the
+current D1 signed range reflects that. Any sign-policy change requires an
+explicit canonical API/schema decision.
 
 These are schema-enforcement parity gaps, not proof that arbitrary direct D1
 writes are currently exposed. Before any D1 cutover, add matching constraints
