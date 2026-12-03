@@ -2575,7 +2575,7 @@ app.post('/db/auth-refresh-cas-test', async (context) => {
     userId: string,
     previousHash: string,
     replacementHash: string,
-    expiresAt: string,
+    expiresAt: string = futureIso,
   ) => consumeCanonicalRefreshSessionCas(
     db,
     {
@@ -2623,7 +2623,7 @@ app.post('/db/auth-refresh-cas-test', async (context) => {
       sessionIds.primary, userIds.active, oldPrimaryHash, replacementReplay,
     );
     const expired = await rotate(
-      sessionIds.expired, userIds.active, oldExpiredHash, replacementExpired,
+      sessionIds.expired, userIds.active, oldExpiredHash, replacementExpired, pastIso,
     );
     const inactive = await rotate(
       sessionIds.inactive, userIds.inactive, oldInactiveHash, replacementInactive,
