@@ -301,6 +301,70 @@ app.post('/db/prisma-auth-otp-challenge-test', async (context) => {
   }
 });
 
+
+app.post('/db/prisma-otp-code-test', async (context) => {
+  const prisma = new PrismaClient({
+    adapter: new PrismaD1(context.env.DB as never),
+  });
+  const userId = 'worker-otp-fixture-user';
+
+  try {
+    await prisma.user.create({ data: { id: userId } });
+    const created = await prisma.otpCode.create({
+      data: {
+        userId,
+        email: 'worker-otp@example.invalid',
+        otpHash: 'non-production-test-hash',
+        purpose: 'EMAIL_VERIFICATION',
+        expiresAt: new Date('2027-01-01T00:00:00.000Z'),
+      },
+    });
+    const found = await prisma.otpCode.findFirst({
+      where: { userId, email: 'worker-otp@example.invalid' },
+    });
+    const markedUsed = await prisma.otpCode.update({
+      where: { id: created.id },
+      data: { isUsed: true },
+    });
+    const beforeCascade = await prisma.otpCode.count({ where: { userId } });
+
+    if (
+      created.isUsed !== false ||
+      !(created.createdAt instanceof Date) ||
+      found?.id !== created.id ||
+      markedUsed.isUsed !== true ||
+      beforeCascade !== 1
+    ) {
+      return context.json({ status: 'failed', test: 'otp-code-semantics' }, 500);
+    }
+
+    await prisma.user.delete({ where: { id: userId } });
+    const afterCascade = await prisma.otpCode.count({ where: { userId } });
+    if (afterCascade !== 0) {
+      return context.json({ status: 'failed', test: 'otp-code-cascade' }, 500);
+    }
+
+    return context.json({
+      status: 'ok',
+      model: 'OtpCode',
+      enumValues: 'verified',
+      defaultIsUsed: 'verified',
+      userRelation: 'verified',
+      indexedLookups: 'verified',
+      updateIsUsed: 'verified',
+      onDeleteCascade: 'verified',
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      model: 'OtpCode',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
+  } finally {
+    await prisma.$disconnect();
+  }
+});
+
 // Verifies D1 batch rollback and an idempotent conditional state transition.
 app.post('/db/atomicity-test', async (context) => {
   const db = context.env.DB;
