@@ -899,7 +899,11 @@ app.post('/db/auth-port-reset-revoke-test', async (context) => {
         AND EXISTS (
           SELECT 1 FROM AuthPortPasswordResetTokenProbe
           WHERE token = ? AND userId = ? AND expiresAt > ?
-        )`).bind(userId, resetToken, userId, nowIso),
+        )
+        AND EXISTS (
+          SELECT 1 FROM AuthPortUserProbe
+          WHERE id = ? AND isActive = 1 AND deletedAt IS NULL
+        )`).bind(userId, resetToken, userId, nowIso, userId),
     db.prepare(`DELETE FROM AuthPortPasswordResetTokenProbe
       WHERE token = ? AND userId = ? AND expiresAt > ?
         AND EXISTS (SELECT 1 FROM AuthPortUserProbe WHERE id = ? AND isActive = 1 AND deletedAt IS NULL)`)
