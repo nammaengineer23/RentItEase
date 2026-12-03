@@ -178,3 +178,12 @@ The separate access-token compatibility suite verifies the complementary access-
 - Existing reset/revoke D1 probes do not prove refresh rotation, logout races, or refresh-vs-password-change races.
 - No production PostgreSQL schema/migration, production data, Firebase, R2, DNS, API route, or deployment is changed.
 - Do not mount the application JWT middleware or expose a refresh endpoint until this design and its tests are reviewed and explicitly approved.
+
+
+## 2.6 Token release boundary and ambiguous D1 outcomes
+
+Added `consumeThenReleaseRefreshTokenPair` as a small application-boundary primitive. It prepares the replacement pair privately, invokes the CAS operation once, and returns only the access/refresh pair after an explicit `true` result. A confirmed CAS loss returns `null`. A thrown D1 error—including a simulated response loss after the database committed—propagates without returning either token. Preparation failures do not invoke CAS, and malformed token pairs are rejected.
+
+The synthetic Worker probe covers confirmed success, CAS loss, ambiguous post-commit transport failure, preparation failure, and malformed prepared values. CI asserts that no token pair is released in the loss/error cases.
+
+**Operational constraint:** callers must not automatically retry a thrown CAS operation. If D1 committed but the response was lost, the old token may already be consumed and the replacement is intentionally withheld. This can require the user to authenticate again, but avoids returning credentials on an uncertain write outcome. The helper is not mounted as a live refresh endpoint and does not mint JWTs itself.
