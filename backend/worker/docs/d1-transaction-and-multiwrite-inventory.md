@@ -127,3 +127,52 @@ The reviewed set now includes major admin, property visit/enquiry/image, upload,
 ## 8. Revised next step
 
 Perform a repository-wide static search for every Prisma transaction/raw SQL/nested write and compare results against this inventory. Then review the highest-risk complete method bodies and tests: account deletion, admin deletion/approval, property image/video object lifecycle, push fan-out/outbox, booking transitions, payment webhooks, and social publish reconciliation. Only after that should D1 repository contracts be implemented.
+
+
+## 9. Targeted source-level verification: admin and push worker
+
+The follow-up inspected complete method ranges in `admin.service.ts` and `notification-outbox.worker.ts`, plus the social-media processor and storage service. These findings refine the earlier inventory.
+
+### Admin operations
+
+- User activation, deactivation, and role change each use a PostgreSQL interactive transaction to pair the user mutation with `AdminAuditLog` insertion. Deactivation/demotion/deletion also enforce the “last active admin” invariant using a count inside a Serializable transaction.
+- User deletion checks for owned properties and active bookings, leases, and memberships, then deletes the user and records the audit entry in the same Serializable transaction. This is stricter than a blind FK cascade and must be preserved.
+- Property approval performs the property state transition and owner role promotion in one transaction. This confirms the atomic approval requirement.
+- Several admin property/review/visit actions are single-row writes, but audit and notification behavior must be checked per method; not every controller operation shares the same transaction.
+
+**D1 implication:** SQLite/D1 cannot be assumed to reproduce PostgreSQL Serializable isolation. “Last active admin” and “one owner promotion per eligible property” require a guarded write strategy, explicit serialization/coordination or a redesigned invariant (for example a durable admin-count guard row), plus adversarial concurrent tests. Pair each audit insert with the mutation in one batch where audit atomicity is required. Preserve deletion preconditions; do not let cascade behavior bypass them.
+
+### Push notification outbox worker
+
+The worker contains PostgreSQL-specific claim SQL using:
+- a CTE selecting due PENDING/RETRY or stale PROCESSING events;
+- `NOW()`, `INTERVAL`, `FOR UPDATE SKIP LOCKED`, and `UPDATE ... FROM ... RETURNING`;
+- a random lock token and lease timestamp.
+
+This SQL cannot be copied to D1. The delivery workflow also:
+- creates per-device delivery rows with `createMany(skipDuplicates)`;
+- claims individual deliveries using conditional `updateMany`;
+- sends FCM externally, then persists SENT/RETRY/FAILED;
+- deletes invalid device registrations;
+- heartbeats/releases/completes events using lock-token guarded updates.
+
+**D1 implication:** design a D1-compatible atomic claim statement/batch with deterministic due-time comparison, bounded concurrency and a unique lease token; prove two workers cannot claim the same event. Preserve per-device idempotency/uniqueness, delivery attempt counters, retry schedule, stale-lease recovery and lock-token predicates. FCM send and D1 status update remain a distributed side effect: if FCM succeeds but the acknowledgement is lost, duplicate delivery is possible unless the product accepts at-least-once delivery or adds a provider-supported idempotency strategy. Do not claim exactly-once push delivery.
+
+### Social processor and object storage
+
+- Social processor updates marketing consent and upserts social posts; this is not evidence that provider publishing is atomic with the database.
+- Social storage performs object deletion separately from Prisma state changes. R2 operations must be coordinated by persisted object lifecycle state and reconciliation; a DB commit cannot roll back a completed R2 delete.
+
+### Repository-wide scan limitation
+
+A full indexed GitHub code-search attempt for transactions/raw SQL/write helpers returned no matches, so it did not provide a reliable repository-wide inventory. A broad source-file tree was enumerated, and the high-risk service files listed above were inspected, but an exhaustive static scan of all 247 TypeScript source files was not completed in this pass. In particular, search nested Prisma relation writes, raw SQL in all source and test files, scheduled jobs, CLI scripts, queue consumers and event handlers before marking this audit complete.
+
+## 10. Newly confirmed blockers before D1 repository implementation
+
+1. **Outbox claim SQL:** PostgreSQL `SKIP LOCKED` worker semantics require a D1-specific concurrency design and two-worker race tests.
+2. **Admin Serializable invariants:** last-admin protection and admin audit pairing require explicit D1-safe guarded mutations.
+3. **Push delivery guarantee:** define at-least-once vs best-effort behavior for the FCM-success/DB-failure window; exactly-once cannot be assumed.
+4. **Account deletion:** preserve current preconditions and anonymization/retention policies; schema FK cascades alone are insufficient.
+5. **Media lifecycle:** coordinate R2 object state and DB references with durable reconciliation.
+
+No implementation or schema change is authorized by this inventory.
