@@ -75,6 +75,16 @@ jobs:
           grep -q '"delete":"verified"' /tmp/app-download.json
           grep -q '"countBeforeDelete":1' /tmp/app-download.json
           grep -q '"countAfterDelete":0' /tmp/app-download.json
+          landing_visit_status=$(curl --silent --show-error --output /tmp/landing-visit.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-landing-visit-test)
+          cat /tmp/landing-visit.json
+          test "$landing_visit_status" = "200"
+          grep -q '"status":"ok"' /tmp/landing-visit.json
+          grep -q '"model":"LandingVisit"' /tmp/landing-visit.json
+          grep -q '"multipleNullUniqueValues":"verified"' /tmp/landing-visit.json
+          grep -q '"duplicateNonNullRejected":"verified"' /tmp/landing-visit.json
+          grep -q '"uniqueLookup":"verified"' /tmp/landing-visit.json
+          grep -q '"dateDefaults":"verified"' /tmp/landing-visit.json
+          grep -q '"dateUpdate":"verified"' /tmp/landing-visit.json
           atomicity_status=$(curl --silent --show-error --output /tmp/atomicity.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/atomicity-test)
           cat /tmp/atomicity.json
           test "$atomicity_status" = "200"
