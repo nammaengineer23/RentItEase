@@ -498,8 +498,11 @@ jobs:
           grep -q '"preparationFailurePropagates":true' /tmp/application-refresh-release.json
           grep -q '"preparationFailureDoesNotConsume":true' /tmp/application-refresh-release.json
           grep -q '"malformedPairRejected":true' /tmp/application-refresh-release.json
-          grep -q '"preparationInvokedForThreeConsumeCases":true' /tmp/application-refresh-release.json
-          grep -q '"consumeInvokedExactlyForThreePreparedPairs":true' /tmp/application-refresh-release.json
+          grep -q '"unexpectedConsumeResultRejected":true' /tmp/application-refresh-release.json
+          grep -q '"unexpectedConsumeResultReleasesNoPair":true' /tmp/application-refresh-release.json
+          grep -q '"unexpectedConsumeResultConsumesOnce":true' /tmp/application-refresh-release.json
+          grep -q '"preparationInvokedForFourConsumeCases":true' /tmp/application-refresh-release.json
+          grep -q '"consumeInvokedExactlyForFourPreparedPairs":true' /tmp/application-refresh-release.json
           grep -q '"syntheticTokensOnly":true' /tmp/application-refresh-release.json
           auth_refresh_cas_status=$(curl --silent --show-error --output /tmp/auth-refresh-cas.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-refresh-cas-test)
           cat /tmp/auth-refresh-cas.json
