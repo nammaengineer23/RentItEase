@@ -85,8 +85,9 @@ export async function runApplicationRefreshRotationSyntheticTests() {
     consumeInvokedExactlyForThreePreparedPairs: consumedCount === 3,
   };
 
-  if (!Object.values(checks).every(Boolean)) {
-    throw new Error('Application refresh token release safety checks failed');
+  const failedChecks = Object.entries(checks).filter(([, passed]) => !passed).map(([name]) => name);
+  if (failedChecks.length > 0) {
+    throw new Error('Application refresh token release safety checks failed: ' + failedChecks.join(', '));
   }
   return checks;
 }
