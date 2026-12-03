@@ -362,3 +362,59 @@ This pass followed the application composition and a targeted set of core servic
 The evidence now supports a separate Worker API composition with explicitly selected repositories and integration adapters. It does not support booting the existing Nest `AppModule` inside Workers, nor swapping only the Prisma provider. Keep the NestJS/Cloud Run path intact while building the Worker in parallel. Prioritize persistence ports and D1 atomicity contracts before broad route migration; keep Node-only media generation, Firebase Admin/SMTP/Razorpay integrations and process-local schedulers outside the Worker until individually replaced and tested.
 
 This pass inspected the listed module files and eight core services, not all modules, controllers, providers or relation-nested writes. The repository-wide audit remains open. No application code, PostgreSQL schema/migrations, remote D1 database, production data, credentials, routes or deployments were changed.
+
+
+## 17. First D1 repository slice: Property creation and amenity atomicity contract
+
+The first implementation slice should be Property creation plus its optional PropertyAmenity links. This is deliberately a contract and test specification, not an adapter implementation: the Worker Prisma schema currently contains only probe models, the full Property graph is not present, and a partial schema must not be mistaken for production parity.
+
+### Existing PostgreSQL behavior to preserve
+
+- `POST /properties` validates marketplace-specific fields, then creates a Property owned by the authenticated user.
+- Creation forces `isAvailable=false` and `isVerified=false`; the schema defaults lifecycle to `DRAFT`. Client-supplied owner/approval state must not override server-owned values.
+- Optional `amenityIds` are represented as nested `PropertyAmenity` creates, each connecting an existing Amenity. The Property and all links are one Prisma nested-write unit.
+- The response includes owner summary, amenity details, reviews and images, then passes through the existing property serializer. A Worker route must not return raw database rows in place of this API contract.
+- Property monetary fields are PostgreSQL Decimal: `price`, `securityDeposit`, optional `askingPrice` and optional `dailyRent`. They must not be persisted as SQLite REAL. Coordinate values are Decimal(9,6); `area` and `landArea` are Float and require finite-number validation.
+- Amenity has unique `name`; PropertyAmenity has composite primary key `(propertyId, amenityId)`; both foreign keys cascade on delete. Preserve these constraints and exact relationship semantics.
+
+### D1 repository port (proposed)
+
+Expose a narrow repository operation such as `createPropertyWithAmenities(input)`, where the input contains:
+- a server-generated Property ID and canonical UTC `createdAt` / `updatedAt`;
+- authenticated `ownerId`;
+- already validated scalar fields with money represented as canonical decimal strings (or an explicitly selected integer-minor-unit strategy, after a repo-wide currency precision decision);
+- server-forced `isAvailable=0`, `isVerified=0`, `lifecycleStatus='DRAFT'`;
+- a validated, duplicate-free list of Amenity IDs.
+
+Do not accept arbitrary Prisma `data` objects or client-supplied owner/lifecycle/verification flags at the repository boundary. The service owns marketplace validation and server-owned field policy; the repository owns SQL constraints, FK enforcement and atomic persistence.
+
+### Atomic D1 write plan
+
+- Use a D1 `batch()` for the Property insert followed by one bound PropertyAmenity insert per supplied Amenity ID. Let real FK and composite-PK constraints reject missing Amenity IDs and duplicate links; any failed statement must roll back the entire batch.
+- Validate duplicate IDs before preparing the batch to return a stable client validation error rather than leaking a raw SQLite constraint message. Do not silently drop duplicates unless the existing API contract is deliberately changed.
+- With zero amenities, execute only the Property insert (still through the same repository contract).
+- Do not implement this as independent `run()` calls. Do not use a preflight-only amenity existence check as the integrity boundary; an Amenity can be deleted between a preflight read and write. FK enforcement is authoritative.
+- The D1 test harness must verify the batch's atomic rollback behavior with actual SQLite/D1 constraints before this port is considered usable. A batch response with unexpected `meta.changes` is an integrity failure; do not report success merely because the batch call resolved.
+- Property ID generation must be collision-resistant and app-side. Timestamps must use the one canonical UTC representation selected by the domain mapping; all writes explicitly set `updatedAt`.
+
+### Minimum executable tests before route integration
+
+1. Create Property without amenities; assert one row, authenticated owner, DRAFT, unavailable and unverified.
+2. Create Property with one and multiple valid Amenity IDs; assert exact link rows and response ordering/shape.
+3. Supply a nonexistent Amenity ID; assert the batch fails and **no Property row remains**.
+4. Supply duplicate Amenity IDs; assert validation failure and no Property row remains.
+5. Supply a nonexistent owner; assert FK failure and no Property row remains.
+6. Simulate a failure in a later amenity insert after an earlier link was inserted; assert Property and every link roll back.
+7. Delete Property and Amenity independently; assert cascade behavior matches PostgreSQL.
+8. Verify Decimal strings round-trip without precision loss; reject exponent/locale formatting if not part of the API contract. Verify Float inputs reject NaN and infinities.
+9. Verify caller-supplied `ownerId`, `isAvailable`, `isVerified` and lifecycle values cannot override authenticated/server values.
+10. Run concurrent creates with distinct IDs and overlapping amenity IDs; assert no cross-property link contamination and no partial writes.
+
+### Schema prerequisites and implementation gate
+
+- Do not add just Property/Amenity tables to the current probe schema and call it production-shaped. Property references User and participates in many other relations; the complete D1 model graph and FK actions must be mapped before integrating a production Property model.
+- The D1 schema must include the exact Property scalar fields, defaults, enum checks, money/time representations, owner FK and required indexes, plus Amenity and PropertyAmenity constraints. Property image, terms-acceptance, booking, lease and other relations can be introduced in later bounded slices only after their FK dependency order is designed.
+- Confirm whether SQLite foreign keys are enabled for every D1 connection/migration path and exercise them in the real local D1 test environment.
+- Add a Worker repository test harness and route contract tests before exposing a property endpoint. Keep the existing NestJS/Cloud Run endpoint authoritative until D1 schema, atomicity, authorization and Flutter response compatibility all pass staging acceptance.
+
+No production application code or PostgreSQL schema was changed. No D1 database was provisioned or mutated; this section records the implementation contract and its acceptance tests only.
