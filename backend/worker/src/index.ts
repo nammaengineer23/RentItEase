@@ -2595,6 +2595,21 @@ app.post('/db/auth-refresh-cas-test', async (context) => {
 // cost-10 refresh-token hashes. No user rows, secrets, or real tokens involved.
 app.post('/db/auth-refresh-bcrypt-test', async (context) => {
   try {
+    // CI supplies a synthetic hash created by the native bcrypt dependency
+    // used by NestJS. The Worker must verify that hash with bcryptjs.
+    const fixture = await context.req.json().catch(() => null) as {
+      token?: unknown;
+      hash?: unknown;
+    } | null;
+    const nestToken = typeof fixture?.token === 'string' ? fixture.token : '';
+    const nestHash = typeof fixture?.hash === 'string' ? fixture.hash : '';
+    if (!nestToken || nestToken.length > 8192 || !nestHash || nestHash.length > 128) {
+      return context.json({
+        status: 'invalid-fixture',
+        test: 'auth-refresh-bcrypt-compatibility',
+      }, 400);
+    }
+
     const fixtureToken = `synthetic-refresh-jwt-fixture.${crypto.randomUUID()}`;
     const otherToken = `different-refresh-jwt-fixture.${crypto.randomUUID()}`;
     const hash = await hashRefreshTokenForStorage(fixtureToken);
@@ -2602,8 +2617,14 @@ app.post('/db/auth-refresh-bcrypt-test', async (context) => {
     const wrongTokenRejected = !(await compareStoredRefreshToken(otherToken, hash));
     const malformedHashRejected = !(await compareStoredRefreshToken(fixtureToken, 'not-a-bcrypt-hash'));
     const malformedTokenRejected = !(await compareStoredRefreshToken('', hash));
-    const costTenHash = /^\$2[aby]\$10\$/.test(hash);
-    if (!matches || !wrongTokenRejected || !malformedHashRejected || !malformedTokenRejected || !costTenHash) {
+    const costTenHash = /^\\$2[aby]\\$10\\$/.test(hash);
+    const nestHashAccepted = await compareStoredRefreshToken(nestToken, nestHash);
+    const nestWrongTokenRejected = !(await compareStoredRefreshToken(`${nestToken}.wrong`, nestHash));
+    if (
+      !matches || !wrongTokenRejected || !malformedHashRejected ||
+      !malformedTokenRejected || !costTenHash || !nestHashAccepted ||
+      !nestWrongTokenRejected
+    ) {
       return context.json({
         status: 'failed',
         test: 'auth-refresh-bcrypt-compatibility',
@@ -2612,6 +2633,8 @@ app.post('/db/auth-refresh-bcrypt-test', async (context) => {
         malformedHashRejected,
         malformedTokenRejected,
         costTenHash,
+        nestHashAccepted,
+        nestWrongTokenRejected,
       }, 500);
     }
     return context.json({
@@ -2622,6 +2645,8 @@ app.post('/db/auth-refresh-bcrypt-test', async (context) => {
       malformedHashRejected: true,
       malformedTokenRejected: true,
       bcryptCost: 10,
+      nestJsNativeBcryptHashAccepted: true,
+      nestJsFixtureWrongTokenRejected: true,
       syntheticOnly: true,
     });
   } catch (error) {
