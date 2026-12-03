@@ -121,6 +121,18 @@ jobs:
           grep -q '"updatedAtOnWrite":"verified"' /tmp/user-scalars.json
           grep -q '"softDeleteNullable":"verified"' /tmp/user-scalars.json
           grep -q '"enumUpdateAndIndex":"verified"' /tmp/user-scalars.json
+          auth_token_models_status=$(curl --silent --show-error --output /tmp/auth-token-models.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-auth-token-models-test)
+          cat /tmp/auth-token-models.json
+          test "$auth_token_models_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-token-models.json
+          grep -q '"refreshUuidDefault":"verified"' /tmp/auth-token-models.json
+          grep -q '"resetCuidDefault":"verified"' /tmp/auth-token-models.json
+          grep -q '"uniqueResetToken":"verified"' /tmp/auth-token-models.json
+          grep -q '"nullableDeviceMetadata":"verified"' /tmp/auth-token-models.json
+          grep -q '"timestampDefaults":"verified"' /tmp/auth-token-models.json
+          grep -q '"expiryFilters":"verified"' /tmp/auth-token-models.json
+          grep -q '"userCascadeDelete":"verified"' /tmp/auth-token-models.json
+          grep -q '"userIdIndexes":"schema-and-query-verified"' /tmp/auth-token-models.json
           atomicity_status=$(curl --silent --show-error --output /tmp/atomicity.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/atomicity-test)
           cat /tmp/atomicity.json
           test "$atomicity_status" = "200"
