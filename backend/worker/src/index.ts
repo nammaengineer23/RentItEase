@@ -2295,8 +2295,8 @@ app.post('/db/prisma-admin-audit-log-test', async (context) => {
     // Measure the actual D1 engine and database-generated timestamp precision.
     // The millisecond strftime value is a comparison only; it does not alter defaults.
     const timestampProbe = await context.env.DB.prepare(
-      "SELECT sqlite_version() AS sqliteVersion, CURRENT_TIMESTAMP AS currentTimestamp, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AS millisecondUtc",
-    ).first<{ sqliteVersion: string; currentTimestamp: string; millisecondUtc: string }>();
+      "SELECT CURRENT_TIMESTAMP AS currentTimestamp, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AS millisecondUtc",
+    ).first<{ currentTimestamp: string; millisecondUtc: string }>();
     const rawCreatedAt = await context.env.DB.prepare(
       'SELECT "createdAt" AS createdAt FROM "AdminAuditLog" WHERE "id" = ?',
     ).bind(auditId).first<{ createdAt: string }>();
@@ -2308,8 +2308,7 @@ app.post('/db/prisma-admin-audit-log-test', async (context) => {
       typeof timestampProbe?.millisecondUtc === 'string'
       && /\.\d{3}Z$/.test(timestampProbe.millisecondUtc);
     const timestampProbeVerified =
-      typeof timestampProbe?.sqliteVersion === 'string'
-      && typeof timestampProbe.currentTimestamp === 'string'
+      typeof timestampProbe?.currentTimestamp === 'string'
       && defaultTimestampIsSecondResolution
       && millisecondClockAvailable;
 
@@ -2359,7 +2358,7 @@ app.post('/db/prisma-admin-audit-log-test', async (context) => {
       jsonValidFunction: 'verified',
       invalidJsonAcceptedByCurrentSchema: true,
       timestampPrecision: {
-        sqliteVersion: timestampProbe?.sqliteVersion,
+        sqliteEngineVersion: 'not-exposed-by-D1-SQL-interface',
         rawDefault: rawCreatedAt?.createdAt,
         currentTimestamp: timestampProbe?.currentTimestamp,
         millisecondUtcClock: timestampProbe?.millisecondUtc,
