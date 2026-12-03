@@ -146,3 +146,13 @@ Inspected the committed Prisma schema, migration lock, and selected historical m
 - Decide whether legacy `SocialCampaign` is retained, migrated, or excluded after verifying code references and any required data.
 - Produce a final-state SQLite schema from the domain model, not by mechanically rewriting the PostgreSQL migrations.
 - Add migration tests that create a fresh D1 database from zero and verify all tables, foreign keys, unique indexes, JSON fields, enum checks, timestamps, and money representation.
+
+## Legacy `SocialCampaign` reference check
+
+Follow-up inspection of all 26 files under `backend/src/modules/social-media/` (services, controllers, DTOs, scheduler, processors, providers, analytics, and video helpers) found no references to the Prisma `SocialCampaign` model, `socialCampaign` delegate, `campaignId`, or `SocialCampaignStatus`. The active social workflow inspected uses `SocialMediaPost`, `SocialMarketingConsent`, `SocialAnalyticsSnapshot` (linked to a post), `SocialMediaAuditEvent`, and `SocialMediaSetting`.
+
+The repository's current Prisma schema still declares `SocialCampaign` and `SocialCampaignStatus`, and the historical migration creates the table. The `SocialCampaign` migration has no foreign key to `Property`, and the `propertyId` column is integer while the current `Property.id` is string. No service usage was found in the inspected social-media module.
+
+**Recommendation for a fresh D1 database:** treat `SocialCampaign` and `SocialCampaignStatus` as legacy candidates for exclusion, not as confirmed deletions yet. Before excluding them, perform a complete repository-wide reference scan (including scripts, seeds, tests, admin utilities, and deployment jobs) and confirm no external consumer depends on this table. If no consumers exist, omit the legacy model/table from the new D1 schema rather than reproducing its invalid property-key shape. Do not delete it from PostgreSQL or modify the existing PostgreSQL schema/migrations as part of this decision.
+
+**Scope note:** this pass directly inspected the social-media source directory; it does not establish that no reference exists elsewhere in the 247-file backend source tree or in external tooling.
