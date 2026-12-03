@@ -264,6 +264,8 @@ jobs:
           grep -q '"malformedBearerRejected":"verified"' /tmp/firebase-auth-middleware.json
           grep -q '"wrongSchemeRejected":"verified"' /tmp/firebase-auth-middleware.json
           grep -q '"invalidTokenRejected":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"unknownCanonicalUserRejected":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"missingProjectConfigurationUnavailable":"verified"' /tmp/firebase-auth-middleware.json
           grep -q '"canonicalIdentityAttached":"verified"' /tmp/firebase-auth-middleware.json
           grep -q '"canonicalRoleAttached":"verified"' /tmp/firebase-auth-middleware.json
           grep -q '"syntheticVerifierOnly":true' /tmp/firebase-auth-middleware.json
