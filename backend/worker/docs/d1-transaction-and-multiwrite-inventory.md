@@ -480,3 +480,22 @@ Before use, verify in local D1 (not merely a static SQL parser):
 The current Worker schema is a stack of isolated compatibility probes, including multiple partial User representations. A migration that adds Property and Amenity against a probe-only User would validate the wrong FK contract and create a misleading schema baseline. First reconcile the User models and complete the User dependency contract, then author the clean SQLite migration and Prisma schema together, generate the client, and execute the atomicity/FK tests against local D1.
 
 No migration file, Prisma model, application code, PostgreSQL schema, remote D1 database or production resource was changed in this step. This is a dependency and migration design record only.
+
+
+## 19. Canonical User scalar foundation added (not yet a full domain User graph)
+
+Two Worker prototype changes were committed:
+- Migration `0011_create_canonical_user.sql` creates a canonical `User` scalar table with production User scalar fields, nullable unique firebaseUid/phone, unique email, role and owner-request CHECK constraints, timestamps, soft-delete/active state, photoUrl and ownerRequestStatus index.
+- Worker Prisma schema now defines matching `UserRole`, `OwnerRequestStatus` and `User` models.
+- The historical minimal `User` + `OtpCode` compatibility fixture is preserved by renaming its tables/models to `OtpCodeUserProbe` and `OtpCodeProbe` in migration 0011. It no longer occupies the canonical `User` table name.
+- `UserScalarProbe` and `AuthPortUserProbe` remain intentionally isolated compatibility fixtures for now; they are not treated as the canonical domain User.
+
+### Important limitations
+
+- This is the canonical scalar foundation only. User domain relations (properties, bookings, notifications, payments, leases, settings, devices, etc.) are not yet added to the Worker Prisma model; they must arrive with their corresponding complete D1 model slices and FK dependency order.
+- No property table or property-owner FK is added in this step.
+- The migration relies on SQLite table rename preserving/updating the OtpCode foreign key; this must be verified by applying all migrations to a fresh local D1 database and checking sqlite_master plus foreign_key_check.
+- The Prisma schema and migration have not yet been validated by completed CI at the time of this note. The workflows were observed running for the preceding migration commit; verify the final schema commit separately.
+- No production data is copied, and no remote D1 database is provisioned or mutated.
+
+Next acceptance step: run Prisma schema validation/generation and apply migrations 0001–0011 to a fresh local D1 database; verify the renamed OTP fixture still cascades, canonical User constraints/defaults work, and User nullable unique columns accept multiple NULLs but reject duplicate non-NULL values. Only after those checks should Property/Amenity tables be added.
