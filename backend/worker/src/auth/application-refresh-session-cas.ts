@@ -51,7 +51,8 @@ export async function consumeCanonicalRefreshSessionCas(
     !matched?.user?.id ||
     !matched.session?.id ||
     !matched.session.hashedToken ||
-    matched.session.expiresAt.getTime() <= now.getTime()
+    !(matched.session.expiresAt instanceof Date) ||
+    !Number.isFinite(matched.session.expiresAt.getTime())
   ) {
     return false;
   }
