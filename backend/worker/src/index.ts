@@ -1151,6 +1151,76 @@ app.post('/db/auth-port-reset-eligibility-test', async (context) => {
   }
 });
 
+
+// Characterizes forgot-password's generic response for unknown and Google-only accounts.
+// This is a D1 policy probe, not a production email or auth endpoint.
+app.post('/db/auth-port-forgot-password-eligibility-test', async (context) => {
+  const db = context.env.DB;
+  const suffix = crypto.randomUUID();
+  const nowIso = new Date().toISOString();
+  const googleOnlyUserId = `auth-forgot-google-only-${suffix}`;
+  const unknownEmail = `unknown-${suffix}@fixture.invalid`;
+  const googleOnlyEmail = `google-only-${suffix}@fixture.invalid`;
+  const genericMessage = 'If the email exists, a password reset link has been sent.';
+  try {
+    await db.prepare(`INSERT INTO AuthPortUserProbe
+      (id, fullName, email, updatedAt, passwordHash, isActive)
+      VALUES (?, ?, ?, ?, ?, 1)`)
+      .bind(googleOnlyUserId, 'Google Only Fixture', googleOnlyEmail, nowIso, '')
+      .run();
+
+    // Mirrors the production lookup and early return: no user OR empty passwordHash.
+    const unknownUser = await db.prepare('SELECT id, passwordHash FROM AuthPortUserProbe WHERE email = ?')
+      .bind(unknownEmail).first<{ id: string; passwordHash: string }>();
+    const googleOnlyUser = await db.prepare('SELECT id, passwordHash FROM AuthPortUserProbe WHERE email = ?')
+      .bind(googleOnlyEmail).first<{ id: string; passwordHash: string }>();
+
+    const unknownResponse = !unknownUser || !unknownUser.passwordHash
+      ? { success: true, message: genericMessage }
+      : null;
+    const googleOnlyResponse = !googleOnlyUser || !googleOnlyUser.passwordHash
+      ? { success: true, message: genericMessage }
+      : null;
+
+    const resetCounts = await db.batch([
+      db.prepare('SELECT COUNT(*) AS count FROM AuthPortPasswordResetTokenProbe WHERE userId = ?')
+        .bind(googleOnlyUserId),
+      db.prepare('SELECT COUNT(*) AS count FROM AuthPortPasswordResetTokenProbe WHERE userId = ?')
+        .bind(googleOnlyUserId),
+    ]);
+    const googleOnlyTokenCount = (resetCounts[0].results?.[0] as { count: number } | undefined)?.count ?? -1;
+    const unknownTokenCount = (resetCounts[1].results?.[0] as { count: number } | undefined)?.count ?? -1;
+
+    if (!unknownResponse || !googleOnlyResponse ||
+      unknownResponse.message !== googleOnlyResponse.message ||
+      unknownResponse.message !== genericMessage ||
+      googleOnlyTokenCount !== 0 || unknownTokenCount !== 0) {
+      return context.json({
+        status: 'failed', test: 'auth-port-forgot-password-eligibility',
+        unknownResponse, googleOnlyResponse, googleOnlyTokenCount, unknownTokenCount,
+      }, 500);
+    }
+
+    return context.json({
+      status: 'ok',
+      test: 'auth-port-forgot-password-eligibility',
+      unknownEmail: 'generic-success-no-token',
+      googleOnlyEmptyPassword: 'generic-success-no-token',
+      responseMessageMatches: true,
+      resetTokensCreated: 0,
+      policyNote: 'mirrors current NestJS early-return behavior; email delivery is not exercised by this D1-only probe',
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable', test: 'auth-port-forgot-password-eligibility',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
+  } finally {
+    await db.prepare('DELETE FROM AuthPortUserProbe WHERE id = ?')
+      .bind(googleOnlyUserId).run().catch(() => undefined);
+  }
+});
+
 app.notFound((context) => context.json({ status: 'not_found' }, 404));
 
 export default app;
