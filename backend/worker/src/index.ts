@@ -2537,3 +2537,158 @@ app.post('/db/prisma-canonical-property-test', async (context) => {
     await prisma.$disconnect();
   }
 });
+
+
+// Verifies append-only terms evidence: each resubmission creates a distinct row.
+app.post('/db/prisma-property-terms-acceptance-test', async (context) => {
+  const prisma = new PrismaClient({
+    adapter: new PrismaD1(context.env.DB as never),
+  });
+  let ownerId: string | undefined;
+  let propertyId: string | undefined;
+
+  try {
+    const owner = await prisma.user.create({
+      data: {
+        fullName: 'Terms Acceptance Fixture Owner',
+        email: `terms-owner-${crypto.randomUUID()}@example.invalid`,
+        passwordHash: 'non-production-fixture-hash',
+      },
+    });
+    ownerId = owner.id;
+
+    const property = await prisma.property.create({
+      data: {
+        title: 'Terms Acceptance Fixture',
+        description: 'Isolated append-only terms evidence fixture',
+        pricePaise: BigInt('100000'),
+        securityDepositPaise: BigInt('100000'),
+        transactionType: 'RENT',
+        address: '2 D1 Fixture Road',
+        city: 'Bengaluru',
+        state: 'Karnataka',
+        country: 'India',
+        pincode: '560001',
+        bedrooms: 1,
+        bathrooms: 1,
+        area: 500,
+        propertyType: 'APARTMENT',
+        furnishing: 'UNFURNISHED',
+        owner: { connect: { id: ownerId } },
+        isAvailable: false,
+        isVerified: false,
+      },
+    });
+    propertyId = property.id;
+
+    const first = await prisma.propertyTermsAcceptance.create({
+      data: {
+        propertyId,
+        ownerId,
+        termsVersion: 'rentitease-property-terms-v1',
+      },
+    });
+    const second = await prisma.propertyTermsAcceptance.create({
+      data: {
+        propertyId,
+        ownerId,
+        termsVersion: 'rentitease-property-terms-v2',
+      },
+    });
+
+    const propertyEvidence = await prisma.propertyTermsAcceptance.findMany({
+      where: { propertyId },
+      orderBy: { acceptedAt: 'asc' },
+    });
+    const ownerEvidence = await prisma.propertyTermsAcceptance.findMany({
+      where: { ownerId },
+      orderBy: { acceptedAt: 'asc' },
+    });
+    const related = await prisma.property.findUnique({
+      where: { id: propertyId },
+      include: { termsAcceptances: true },
+    });
+
+    const indexes = await context.env.DB.prepare(
+      'SELECT name FROM sqlite_master WHERE type = ? AND name IN (?, ?) ORDER BY name',
+    ).bind(
+      'index',
+      'PropertyTermsAcceptance_propertyId_acceptedAt_idx',
+      'PropertyTermsAcceptance_ownerId_acceptedAt_idx',
+    ).all<{ name: string }>();
+
+    const indexNames = (indexes.results ?? []).map((row) => row.name);
+    const repeatedSubmissionPreserved =
+      propertyEvidence.length === 2 &&
+      propertyEvidence[0]?.id === first.id &&
+      propertyEvidence[0]?.termsVersion === 'rentitease-property-terms-v1' &&
+      propertyEvidence[1]?.id === second.id &&
+      propertyEvidence[1]?.termsVersion === 'rentitease-property-terms-v2' &&
+      ownerEvidence.length === 2 &&
+      related?.termsAcceptances.length === 2;
+    const ownershipVerified = propertyEvidence.every((item) =>
+      item.ownerId === ownerId && item.propertyId === propertyId
+    );
+    const timestampsVerified = propertyEvidence.every((item) =>
+      item.acceptedAt instanceof Date && !Number.isNaN(item.acceptedAt.getTime())
+    );
+
+    if (
+      !repeatedSubmissionPreserved ||
+      !ownershipVerified ||
+      !timestampsVerified ||
+      indexNames.length !== 2
+    ) {
+      return context.json({
+        status: 'failed',
+        test: 'property-terms-acceptance',
+        evidenceCount: propertyEvidence.length,
+        ownerEvidenceCount: ownerEvidence.length,
+        relatedEvidenceCount: related?.termsAcceptances.length,
+        ownershipVerified,
+        timestampsVerified,
+        indexNames,
+      }, 500);
+    }
+
+    // The canonical model exposes creation and read operations only; deleting
+    // a parent follows the source schema's ON DELETE CASCADE contract.
+    await prisma.property.delete({ where: { id: propertyId } });
+    propertyId = undefined;
+    const afterPropertyDelete = await prisma.propertyTermsAcceptance.count({
+      where: { ownerId },
+    });
+    if (afterPropertyDelete !== 0) {
+      return context.json({
+        status: 'failed',
+        test: 'property-terms-cascade',
+        remaining: afterPropertyDelete,
+      }, 500);
+    }
+
+    return context.json({
+      status: 'ok',
+      model: 'PropertyTermsAcceptance',
+      everySubmissionCreatesNewEvidence: 'verified',
+      termsVersionHistoryPreserved: 'verified',
+      acceptedAtTimestamp: 'verified',
+      ownerAndPropertyRelations: 'verified',
+      ownerAndPropertyIndexes: 'verified',
+      sourceCascadeBehavior: 'verified',
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      model: 'PropertyTermsAcceptance',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
+  } finally {
+    if (propertyId) {
+      await prisma.property.delete({ where: { id: propertyId } }).catch(() => undefined);
+    }
+    if (ownerId) {
+      await prisma.user.delete({ where: { id: ownerId } }).catch(() => undefined);
+    }
+    await prisma.$disconnect();
+  }
+});
