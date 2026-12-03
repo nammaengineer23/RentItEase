@@ -127,6 +127,16 @@ Verified by the endpoint:
 
 **Boundary:** these are synthetic prevalidated hash strings, not real bcrypt output, and the endpoint does not mint or verify refresh JWTs. It proves the D1 write-side compare-and-swap only. The full Worker refresh implementation still needs real JWT verification, bcrypt comparison, canonical user lookup, account/password/logout race tests, and error/ambiguous-response handling. The endpoint is not an application auth route.
 
+## 2.5 Guarded D1 refresh-session compare-and-swap service
+
+Added `consumeCanonicalRefreshSessionCas`. It performs one D1 `UPDATE` against the exact matched row and predicates on session ID, canonical user ID, exact previously-read bcrypt hash, strict `expiresAt > now`, and an `EXISTS` active/non-deleted canonical user row. The application table target is `RefreshToken` / `User`; the explicit test-only target is `AuthPortRefreshTokenProbe` / `AuthPortUserProbe`. Table names are selected from a fixed internal union, never caller-provided SQL.
+
+The replacement hash must be a well-formed bcrypt cost-10 hash and the replacement expiry must be later than the supplied clock. Exactly one changed row returns success; zero changes returns a losing/invalid result; failed D1 execution or unexpected change counts throw. This function does not mint tokens or expose an HTTP route.
+
+The existing synthetic D1 CAS probe now invokes this shared service and uses real synthetic bcrypt cost-10 hashes. It checks the same-token concurrent race (one winner, one loser), replay, independent sessions, preserved device metadata, expired session, inactive user, and soft-deleted user. The test remains isolated to probe tables and synthetic data.
+
+**Important remaining blockers:** this CAS step alone does not make a complete refresh operation linearizable with logout or password reset/change. Those revocation operations must be reconciled with in-place refresh-row updates and tested for both operation orders. Token generation before CAS is acceptable only if the token pair is withheld unless the CAS is confirmed; ambiguous D1 transport outcomes must never trigger blind retries or token delivery. No live route is mounted.
+
 ## 3. Required D1 tests before implementation acceptance
 
 Use isolated synthetic fixtures and real D1 SQL; do not use production credentials or real JWTs.
