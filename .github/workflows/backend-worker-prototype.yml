@@ -529,7 +529,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8787/not-a-route)" = "404"
 
           # A normal Worker start must not expose diagnostics or synthetic test routes.
-          npx wrangler dev --local --ip 127.0.0.1 --port 8788 > /tmp/rentitease-worker-guard.log 2>&1 &
+          npx wrangler dev --local --ip 127.0.0.1 --port 8788 --persist-to /tmp/rentitease-worker-guard-state > /tmp/rentitease-worker-guard.log 2>&1 &
           guard_worker_pid=$!
           guard_worker_ready=false
           for attempt in $(seq 1 30); do
