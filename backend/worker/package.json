@@ -12,7 +12,8 @@
   "dependencies": {
     "@prisma/adapter-d1": "6.19.3",
     "@prisma/client": "6.19.3",
-    "hono": "4.13.23"
+    "hono": "4.13.23",
+    "bcryptjs": "^3.0.2"
   },
   "devDependencies": {
     "prisma": "6.19.3",
