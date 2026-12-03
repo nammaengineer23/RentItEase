@@ -1576,6 +1576,109 @@ app.post('/db/auth-port-guarded-write-contract-test', async (context) => {
     await db.prepare('DELETE FROM AuthPortUserProbe WHERE id IN (?, ?, ?)').bind(...userIds).run().catch(() => undefined);
   }
 });
+// Verifies a reset token cannot mutate a different user's password or sessions.
+// Direct D1 batch against isolated synthetic fixtures; not a production repository.
+app.post('/db/auth-port-reset-cross-user-test', async (context) => {
+  const db = context.env.DB;
+  const suffix = crypto.randomUUID();
+  const nowIso = new Date().toISOString().replace(/Z$/, '+00:00');
+  const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString().replace(/Z$/, '+00:00');
+  const tokenOwnerId = \`cross-user-token-owner-\${suffix}\`;
+  const targetUserId = \`cross-user-target-\${suffix}\`;
+  const token = \`cross-user-reset-token-\${suffix}\`;
+  const newHash = 'cross-user-attempted-password-hash';
+
+  try {
+    await db.batch([
+      db.prepare(\`INSERT INTO AuthPortUserProbe
+        (id, fullName, email, updatedAt, passwordHash, isActive)
+        VALUES (?, ?, ?, ?, ?, 1)\`)
+        .bind(tokenOwnerId, 'Token Owner Fixture', \`token-owner-\${suffix}@fixture.invalid\`, nowIso, 'owner-original-hash'),
+      db.prepare(\`INSERT INTO AuthPortUserProbe
+        (id, fullName, email, updatedAt, passwordHash, isActive)
+        VALUES (?, ?, ?, ?, ?, 1)\`)
+        .bind(targetUserId, 'Target User Fixture', \`target-user-\${suffix}@fixture.invalid\`, nowIso, 'target-original-hash'),
+      db.prepare(\`INSERT INTO AuthPortPasswordResetTokenProbe
+        (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)\`)
+        .bind(\`cross-user-reset-id-\${suffix}\`, token, tokenOwnerId, expiresAt),
+      db.prepare(\`INSERT INTO AuthPortRefreshTokenProbe
+        (id, expiresAt, userId, hashedToken) VALUES (?, ?, ?, ?)\`)
+        .bind(\`cross-user-owner-refresh-\${suffix}\`, expiresAt, tokenOwnerId, 'owner-refresh-hash'),
+      db.prepare(\`INSERT INTO AuthPortRefreshTokenProbe
+        (id, expiresAt, userId, hashedToken) VALUES (?, ?, ?, ?)\`)
+        .bind(\`cross-user-target-refresh-\${suffix}\`, expiresAt, targetUserId, 'target-refresh-hash'),
+    ]);
+
+    // Simulate a mismatched repository call: token belongs to A, target user is B.
+    const writes = await db.batch([
+      db.prepare(\`UPDATE AuthPortUserProbe SET passwordHash = ?, updatedAt = ?
+        WHERE id = ? AND isActive = 1 AND deletedAt IS NULL
+          AND EXISTS (SELECT 1 FROM AuthPortPasswordResetTokenProbe
+            WHERE token = ? AND userId = ? AND expiresAt > ?)\`)
+        .bind(newHash, nowIso, targetUserId, token, targetUserId, nowIso),
+      db.prepare(\`DELETE FROM AuthPortRefreshTokenProbe
+        WHERE userId = ?
+          AND EXISTS (SELECT 1 FROM AuthPortPasswordResetTokenProbe
+            WHERE token = ? AND userId = ? AND expiresAt > ?)
+          AND EXISTS (SELECT 1 FROM AuthPortUserProbe
+            WHERE id = ? AND isActive = 1 AND deletedAt IS NULL)\`)
+        .bind(targetUserId, token, targetUserId, nowIso, targetUserId),
+      db.prepare(\`DELETE FROM AuthPortPasswordResetTokenProbe
+        WHERE token = ? AND userId = ? AND expiresAt > ?
+          AND EXISTS (SELECT 1 FROM AuthPortUserProbe
+            WHERE id = ? AND isActive = 1 AND deletedAt IS NULL)\`)
+        .bind(token, targetUserId, nowIso, targetUserId),
+    ]);
+
+    const owner = await db.prepare('SELECT passwordHash FROM AuthPortUserProbe WHERE id = ?')
+      .bind(tokenOwnerId).first<{ passwordHash: string }>();
+    const target = await db.prepare('SELECT passwordHash FROM AuthPortUserProbe WHERE id = ?')
+      .bind(targetUserId).first<{ passwordHash: string }>();
+    const ownerTokenCount = await db.prepare('SELECT COUNT(*) AS count FROM AuthPortPasswordResetTokenProbe WHERE userId = ?')
+      .bind(tokenOwnerId).first<{ count: number }>();
+    const ownerRefreshCount = await db.prepare('SELECT COUNT(*) AS count FROM AuthPortRefreshTokenProbe WHERE userId = ?')
+      .bind(tokenOwnerId).first<{ count: number }>();
+    const targetRefreshCount = await db.prepare('SELECT COUNT(*) AS count FROM AuthPortRefreshTokenProbe WHERE userId = ?')
+      .bind(targetUserId).first<{ count: number }>();
+    const changes = writes.map((item) => item.meta.changes);
+    const stateUnchanged = owner?.passwordHash === 'owner-original-hash'
+      && target?.passwordHash === 'target-original-hash'
+      && ownerTokenCount?.count === 1
+      && ownerRefreshCount?.count === 1
+      && targetRefreshCount?.count === 1;
+
+    if (JSON.stringify(changes) !== JSON.stringify([0, 0, 0]) || !stateUnchanged) {
+      return context.json({
+        status: 'failed',
+        test: 'auth-port-reset-cross-user',
+        changes,
+        stateUnchanged,
+      }, 500);
+    }
+
+    return context.json({
+      status: 'ok',
+      test: 'auth-port-reset-cross-user',
+      execution: 'direct D1Database.batch; isolated synthetic fixtures only',
+      mismatchedTokenAndUserChanges: changes,
+      ownerPasswordUnchanged: true,
+      targetPasswordUnchanged: true,
+      ownerResetTokenRetained: true,
+      ownerRefreshTokenRetained: true,
+      targetRefreshTokenRetained: true,
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'auth-port-reset-cross-user',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
+  } finally {
+    await db.prepare('DELETE FROM AuthPortUserProbe WHERE id IN (?, ?)')
+      .bind(tokenOwnerId, targetUserId).run().catch(() => undefined);
+  }
+});
+
 app.notFound((context) => context.json({ status: 'not_found' }, 404));
 
 export default app;
