@@ -375,6 +375,7 @@ model Property {
   owner                 User                         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   amenities             PropertyAmenity[]
   termsAcceptances      PropertyTermsAcceptance[]
+  images                PropertyImage[]
 
   @@index([dailyRentEnabled])
   @@index([transactionType, isAvailable, createdAt])
@@ -383,6 +384,34 @@ model Property {
   @@index([isVerified, isAvailable, city, createdAt])
   @@index([ownerId, createdAt])
   @@index([latitudeMicrodegrees, longitudeMicrodegrees, isVerified, isAvailable])
+}
+
+
+enum PropertyImageSection {
+  HALL
+  KITCHEN
+  BEDROOM
+  BATHROOM
+  BALCONY
+  DINING
+  LIVING_ROOM
+  EXTERIOR
+  PARKING
+  OTHER
+}
+
+// Persist only the private R2 object identity, never a public media URL.
+model PropertyImage {
+  id           String               @id @default(cuid())
+  objectKey    String
+  isPrimary    Boolean              @default(false)
+  displayOrder Int                  @default(0)
+  propertyId   String
+  createdAt    DateTime             @default(now())
+  section      PropertyImageSection @default(OTHER)
+  property     Property             @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId, displayOrder])
 }
 
 
