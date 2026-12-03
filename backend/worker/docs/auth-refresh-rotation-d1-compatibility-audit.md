@@ -84,6 +84,17 @@ The isolated `POST /db/application-refresh-user-test` probe and CI assertions co
 
 The tests use synthetic in-memory records only. They do not access D1 rows, read secrets, compare refresh hashes, rotate sessions, or expose a live auth route. The existing application-JWT D1 user probe separately exercises the shared canonical lookup against synthetic D1 User rows.
 
+## 2.4 Stored refresh-session matching
+
+Added `findCanonicalRefreshSession` as a read-only application service. It first resolves the signed JWT subject against the active, non-deleted canonical user, then queries only that user's stored refresh rows and compares the presented JWT against each stored bcrypt hash using the Worker-compatible bcryptjs adapter. It requires the matched row's expiry to be strictly later than the supplied clock; equality is expired. It returns the canonical database user (including current email) with the matched session, never the token email.
+
+The service does not consume, update, or rotate a session. It intentionally propagates canonical-user and session-store errors so an eventual route can fail closed. It compares every unexpired candidate rather than stopping at the first match; duplicate matching rows are rejected as an inconsistent state. Malformed stored hashes are ignored by the strict bcrypt adapter.
+
+The isolated `POST /db/application-refresh-session-test` probe covers valid NestJS-compatible bcrypt hash matching, wrong token, malformed token/hash, exact expiry boundary, inactive/deleted user, duplicate matches, canonical email, and database error propagation. It uses synthetic in-memory records and generated synthetic bcrypt hashes only; it does not query D1 or touch any persisted refresh row.
+
+This stage does not yet solve concurrency. The next stage must consume the exact matched row with one guarded D1 compare-and-swap operation, including row ID, user ID, previously read hash, expiry, and active/non-deleted user predicate. Only a single changed row may authorize subsequent token issuance. The CAS and replacement-write semantics must be proven before any live refresh handler is considered.
+
+
 ## 2.1 Worker bcrypt compatibility proof
 
 The Worker uses the pure-JavaScript `bcryptjs` implementation at cost 10 to avoid native Node addons in the Workers runtime. Its adapter rejects malformed hashes and oversized inputs before comparison.
