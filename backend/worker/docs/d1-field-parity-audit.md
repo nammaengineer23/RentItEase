@@ -250,3 +250,26 @@ rewrite or normalize historical JSON during a future rebuild.
 This is a static schema finding; it has not yet been verified against the
 actual local D1 engine. It does not establish that a live route permits
 arbitrary raw SQL writes.
+
+
+### Runtime probe result (Wrangler local D1, 2026-12-03)
+
+The Worker Prototype workflow now executes the raw-SQL probe against its
+disposable local D1 database. Run for commit
+`12c9fd2e73b31c9cd710a13a8b8f2882d4bd5bdb` passed and reported:
+
+- SQLite `json_valid()` is available in the Wrangler local D1 runtime.
+- An `AdminAuditLog.before` value of `{not-json` was stored as SQLite
+  `text` and returned `json_valid(...) = 0`.
+- The current table accepted that malformed JSON value, confirming the
+  missing database constraint rather than merely suggesting it from type
+  affinity.
+- The synthetic probe row was deleted; normal Prisma JSON round-trip,
+  nullable-field, index/query and `ON DELETE SET NULL` checks also passed.
+
+The current schema therefore has a confirmed JSON validity gap. A future
+forward migration/rebuild should add nullable-aware checks for both `before`
+and `after`, but only after the rebuild/rollback and existing-row validation
+plan is completed. Do not edit applied migration 0016 or normalize existing
+audit data in place. This result is from the isolated local Wrangler D1 test
+database, not staging or production.
