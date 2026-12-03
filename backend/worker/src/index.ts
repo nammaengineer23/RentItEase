@@ -2320,7 +2320,7 @@ app.post('/db/prisma-canonical-property-test', async (context) => {
       data: {
         title: 'D1 Property Fixture',
         description: 'Isolated schema compatibility fixture',
-        pricePaise: BigInt('12345678901'),
+        pricePaise: BigInt('1234567890'),
         askingPricePaise: BigInt('999999999999'),
         dailyRentPaise: BigInt('123456'),
         securityDepositPaise: BigInt('500000'),
@@ -2379,7 +2379,7 @@ app.post('/db/prisma-canonical-property-test', async (context) => {
     });
     const updated = await prisma.property.update({
       where: { id: propertyId },
-      data: { pricePaise: BigInt('12345678902') },
+      data: { pricePaise: BigInt('1234567891') },
     });
 
     const rawBounds = await context.env.DB
@@ -2406,7 +2406,7 @@ app.post('/db/prisma-canonical-property-test', async (context) => {
     let invalidMoneyPrecisionRejected = false;
     try {
       await context.env.DB.prepare(
-        'UPDATE "Property" SET "pricePaise" = 100000000000 WHERE "id" = ?',
+        'UPDATE "Property" SET "pricePaise" = 10000000000 WHERE "id" = ?',
       ).bind(propertyId).run();
     } catch {
       invalidMoneyPrecisionRejected = true;
@@ -2421,7 +2421,7 @@ app.post('/db/prisma-canonical-property-test', async (context) => {
     }
 
     if (
-      created.pricePaise !== BigInt('12345678901') ||
+      created.pricePaise !== BigInt('1234567890') ||
       created.askingPricePaise !== BigInt('999999999999') ||
       created.dailyRentPaise !== BigInt('123456') ||
       created.securityDepositPaise !== BigInt('500000') ||
@@ -2430,7 +2430,7 @@ app.post('/db/prisma-canonical-property-test', async (context) => {
       loaded.amenities[0]?.amenity.id !== amenityId ||
       !duplicatePairRejected ||
       !byCompoundIndex.some((item) => item.id === propertyId) ||
-      updated.pricePaise !== BigInt('12345678902') ||
+      updated.pricePaise !== BigInt('1234567891') ||
       rawBounds?.latitudeMicrodegrees !== 12345678 ||
       rawBounds?.longitudeMicrodegrees !== -98765432 ||
       !invalidLatitudeRejected ||
