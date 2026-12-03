@@ -496,6 +496,13 @@ app.post('/db/prisma-auth-token-models-test', async (context) => {
         expiresAt: expiry,
       },
     });
+    const boundaryReset = await prisma.passwordResetTokenProbe.create({
+      data: {
+        userId: userIds[0],
+        token: 'sha256-expiry-boundary-digest',
+        expiresAt: expiry,
+      },
+    });
     resetIds.push(reset.id);
 
     let duplicateResetTokenRejected = false;
@@ -523,6 +530,12 @@ app.post('/db/prisma-auth-token-models-test', async (context) => {
     const resetExpiryCount = await prisma.passwordResetTokenProbe.count({
       where: { userId: userIds[0], expiresAt: { gt: new Date('2026-12-31T00:00:00.000Z') } },
     });
+    const boundaryGreaterThanCount = await prisma.passwordResetTokenProbe.count({
+      where: { id: boundaryReset.id, expiresAt: { gt: expiry } },
+    });
+    const boundaryLessThanOrEqualCount = await prisma.passwordResetTokenProbe.count({
+      where: { id: boundaryReset.id, expiresAt: { lte: expiry } },
+    });
 
     const refreshNullableFields =
       refreshRead?.browser === null &&
@@ -541,7 +554,9 @@ app.post('/db/prisma-auth-token-models-test', async (context) => {
       !refreshNullableFields ||
       !duplicateResetTokenRejected ||
       refreshExpiryCount !== 1 ||
-      resetExpiryCount !== 1
+      resetExpiryCount !== 2 ||
+      boundaryGreaterThanCount !== 0 ||
+      boundaryLessThanOrEqualCount !== 1
     ) {
       return context.json({ status: 'failed', test: 'auth-token-model-semantics' }, 500);
     }
@@ -566,6 +581,11 @@ app.post('/db/prisma-auth-token-models-test', async (context) => {
       nullableDeviceMetadata: 'verified',
       timestampDefaults: 'verified',
       expiryFilters: 'verified',
+      exactExpiryBoundary: {
+        greaterThanMatches: boundaryGreaterThanCount,
+        lessThanOrEqualMatches: boundaryLessThanOrEqualCount,
+        verified: boundaryGreaterThanCount === 0 && boundaryLessThanOrEqualCount === 1,
+      },
       userCascadeDelete: 'verified',
       userIdIndexes: 'schema-and-query-verified',
     });
