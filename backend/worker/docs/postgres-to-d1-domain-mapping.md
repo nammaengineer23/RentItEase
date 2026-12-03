@@ -146,12 +146,23 @@ The source model indexes must be retained:
 
 The enum values above are copied from the reviewed PostgreSQL schema. D1 CHECK constraints must use exactly those values; adding or removing values requires explicit schema review.
 
-### Property schema blockers before migration 0017
+### Property schema implementation status (migration 0017)
 
-1. Decimal representation remains unresolved. Do not create Property financial columns as SQLite REAL. The source includes Decimal(10,2), Decimal(12,2), and Decimal(9,6) coordinates. Approve one exact representation and test comparison, ordering, range, round-trip, serialization, and Razorpay conversion before implementing this model.
-2. Relation graph is staged. The first Property unit can introduce only the owner relation and Amenity join; Booking, Conversation, Favorite, Lease, PremiumListing, PropertyVisit, Review, SocialMarketingConsent, SocialMediaPost, PropertyEnquiry, PropertyTermsAcceptance, and PropertyImage must be introduced with their own complete model slices and exact User/Property back-relations. Do not create dangling or probe-only replacements for production relations.
+The user approved this representation for the first D1 Property slice:
+
+- `price`, `dailyRent`, and `securityDeposit` are stored as signed 64-bit integer paise (`pricePaise`, `dailyRentPaise`, `securityDepositPaise`) with source Decimal(10,2) precision bounds enforced in SQL.
+- `askingPrice` is stored as signed 64-bit integer paise (`askingPricePaise`) with the source Decimal(12,2) precision bound enforced in SQL.
+- `latitude` and `longitude` are stored as signed integer microdegrees (`latitudeMicrodegrees`, `longitudeMicrodegrees`) with valid geographic range checks. API/repository mapping must divide by 1,000,000 when exposing decimal-degree values.
+- `area`, `landArea`, and `siteFrontage` remain SQLite REAL with finite-number checks. Optional source fields remain nullable.
+- Currency conversion belongs at the API/repository boundary. Never pass JavaScript `bigint` directly to `JSON.stringify`; serialize as canonical decimal strings or convert to rupees only through an explicitly precision-safe formatter.
+
+Migration `0017_create_canonical_property.sql` introduces Property and PropertyAmenity with only the canonical User owner and Amenity relations. It preserves the seven source Property indexes, enum value sets, defaults, and cascade behavior. The Worker test route verifies BigInt paise round-trip, the Decimal(12,2) maximum, coordinate precision/ranges, enum checks, nullable land/site fields, indexes, composite join uniqueness, and owner deletion behavior. This is schema compatibility work only; it does not yet implement the NestJS property repository, public API mapping, listing authorization, submission flow, or media handling.
+
+### Remaining Property schema blockers after migration 0017
+
+1. Relation graph is staged. The first Property unit can introduce only the owner relation and Amenity join; Booking, Conversation, Favorite, Lease, PremiumListing, PropertyVisit, Review, SocialMarketingConsent, SocialMediaPost, PropertyEnquiry, PropertyTermsAcceptance, and PropertyImage must be introduced with their own complete model slices and exact User/Property back-relations. Do not create dangling or probe-only replacements for production relations.
 3. Private media representation is not a URL migration. PropertyImage and video references must resolve to private R2 object keys/references; signed URLs are issued only after authorization. Keep the existing user-facing API contract separate from persisted object identity.
 4. Submission acceptance is append-only. PropertyTermsAcceptance must record owner, property, terms version, and acceptance time for every submission and resubmission. It must not be overwritten as a single mutable property flag.
 5. Lifecycle defaults differ by creation path. Preserve PostgreSQL model defaults in schema, but the Worker create repository must explicitly create server-controlled drafts as unavailable and unverified, and only move to SUBMITTED after required backend terms acceptance and validation.
 
-No Property table or relation is added in this review step. The next implementation decision is approval of the exact decimal/coordinate representation and then a narrowly scoped Property + PropertyAmenity migration with local D1 tests.
+The next schema unit is PropertyTermsAcceptance and the related append-only submission evidence, followed by PropertyImage/private R2 references in a separate reviewed slice. Do not add booking/social/enquiry relations until their complete model slices are ready.
