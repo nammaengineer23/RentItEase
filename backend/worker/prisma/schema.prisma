@@ -121,6 +121,7 @@ model User {
   refreshTokens         RefreshToken[]
   passwordResetTokens   PasswordResetToken[]
   otpCodes              OtpCode[]
+  adminAuditLogs        AdminAuditLog[] @relation("AdminAuditLogs")
 }
 
 
@@ -387,4 +388,26 @@ model OtpCode {
 
   @@index([userId])
   @@index([email])
+}
+
+
+// Canonical administrative audit trail; deleting an admin preserves the audit row.
+model AdminAuditLog {
+  id         String   @id @default(cuid())
+  adminId    String?
+  action     String
+  resource   String
+  resourceId String?
+  before     Json?
+  after      Json?
+  ipAddress  String?
+  device     String?
+  reason     String?
+  createdAt  DateTime @default(now())
+  admin      User?    @relation("AdminAuditLogs", fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([adminId, createdAt])
+  @@index([resource, resourceId, createdAt])
+  @@index([action, createdAt])
+  @@index([createdAt])
 }
