@@ -83,3 +83,47 @@ Also search all backend source for `$transaction`, raw SQL, nested Prisma writes
 ## Safety boundary
 
 No PostgreSQL schema/migration is changed. No remote D1 database is provisioned or modified. No production data, credentials, API routing, DNS, or deployment is touched.
+
+
+## 6. Follow-up source audit: remaining service families
+
+The following additional service/controller files were inspected after the initial inventory. Findings below are also first-pass; complex paths should be re-read with their complete method bodies and tests before implementation.
+
+| Service family | Observed persistence pattern | D1 implication |
+|---|---|---|
+| Admin user activation/deactivation/role change/delete | Multiple interactive transactions; user mutation plus audit writes and, for deletion, cleanup | Preserve atomic user-state + audit behavior where currently transactional. User deletion is a broad aggregate operation; model every dependent record and FK action, preserve audit evidence, and do not replace with an unreviewed cascade. |
+| Admin property approval | Interactive transaction updates property approval/publication state and may promote owner role | One guarded atomic batch for property and owner role. Preserve approval eligibility checks and ensure owner privilege is never granted before successful property transition. |
+| Admin moderation of document/review/visit states | Mostly individual updates; some state changes are followed by notifications/audit | Classify any follow-on notification/audit as outbox work; enforce allowed state transitions in guarded SQL. |
+| Property image upload / primary selection | Interactive transaction clears existing primary flag and inserts images; reorder uses transactions; delete + promote replacement uses transaction | Atomic primary-image invariant. Object upload/delete is outside D1 atomicity: use staged object lifecycle and reconciliation; do not delete an R2 object until the DB reference transition commits. |
+| Property video upload/delete | Object operation and Property videoUrl/videoPublicId update occur in separate steps | Treat as distributed storage workflow. For YouTube publication, preserve the R2 original until publication and YouTube reference persistence are confirmed. |
+| Property visits | Single-row create/update/delete calls, with authorization and state checks in service | Use conditional state predicates to prevent stale transitions. If notifications are emitted after update, persist an outbox event in the same batch as the visit state change. |
+| Property enquiries | Single-row create/update | Straightforward repository writes; preserve property/sender authorization and status transition rules. |
+| Push device registration | Upsert by globally unique device token; update may reassign token to a new user | Use SQLite upsert with the exact unique token conflict target; test concurrent reassignment and ensure no duplicate token rows. |
+| Push outbox creation | Existing pending event may be updated; otherwise create event. Admin fan-out creates Notification then NotificationOutbox per admin in a loop | Notification + outbox must be atomic per recipient. Prefer a batch per recipient or a carefully designed bulk insert. Partial fan-out must be retryable/idempotent; use stable idempotency keys rather than random-only keys when deduplicating a logical event. |
+| Push device removal | DeleteMany by userId + token | Single guarded delete; preserve tenant/user ownership predicate. |
+| User settings | Read-then-create path plus upsert; one-to-one userId unique | Use atomic upsert to avoid concurrent first-read creation races. |
+| User password change | Interactive transaction updates password and deletes all refresh tokens | One guarded D1 batch; coordinate with refresh-token rotation and reset flows. |
+| User account deletion / anonymization | Interactive transaction deletes devices, refresh tokens, OTP/reset tokens, notifications, favorites, feedback, reviews, settings; anonymizes authored messages; revokes social marketing consent; anonymizes user | Critical aggregate transition. Do not translate as a sequence of independent deletes. Preserve the existing anonymization semantics and audit trail. Include outbox deliveries, terms acceptances, properties, bookings, invoices and every FK dependency in an explicit policy review; avoid accidental deletion of financial/legal records. |
+| Admin audit | Single insert; transaction-aware insert helper exists | Use as same-batch write when the parent action requires atomic audit. Otherwise use durable audit/outbox policy. Preserve SetNull behavior for deleted admins. |
+| Reviews/favorites/amenities/feedback | Mostly single-row CRUD; review/favorites have unique user/property pairs; amenity bootstrap uses createMany skipDuplicates | Preserve unique constraints and use ON CONFLICT DO NOTHING for default amenity seeding. Review create/update must handle concurrent first submissions through unique constraint recovery. |
+| Membership admin billing | Mostly individual membership/plan/listing/invoice updates; preflight checks often precede updates | Move business invariants into conditional SQL predicates or unique constraints. Preflight read then update alone is race-prone (e.g., one active membership/listing). Financial Decimal rules remain a blocker. |
+| Invoices | Single create/update and invoice upsert paths | Preserve unique invoiceNumber and exact amount arithmetic. When invoice mutation accompanies payment/membership transition, batch all related writes atomically. |
+| Premium listings | Single create/update and bulk expiry update | Enforce at-most-one active listing through guarded state transitions/constraints, not preflight checks alone. Expiry workers need idempotent conditional updates. |
+| Social account connections | Upsert on compound (platform, accountId); AES-GCM ciphertext persisted | Preserve compound uniqueness and ciphertext exactly. Encryption key management is a runtime secret concern, not a D1 schema migration. |
+| Social analytics / campaign scheduler / publishing adapters | No direct multi-row Prisma write detected in inspected files | This does not imply no database interaction elsewhere; review callers and external provider side effects. |
+
+### Additional high-risk notes
+
+1. **Admin deletion vs audit retention:** PostgreSQL declares AdminAuditLog.admin with SetNull, while admin service deletion also records an audit entry transactionally. D1 must preserve both the audit event and null the admin reference when the user row is deleted. Confirm ordering and audit helper behavior.
+2. **Account deletion scope:** Settings service currently performs explicit cleanup plus anonymization inside one PostgreSQL transaction. This behavior needs product/legal review before mapping. Do not infer that deleting a user should cascade-delete property, booking, payment, invoice, lease, terms acceptance, or audit records merely because an FK says Cascade.
+3. **Media object/database split:** image/video uploads and deletes cannot be part of a D1 batch. Define pending object records or compensating cleanup/reconciliation so failures do not leave broken references or orphaned private objects. No permanent public R2 URLs.
+4. **Push fan-out:** the current per-admin Notification + outbox loop is not one global transaction. A D1 implementation should make each recipient idempotent and safely resumable; do not claim all admins were notified if only part of the loop committed.
+5. **Preflight races:** admin membership/premium-listing checks and other read-then-write flows must be revalidated by guarded writes or unique indexes inside the D1 mutation. A prior SELECT is not a concurrency guarantee.
+
+## 7. Revised completeness status
+
+The reviewed set now includes major admin, property visit/enquiry/image, upload, settings, user/device, push, feedback, invoice, premium listing, review/favorite/amenity, and social-account/analytics/campaign/publishing service families. It is still **not exhaustive**: raw SQL, nested Prisma writes, scheduled jobs, queue consumers, event handlers, scripts, and remaining service methods must be searched and reviewed before this inventory can be called complete.
+
+## 8. Revised next step
+
+Perform a repository-wide static search for every Prisma transaction/raw SQL/nested write and compare results against this inventory. Then review the highest-risk complete method bodies and tests: account deletion, admin deletion/approval, property image/video object lifecycle, push fan-out/outbox, booking transitions, payment webhooks, and social publish reconciliation. Only after that should D1 repository contracts be implemented.
