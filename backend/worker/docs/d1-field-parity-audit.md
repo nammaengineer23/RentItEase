@@ -123,6 +123,18 @@ constraints do not fully mirror API validation:
 - `siteFrontage` is 0 through 100,000 in the DTO; the D1 table currently
   checks only finite numeric representation.
 
+The integer storage caps are also stricter than the DTO for several
+monetary values: `price` has no DTO maximum, `askingPrice` and `dailyRent`
+have no DTO maximum, and `securityDeposit` has neither a DTO minimum nor
+maximum. The D1 migration currently caps `pricePaise`, `dailyRentPaise`,
+and `securityDepositPaise` at 9,999,999,999, while
+`askingPricePaise` is capped at 999,999,999,999. Treat these as deliberate
+storage/API contract limits only after product confirmation and add matching
+DTO/API error behavior; otherwise revise the storage representation or
+document the accepted maximums. Do not allow BigInt overflow or lossy numeric
+conversion when serializing these values to the existing Flutter/API number
+contract.
+
 The DTO does not currently impose a nonnegative minimum on
 `securityDeposit`; do not silently invent a stricter cross-runtime rule as
 part of this parity fix. Review whether that validation is intentional with
