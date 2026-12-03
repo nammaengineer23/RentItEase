@@ -206,3 +206,12 @@ This is deliberately only a cryptographic primitive. It is not exposed as an app
 The Worker prototype now includes a standalone Firebase ID-token verifier at src/auth/firebase-id-token.ts using the fixed Google Secure Token JWKS endpoint and Web Crypto RS256 verification. It enforces the configured project issuer/audience and validates sub, exp, iat, auth_time, and optional email claim types. Its isolated test generates a temporary RSA keypair and injects the matching JWKS; it does not use live Firebase credentials.
 
 This verifier is intentionally not yet API authentication middleware. The next integration must source the Firebase project ID from environment configuration, extract Bearer tokens safely, map the verified UID to the canonical User record, reject missing/inactive/deleted users according to the existing auth policy, and then separately authorize each property operation. Do not use email as the sole identity key. Revocation checking and disabled-user behavior still need an explicit compatibility decision before exposing routes.
+
+
+## Canonical Firebase UID resolution slice
+
+`src/auth/canonical-user.ts` maps only a verified Firebase `sub`/UID to the canonical D1 `User.firebaseUid` unique field. The lookup returns the canonical application ID and role only when the account is active and not soft-deleted. Unknown, malformed, inactive, and deleted identities are rejected.
+
+Email claims are not used as a lookup or account-linking key. Firebase email may be absent, changed, unverified, or match a pre-existing account; automatically attaching a Firebase UID based on email could grant access to the wrong canonical account. This slice deliberately does not create users or link accounts. Define and test an explicit account enrollment/linking policy before onboarding is implemented.
+
+A local D1 probe verifies UID lookup, role retrieval, unknown UID rejection, inactive/deleted account rejection, and malformed UID handling using a disposable synthetic user. This is not yet request middleware and does not authenticate or authorize any property operation. Before exposing routes, compose the resolver with strict Bearer-token parsing, deployment-configured Firebase project ID, safe JWKS caching/key rotation, revocation/disabled-account policy, and per-resource authorization.
