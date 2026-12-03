@@ -78,6 +78,7 @@ export async function runApplicationRefreshRotationSyntheticTests() {
   try {
     const result = await consumeThenReleaseRefreshTokenPair(prepare, async () => {
       unexpectedResultConsumeCalls += 1;
+      consumedCount += 1;
       return undefined as unknown as boolean;
     });
     unexpectedConsumeResultReleasedPair = result !== null;
