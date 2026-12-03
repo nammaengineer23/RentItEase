@@ -38,5 +38,5 @@ CREATE TABLE "OtpCode" (
   "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "OtpCode_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
-CREATE INDEX "OtpCode_userId_idx" ON "OtpCode"("userId");
-CREATE INDEX "OtpCode_email_idx" ON "OtpCode"("email");
+CREATE INDEX "OtpCodeCanonical_userId_idx" ON "OtpCode"("userId");
+CREATE INDEX "OtpCodeCanonical_email_idx" ON "OtpCode"("email");
