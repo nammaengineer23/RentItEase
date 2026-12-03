@@ -512,3 +512,17 @@ A separate D1 model slice now follows the validated canonical User scalar table:
 - No PostgreSQL schema/migrations, production data, remote D1 database or deployed Worker were changed.
 
 Acceptance gate: require Prisma validation/generation, all migrations 0001–0012 on fresh local D1, canonical User and Amenity probes, and existing OTP/auth-token/atomicity probes to pass before introducing Property.
+
+
+## 21. User device and notification relation slice
+
+Migration `0014_create_user_devices_and_notifications.sql` adds two direct User children:
+
+- `UserDevice`: globally unique FCM token, optional platform, User FK with cascade, and userId index.
+- `Notification`: title/message, read flag, `NotificationType` enum, optional relatedId, User FK with cascade, and the four production indexes.
+
+The local Worker probe creates two devices and two notifications, checks notification defaults/types, verifies duplicate-token rejection, then deletes the synthetic User and confirms both child tables cascade.
+
+The production `UserDevice.outboxDeliveries` and `Notification.outboxEvent` relation counterparts are deliberately deferred to the outbox dependency slice. This migration does not create an incomplete or guessed outbox schema. The device-token uniqueness semantics and per-user ownership relation are already represented here.
+
+No PostgreSQL schema/migrations, remote D1, production data, deployed Worker, or secrets were changed.
