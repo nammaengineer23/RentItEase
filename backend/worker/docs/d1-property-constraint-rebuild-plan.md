@@ -57,12 +57,16 @@ Monetary precision contract:
   changes it. Add explicit Flutter/JavaScript boundary and round-trip tests.
 - Conversion must parse decimal INR input exactly, reject overflow before
   writing, preserve nullable values, and convert to integer paise without
-  binary floating-point multiplication. For excess fractional digits, align
-  behavior with PostgreSQL Decimal(10,2): test whether canonical writes round
-  or reject, then make the D1 API behavior explicit and identical. Do not
-  introduce a new rounding policy by accident.
-- The DTO currently has no nonnegative minimum for securityDeposit and the
-  PostgreSQL Decimal column is signed. Do not silently invent a sign rule.
+  binary floating-point multiplication.
+- `price`, `askingPrice`, and `dailyRent` have DTO
+  `@IsNumber({ maxDecimalPlaces: 2 })` validation and must reject excess
+  fractional digits at the API boundary. `securityDeposit` has no such DTO
+  rule; PostgreSQL `Decimal(10,2)` applies its numeric scale behavior when
+  persisted. Match that behavior deliberately, including tie cases and
+  negative values, using canonical PostgreSQL fixtures.
+- `serializePrisma` converts Prisma Decimal values to JavaScript numbers.
+  Verify the exact response shape of each property endpoint and preserve it in
+  Worker output. Add maximum-value tests for JavaScript and Flutter decoding.
 
 ## Required SQLite/D1 behavior experiments before implementation
 
