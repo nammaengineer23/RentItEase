@@ -135,7 +135,9 @@ The replacement hash must be a well-formed bcrypt cost-10 hash and the replaceme
 
 The existing synthetic D1 CAS probe now invokes this shared service and uses real synthetic bcrypt cost-10 hashes. It checks the same-token concurrent race (one winner, one loser), replay, independent sessions, preserved device metadata, expired session, inactive user, and soft-deleted user. The test remains isolated to probe tables and synthetic data.
 
-**Important remaining blockers:** this CAS step alone does not make a complete refresh operation linearizable with logout or password reset/change. Those revocation operations must be reconciled with in-place refresh-row updates and tested for both operation orders. Token generation before CAS is acceptable only if the token pair is withheld unless the CAS is confirmed; ambiguous D1 transport outcomes must never trigger blind retries or token delivery. No live route is mounted.
+**Revocation ordering probe added:** the D1 CAS endpoint now exercises both deterministic operation orders for logout and password revocation using synthetic users and bcrypt hashes. For each operation, it verifies (a) CAS first, then revocation deletes the replacement session; and (b) revocation first, then CAS changes zero rows. Password revocation models the password-hash update and deletion of every refresh row in the same D1 batch, matching the existing NestJS transaction boundary. This is a real D1 ordering/atomic-batch probe, not a timing-based concurrency simulation. It does not yet prove behavior through a production repository abstraction or ambiguous network response handling.
+
+**Important remaining blockers:** token generation/issuance is not implemented. A future caller must withhold the token pair unless CAS is confirmed exactly once; ambiguous D1 transport outcomes must never trigger blind retries or token delivery. Add failure-injection coverage around the application-level issuance boundary before a live handler is considered. No live route is mounted.
 
 ## 3. Required D1 tests before implementation acceptance
 
