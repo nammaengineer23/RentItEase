@@ -98,3 +98,40 @@ attributes for the shared models:
 - The PostgreSQL `@db.Decimal(...)` precision annotations are absent by design
   because the Worker schema uses integer paise/microdegree representations;
   these conversions still require boundary and round-trip tests.
+
+## Property validation vs D1 SQL constraints (additional blocker)
+
+Compared the canonical `CreatePropertyDto` validation decorators with
+`migrations/0017_create_canonical_property.sql`. The current D1 CHECK
+constraints do not fully mirror API validation:
+
+- `price` is constrained to a nonnegative value by the canonical DTO
+  (`@Min(0)`), but the D1 `pricePaise` range permits negative values.
+- `askingPrice` and enabled `dailyRent` must be strictly positive in the
+  canonical DTO (`@IsPositive()`); the D1 integer ranges currently permit
+  zero and negative values.
+- `area` has a canonical DTO range of 0 through 10,000,000; D1 checks only
+  finite numeric representation, not the DTO range.
+- Bedrooms and bathrooms are each constrained to 0 through 100 by the DTO;
+  the D1 table currently has no corresponding CHECK constraints.
+- Balconies are 0 through 100; floor and totalFloors are 0 through 1,000;
+  D1 defaults are present but the corresponding range checks are absent.
+- `leaseTermMonths` is positive and at most 600 in the DTO; the D1 table
+  currently has no matching range check.
+- `landArea` is positive and at most 100,000,000 in the DTO; the D1 table
+  currently checks only finite numeric representation.
+- `siteFrontage` is 0 through 100,000 in the DTO; the D1 table currently
+  checks only finite numeric representation.
+
+The DTO does not currently impose a nonnegative minimum on
+`securityDeposit`; do not silently invent a stricter cross-runtime rule as
+part of this parity fix. Review whether that validation is intentional with
+the product owner and canonical PostgreSQL behavior.
+
+These are schema-enforcement parity gaps, not proof that arbitrary direct D1
+writes are currently exposed. Before any D1 cutover, add matching constraints
+and boundary tests, or explicitly document which validations are intentionally
+enforced only at a trusted application boundary. Since SQLite cannot add
+arbitrary CHECK constraints in place, design a reviewed table-rebuild
+migration with data validation and recovery steps rather than editing an
+already-applied migration.
