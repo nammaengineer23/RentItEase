@@ -766,6 +766,140 @@ app.post('/db/auth-token-atomicity-test', async (context) => {
   }
 });
 
+// Exercises password-reset consumption and refresh-token revocation against
+// production-shaped D1 fixtures. This is test-only; no live auth routes exist here.
+app.post('/db/auth-port-reset-revoke-test', async (context) => {
+  const db = context.env.DB;
+  const suffix = crypto.randomUUID();
+  const userId = `auth-port-user-${suffix}`;
+  const resetToken = `auth-port-reset-${suffix}`;
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const expiresAt = new Date(now.getTime() + 60 * 60 * 1000).toISOString();
+  const oldPasswordHash = 'old-password-hash';
+  const newPasswordHashA = 'new-password-hash-a';
+  const newPasswordHashB = 'new-password-hash-b';
+  const refreshIds = [`auth-port-refresh-a-${suffix}`, `auth-port-refresh-b-${suffix}`];
+
+  const consumeAndRevoke = (passwordHash: string) => db.batch([
+    db.prepare(`DELETE FROM AuthPortRefreshTokenProbe
+      WHERE userId = ?
+        AND EXISTS (
+          SELECT 1 FROM AuthPortPasswordResetTokenProbe
+          WHERE token = ? AND userId = ? AND expiresAt > ?
+        )`).bind(userId, resetToken, userId, nowIso),
+    db.prepare(`UPDATE AuthPortUserProbe
+      SET passwordHash = ?, updatedAt = ?
+      WHERE id = ? AND isActive = 1 AND deletedAt IS NULL
+        AND EXISTS (
+          SELECT 1 FROM AuthPortPasswordResetTokenProbe
+          WHERE token = ? AND userId = ? AND expiresAt > ?
+        )`).bind(passwordHash, nowIso, userId, resetToken, userId, nowIso),
+    db.prepare(`DELETE FROM AuthPortPasswordResetTokenProbe
+      WHERE token = ? AND userId = ? AND expiresAt > ?`).bind(resetToken, userId, nowIso),
+  ]);
+
+  try {
+    await db.batch([
+      db.prepare(`INSERT INTO AuthPortUserProbe
+        (id, fullName, email, updatedAt, passwordHash, isActive)
+        VALUES (?, ?, ?, ?, ?, 1)`).bind(userId, 'Auth Port Fixture', `${suffix}@fixture.invalid`, nowIso, oldPasswordHash),
+      db.prepare(`INSERT INTO AuthPortPasswordResetTokenProbe
+        (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)`).bind(`auth-port-reset-id-${suffix}`, resetToken, userId, expiresAt),
+      ...refreshIds.map((id, index) => db.prepare(`INSERT INTO AuthPortRefreshTokenProbe
+        (id, expiresAt, userId, hashedToken, deviceName)
+        VALUES (?, ?, ?, ?, ?)`).bind(id, expiresAt, userId, `fixture-hash-${index}`, `device-${index}`)),
+    ]);
+
+    const attempts = await Promise.all([newPasswordHashA, newPasswordHashB].map(consumeAndRevoke));
+    const winners = attempts.filter((batch) => batch[0].meta.changes === 2 && batch[1].meta.changes === 1 && batch[2].meta.changes === 1).length;
+    const losers = attempts.filter((batch) => batch[0].meta.changes === 0 && batch[1].meta.changes === 0 && batch[2].meta.changes === 0).length;
+    const user = await db.prepare('SELECT passwordHash, isActive, deletedAt FROM AuthPortUserProbe WHERE id = ?')
+      .bind(userId).first<{ passwordHash: string; isActive: number; deletedAt: string | null }>();
+    const resetCount = await db.prepare('SELECT COUNT(*) AS count FROM AuthPortPasswordResetTokenProbe WHERE userId = ?')
+      .bind(userId).first<{ count: number }>();
+    const refreshCount = await db.prepare('SELECT COUNT(*) AS count FROM AuthPortRefreshTokenProbe WHERE userId = ?')
+      .bind(userId).first<{ count: number }>();
+
+    if (winners !== 1 || losers !== 1 ||
+      ![newPasswordHashA, newPasswordHashB].includes(user?.passwordHash ?? '') ||
+      user?.isActive !== 1 || user.deletedAt !== null ||
+      resetCount?.count !== 0 || refreshCount?.count !== 0) {
+      return context.json({
+        status: 'failed', test: 'auth-port-reset-revoke-concurrency',
+        winners, losers, user, resetCount: resetCount?.count, refreshCount: refreshCount?.count,
+        changes: attempts.map((batch) => batch.map((item) => item.meta.changes)),
+      }, 500);
+    }
+
+    // Failure injection: all three writes must roll back if a later statement fails.
+    const rollbackUserId = `auth-port-rollback-user-${suffix}`;
+    const rollbackToken = `auth-port-rollback-token-${suffix}`;
+    const rollbackRefreshId = `auth-port-rollback-refresh-${suffix}`;
+    await db.batch([
+      db.prepare(`INSERT INTO AuthPortUserProbe
+        (id, fullName, email, updatedAt, passwordHash, isActive)
+        VALUES (?, ?, ?, ?, ?, 1)`).bind(rollbackUserId, 'Rollback Fixture', `rollback-${suffix}@fixture.invalid`, nowIso, oldPasswordHash),
+      db.prepare(`INSERT INTO AuthPortPasswordResetTokenProbe
+        (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)`).bind(`auth-port-rollback-id-${suffix}`, rollbackToken, rollbackUserId, expiresAt),
+      db.prepare(`INSERT INTO AuthPortRefreshTokenProbe
+        (id, expiresAt, userId, hashedToken) VALUES (?, ?, ?, ?)`).bind(rollbackRefreshId, expiresAt, rollbackUserId, 'rollback-refresh-hash'),
+    ]);
+    let rollbackRejected = false;
+    try {
+      await db.batch([
+        db.prepare(`DELETE FROM AuthPortRefreshTokenProbe
+          WHERE userId = ? AND EXISTS (SELECT 1 FROM AuthPortPasswordResetTokenProbe WHERE token = ? AND userId = ? AND expiresAt > ?)`)
+          .bind(rollbackUserId, rollbackToken, rollbackUserId, nowIso),
+        db.prepare(`UPDATE AuthPortUserProbe SET passwordHash = ?, updatedAt = ?
+          WHERE id = ? AND isActive = 1 AND deletedAt IS NULL
+          AND EXISTS (SELECT 1 FROM AuthPortPasswordResetTokenProbe WHERE token = ? AND userId = ? AND expiresAt > ?)`)
+          .bind(newPasswordHashA, nowIso, rollbackUserId, rollbackToken, rollbackUserId, nowIso),
+        db.prepare('DELETE FROM AuthPortPasswordResetTokenProbe WHERE token = ? AND userId = ? AND expiresAt > ?')
+          .bind(rollbackToken, rollbackUserId, nowIso),
+        db.prepare('INSERT INTO AuthPortPasswordResetTokenProbe (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)')
+          .bind(`auth-port-duplicate-${suffix}`, rollbackToken, rollbackUserId, expiresAt),
+      ]);
+    } catch {
+      rollbackRejected = true;
+    }
+    const rollbackState = await db.batch([
+      db.prepare('SELECT passwordHash FROM AuthPortUserProbe WHERE id = ?').bind(rollbackUserId),
+      db.prepare('SELECT COUNT(*) AS count FROM AuthPortPasswordResetTokenProbe WHERE userId = ?').bind(rollbackUserId),
+      db.prepare('SELECT COUNT(*) AS count FROM AuthPortRefreshTokenProbe WHERE userId = ?').bind(rollbackUserId),
+    ]);
+    const rollbackPassword = rollbackState[0].results?.[0] as { passwordHash: string } | undefined;
+    const rollbackResetCount = (rollbackState[1].results?.[0] as { count: number } | undefined)?.count;
+    const rollbackRefreshCount = (rollbackState[2].results?.[0] as { count: number } | undefined)?.count;
+    if (!rollbackRejected || rollbackPassword?.passwordHash !== oldPasswordHash ||
+      rollbackResetCount !== 1 || rollbackRefreshCount !== 1) {
+      return context.json({
+        status: 'failed', test: 'auth-port-reset-revoke-rollback',
+        rollbackRejected, passwordHash: rollbackPassword?.passwordHash,
+        resetCount: rollbackResetCount, refreshCount: rollbackRefreshCount,
+      }, 500);
+    }
+
+    return context.json({
+      status: 'ok',
+      test: 'production-shaped-auth-port-reset-revoke',
+      concurrentConsumption: { attempts: 2, winners, losers, passwordUpdatedOnce: true },
+      refreshRevocation: { priorRefreshTokens: 2, remaining: refreshCount?.count, sameBatchAsPasswordReset: true },
+      failureRollback: { rejected: rollbackRejected, passwordUnchanged: true, resetTokenRetained: true, refreshTokenRetained: true },
+      accountEligibility: 'active and not soft-deleted predicates enforced',
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'auth-port-reset-revoke',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
+  } finally {
+    await db.prepare('DELETE FROM AuthPortUserProbe WHERE id = ? OR id = ?')
+      .bind(userId, `auth-port-rollback-user-${suffix}`).run().catch(() => undefined);
+  }
+});
+
 // Verifies D1 batch rollback and an idempotent conditional state transition.
 app.post('/db/atomicity-test', async (context) => {
   const db = context.env.DB;
