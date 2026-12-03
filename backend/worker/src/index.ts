@@ -4,6 +4,8 @@ import { Hono } from 'hono';
 import { createR2PresignedGetUrl } from './storage/r2-presigner';
 import { verifyFirebaseIdToken } from './auth/firebase-id-token';
 import { resolveCanonicalFirebaseUser } from './auth/canonical-user';
+import { createFirebaseAuthMiddleware } from './auth/firebase-auth-middleware';
+import type { FirebaseAuthVariables } from './auth/firebase-auth-middleware';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -3198,4 +3200,101 @@ app.post('/db/firebase-canonical-user-test', async (context) => {
     }
     await prisma.$disconnect();
   }
+});
+
+
+// Exercises strict Bearer parsing and middleware identity handoff with synthetic dependencies.
+app.post('/db/firebase-auth-middleware-test', async (context) => {
+  const authProbe = new Hono<{
+    Bindings: WorkerEnv;
+    Variables: FirebaseAuthVariables;
+  }>();
+  authProbe.use('*', createFirebaseAuthMiddleware<WorkerEnv>({
+    verifyToken: async (token, options) => {
+      if (token !== 'synthetic-valid-token' || options.projectId !== 'rentitease-worker-fixture') {
+        throw new Error('Synthetic token rejected');
+      }
+      return {
+        uid: 'synthetic-firebase-uid',
+        issuedAt: 1_800_000_000,
+        expiresAt: 1_800_003_600,
+      };
+    },
+    resolveUser: async (uid) => uid === 'synthetic-firebase-uid'
+      ? {
+          id: 'canonical-user-fixture-id',
+          fullName: 'Synthetic Canonical User',
+          email: 'synthetic@example.invalid',
+          role: 'OWNER',
+        }
+      : null,
+  }));
+  authProbe.get('/protected', (inner) => inner.json({
+    status: 'ok',
+    userId: inner.get('canonicalUser').id,
+    role: inner.get('canonicalUser').role,
+    firebaseUid: inner.get('firebaseIdentity').uid,
+  }));
+
+  const env: WorkerEnv = {
+    DB: context.env.DB,
+    FIREBASE_PROJECT_ID: 'rentitease-worker-fixture',
+  };
+  const missing = await authProbe.request('/protected', {}, env);
+  const malformed = await authProbe.request('/protected', {
+    headers: { Authorization: 'Bearer token extra' },
+  }, env);
+  const wrongScheme = await authProbe.request('/protected', {
+    headers: { Authorization: 'Basic synthetic-valid-token' },
+  }, env);
+  const invalid = await authProbe.request('/protected', {
+    headers: { Authorization: 'Bearer invalid-token' },
+  }, env);
+  const success = await authProbe.request('/protected', {
+    headers: { Authorization: 'Bearer synthetic-valid-token' },
+  }, env);
+  const successBody = await success.json() as {
+    status?: string;
+    userId?: string;
+    role?: string;
+    firebaseUid?: string;
+  };
+
+  const valid =
+    missing.status === 401 &&
+    malformed.status === 401 &&
+    wrongScheme.status === 401 &&
+    invalid.status === 401 &&
+    success.status === 200 &&
+    successBody.status === 'ok' &&
+    successBody.userId === 'canonical-user-fixture-id' &&
+    successBody.role === 'OWNER' &&
+    successBody.firebaseUid === 'synthetic-firebase-uid';
+
+  if (!valid) {
+    return context.json({
+      status: 'failed',
+      test: 'firebase-auth-middleware',
+      statuses: {
+        missing: missing.status,
+        malformed: malformed.status,
+        wrongScheme: wrongScheme.status,
+        invalid: invalid.status,
+        success: success.status,
+      },
+      successBody,
+    }, 500);
+  }
+
+  return context.json({
+    status: 'ok',
+    test: 'firebase-auth-middleware',
+    missingBearerRejected: 'verified',
+    malformedBearerRejected: 'verified',
+    wrongSchemeRejected: 'verified',
+    invalidTokenRejected: 'verified',
+    canonicalIdentityAttached: 'verified',
+    canonicalRoleAttached: 'verified',
+    syntheticVerifierOnly: true,
+  });
 });
