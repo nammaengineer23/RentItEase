@@ -185,6 +185,15 @@ jobs:
           grep -q '"mailDeliveryRejected":true' /tmp/forgot-password-mail-failure.json
           grep -q '"tokenRemainsPersistedAfterMailFailure":true' /tmp/forgot-password-mail-failure.json
 
+          guarded_write_contract_status=$(curl --silent --show-error --output /tmp/guarded-write-contract.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-port-guarded-write-contract-test)
+          cat /tmp/guarded-write-contract.json
+          test "$guarded_write_contract_status" = "200"
+          grep -q '"status":"ok"' /tmp/guarded-write-contract.json
+          grep -q '"execution":"direct D1Database.batch; isolated synthetic fixtures only"' /tmp/guarded-write-contract.json
+          grep -q '"eligibleChanges":\[1,1,1\]' /tmp/guarded-write-contract.json
+          grep -q '"ineligibleChanges":\[\[0,0,0\],\[0,0,0\]\]' /tmp/guarded-write-contract.json
+          grep -q '"ineligibleStateUnchanged":true' /tmp/guarded-write-contract.json
+          grep -q 'production eligibility policy remains unapproved' /tmp/guarded-write-contract.json
           forgot_password_replacement_failure_status=$(curl --silent --show-error --output /tmp/forgot-password-replacement-failure.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-port-forgot-password-replacement-failure-test)
           cat /tmp/forgot-password-replacement-failure.json
           test "$forgot_password_replacement_failure_status" = "200"
