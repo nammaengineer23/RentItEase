@@ -36,3 +36,9 @@ It does not prove NestJS service compatibility or D1/Prisma correctness.
 The prototype includes `src/storage/r2-presigner.ts` for short-lived, S3-compatible R2 GET URL signing using the Workers Web Crypto API. The local probe uses synthetic credentials only. The presigner is not mounted as a public media endpoint and must only be called after the caller has verified property ownership or listing visibility. Do not add public bucket access or store the generated URL as the durable media identity; D1 stores the private object key.
 
 Live R2 configuration and secrets are intentionally absent. Do not place access keys in `wrangler.jsonc` or source control; configure them as Worker secrets only after staging authorization and upload flows are implemented and approved.
+
+## Firebase ID token verification boundary
+
+The Worker now contains src/auth/firebase-id-token.ts. It verifies Firebase Authentication ID tokens using Google's fixed Secure Token JWKS endpoint and Web Crypto RS256. It validates the key ID and algorithm, RSA signature, Firebase issuer and project audience, subject, expiry, issued-at and auth-time claims, and optional email claim types. It does not accept a client-selected key URL or algorithm and has no unsigned fallback. The Worker test uses a generated synthetic RSA keypair and injected JWKS response; it never contacts Firebase or uses a production token.
+
+The verifier is not yet wired to an application route. Before use, bind the project ID from deployment-specific Worker configuration, add strict Bearer-token extraction, and map verified Firebase uid to the canonical D1 User via the firebaseUid mapping. Never trust email alone as account identity. Add revocation/disabled-user policy and rate limits before exposing authenticated routes. A verified Firebase identity alone does not authorize access to a Property or its R2 object.
