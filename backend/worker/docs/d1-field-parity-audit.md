@@ -210,3 +210,15 @@ A migration-by-migration review of 0013–0015 found that storage-class enforcem
 - UserDevice, RefreshToken, PasswordResetToken and OtpCode have no numeric scalar fields requiring this particular Int/Boolean review, but their unique constraints, FK actions and nullable metadata still need migration-level parity verification.
 
 The audit scope must therefore include every canonical migration, not just the Property aggregate. Build a field inventory from the canonical Prisma schema and compare each D1 column's SQLite affinity, typeof() behavior, nullability, signed 32-bit range where Prisma Int is used, and Boolean storage semantics. For each candidate CHECK, test the actual D1 migration runner with raw SQL; a membership CHECK alone may accept a REAL value numerically equal to 0 or 1. Do not add arbitrary domain ranges absent canonical DTO/service rules.
+
+
+## Additional canonical User and Property Boolean gaps
+
+Reviewing migrations 0011 and 0017 alongside the earlier 0013–0015 pass expands the findings:
+
+- User.isActive has CHECK membership in (0,1), but no explicit typeof(value) = 'integer' requirement. Test REAL 0.0/1.0 and nonnumeric storage classes with raw SQL in D1.
+- Property.priceNegotiable, dailyRentEnabled, parking, petFriendly, isAvailable and isVerified are declared BOOLEAN without any SQL CHECK. roadAccess is nullable and also has no Boolean-domain CHECK. All must preserve Boolean scalar semantics; roadAccess must continue accepting NULL.
+- Property monetary and coordinate integer-backed columns have existing numeric range checks but do not uniformly assert integer storage class. The previously documented typeof() checks remain required.
+- AppFeedback.rating requires SQLite integer storage and signed 32-bit bounds, but no unapproved rating business range should be added.
+
+This makes the outstanding scalar parity set explicit across migrations 0011–0019: User.isActive; UserSettings flags; Notification.isRead; OtpCode.isUsed; Property Boolean, Int, BigInt-backed and coordinate fields; PropertyImage.isPrimary/displayOrder; and AppFeedback.rating. Treat this as a probe inventory, not proof that a particular D1 SQLite build accepts each suspect value. Raw SQL experiments in the actual Wrangler local D1 runner are required before designing CHECK changes.
