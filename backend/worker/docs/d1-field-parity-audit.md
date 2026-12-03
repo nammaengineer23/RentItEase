@@ -222,3 +222,31 @@ Reviewing migrations 0011 and 0017 alongside the earlier 0013–0015 pass expand
 - AppFeedback.rating requires SQLite integer storage and signed 32-bit bounds, but no unapproved rating business range should be added.
 
 This makes the outstanding scalar parity set explicit across migrations 0011–0019: User.isActive; UserSettings flags; Notification.isRead; OtpCode.isUsed; Property Boolean, Int, BigInt-backed and coordinate fields; PropertyImage.isPrimary/displayOrder; and AppFeedback.rating. Treat this as a probe inventory, not proof that a particular D1 SQLite build accepts each suspect value. Raw SQL experiments in the actual Wrangler local D1 runner are required before designing CHECK changes.
+
+
+## JSON scalar parity in AdminAuditLog (additional blocker)
+
+A further migration-level comparison of PostgreSQL `AdminAuditLog` and D1
+migration `0016_create_admin_audit_log.sql` found a JSON validity gap:
+
+- Canonical PostgreSQL fields `before` and `after` are nullable Prisma
+  `Json?` fields backed by PostgreSQL `JSONB`. PostgreSQL rejects malformed
+  JSON values at the database boundary.
+- The D1 migration declares these columns `JSONB`, but SQLite type affinity
+  does not itself validate JSON syntax. There is no `json_valid()` CHECK on
+  either nullable column.
+- Prisma-generated writes should serialize valid JSON, but direct SQL or an
+  alternate repository path could store malformed text unless the D1 schema
+  enforces validity.
+
+Before treating AdminAuditLog as scalar-parity complete, probe
+`json_valid()` availability and behavior in the actual Wrangler local D1
+engine, then verify that a nullable-aware CHECK
+(`column IS NULL OR json_valid(column)`) accepts SQL NULL, JSON objects,
+arrays, strings, numbers, booleans and JSON null while rejecting malformed
+JSON. Preserve the existing nullable semantics and all audit rows. Do not
+rewrite or normalize historical JSON during a future rebuild.
+
+This is a static schema finding; it has not yet been verified against the
+actual local D1 engine. It does not establish that a live route permits
+arbitrary raw SQL writes.
