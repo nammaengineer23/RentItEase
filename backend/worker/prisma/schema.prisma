@@ -403,7 +403,7 @@ enum PropertyImageSection {
 // Persist only the private R2 object identity, never a public media URL.
 model PropertyImage {
   id           String               @id @default(cuid())
-  objectKey    String
+  objectKey    String               @unique
   isPrimary    Boolean              @default(false)
   displayOrder Int                  @default(0)
   propertyId   String
