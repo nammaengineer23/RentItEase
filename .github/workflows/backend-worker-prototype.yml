@@ -545,6 +545,17 @@ jobs:
           grep -q '"renameRewritesChildForeignKeyToBackup":true' /tmp/foreign-key-rebuild.json
           grep -q '"renameThenDropBackupCausesCascadeLoss":true' /tmp/foreign-key-rebuild.json
           grep -q '"syntheticTablesOnly":true' /tmp/foreign-key-rebuild.json
+
+          shadow_rebuild_status=$(curl --silent --show-error --output /tmp/foreign-key-shadow-rebuild.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/foreign-key-shadow-rebuild-test)
+          cat /tmp/foreign-key-shadow-rebuild.json
+          test "$shadow_rebuild_status" = "200"
+          grep -q '"status":"ok"' /tmp/foreign-key-shadow-rebuild.json
+          grep -q '"test":"d1-foreign-key-shadow-graph-rebuild"' /tmp/foreign-key-shadow-rebuild.json
+          grep -q '"shadowRowsCopied":true' /tmp/foreign-key-shadow-rebuild.json
+          grep -q '"originalChildrenDroppedBeforeParent":true' /tmp/foreign-key-shadow-rebuild.json
+          grep -q '"externalAndParentForeignKeysPreserved":true' /tmp/foreign-key-shadow-rebuild.json
+          grep -q '"foreignKeyCheckClean":true' /tmp/foreign-key-shadow-rebuild.json
+          grep -q '"syntheticTablesOnly":true' /tmp/foreign-key-shadow-rebuild.json
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8787/not-a-route)" = "404"
 
           # A normal Worker start must not expose diagnostics or synthetic test routes.
