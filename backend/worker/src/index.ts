@@ -7,6 +7,7 @@ import { resolveCanonicalFirebaseUser } from './auth/canonical-user';
 import { createFirebaseAuthMiddleware } from './auth/firebase-auth-middleware';
 import type { FirebaseAuthVariables } from './auth/firebase-auth-middleware';
 import { checkFirebaseAccountStatus, FirebaseAccountStatusUnavailableError } from './auth/firebase-account-status';
+import { verifyRentItEaseAccessToken } from './auth/application-access-jwt';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -2294,6 +2295,118 @@ app.post('/db/prisma-admin-audit-log-test', async (context) => {
     if (auditId) await prisma.adminAuditLog.delete({ where: { id: auditId } }).catch(() => undefined);
     await prisma.$disconnect();
   }
+});
+
+
+function encodeJwtPart(value: unknown): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(value));
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+}
+
+async function createSyntheticApplicationJwt(
+  claims: Record<string, unknown>,
+  secret: string,
+  algorithm = 'HS256',
+): Promise<string> {
+  const header = encodeJwtPart({ alg: algorithm, typ: 'JWT' });
+  const payload = encodeJwtPart(claims);
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const signature = await crypto.subtle.sign(
+    'HMAC',
+    key,
+    new TextEncoder().encode(header + '.' + payload),
+  );
+  let binary = '';
+  for (const byte of new Uint8Array(signature)) binary += String.fromCharCode(byte);
+  const encodedSignature = btoa(binary).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  return header + '.' + payload + '.' + encodedSignature;
+}
+
+// Exercises the NestJS-issued application access-token contract using synthetic JWTs only.
+app.post('/db/application-access-jwt-test', async (context) => {
+  const secret = 'synthetic-worker-access-secret-at-least-32-bytes';
+  const now = 1_800_000_000;
+  const baseClaims = {
+    sub: 'synthetic-canonical-user-id',
+    email: 'synthetic@example.invalid',
+    iat: now - 30,
+    exp: now + 870,
+  };
+  const validToken = await createSyntheticApplicationJwt(baseClaims, secret);
+  const valid = await verifyRentItEaseAccessToken(validToken, { secret, nowSeconds: now });
+
+  let tamperedSignatureRejected = false;
+  try {
+    const parts = validToken.split('.');
+    await verifyRentItEaseAccessToken(parts[0] + '.' + parts[1] + '.' + (parts[2].startsWith('A') ? 'B' : 'A') + parts[2].slice(1), { secret, nowSeconds: now });
+  } catch { tamperedSignatureRejected = true; }
+
+  const expiredToken = await createSyntheticApplicationJwt({ ...baseClaims, exp: now }, secret);
+  let expiredRejected = false;
+  try { await verifyRentItEaseAccessToken(expiredToken, { secret, nowSeconds: now }); }
+  catch { expiredRejected = true; }
+
+  const futureToken = await createSyntheticApplicationJwt({ ...baseClaims, nbf: now + 1 }, secret);
+  let notBeforeRejected = false;
+  try { await verifyRentItEaseAccessToken(futureToken, { secret, nowSeconds: now }); }
+  catch { notBeforeRejected = true; }
+
+  const wrongAlgorithmToken = await createSyntheticApplicationJwt(baseClaims, secret, 'RS256');
+  let wrongAlgorithmRejected = false;
+  try { await verifyRentItEaseAccessToken(wrongAlgorithmToken, { secret, nowSeconds: now }); }
+  catch { wrongAlgorithmRejected = true; }
+
+  const refreshSecretToken = await createSyntheticApplicationJwt(baseClaims, secret + '-refresh');
+  let refreshSecretRejected = false;
+  try { await verifyRentItEaseAccessToken(refreshSecretToken, { secret, nowSeconds: now }); }
+  catch { refreshSecretRejected = true; }
+
+  let missingEmailRejected = false;
+  try {
+    const token = await createSyntheticApplicationJwt({ ...baseClaims, email: undefined }, secret);
+    await verifyRentItEaseAccessToken(token, { secret, nowSeconds: now });
+  } catch { missingEmailRejected = true; }
+
+  const checks = valid.userId === baseClaims.sub &&
+    valid.email === baseClaims.email &&
+    valid.issuedAt === baseClaims.iat &&
+    valid.expiresAt === baseClaims.exp &&
+    tamperedSignatureRejected && expiredRejected && notBeforeRejected &&
+    wrongAlgorithmRejected && refreshSecretRejected && missingEmailRejected;
+
+  if (!checks) {
+    return context.json({
+      status: 'failed',
+      test: 'application-access-jwt',
+      identity: valid,
+      tamperedSignatureRejected,
+      expiredRejected,
+      notBeforeRejected,
+      wrongAlgorithmRejected,
+      refreshSecretRejected,
+      missingEmailRejected,
+    }, 500);
+  }
+  return context.json({
+    status: 'ok',
+    test: 'application-access-jwt',
+    nestJsHs256ContractAccepted: 'verified',
+    signatureTamperingRejected: 'verified',
+    expiredTokenRejected: 'verified',
+    futureNotBeforeRejected: 'verified',
+    algorithmConfusionRejected: 'verified',
+    refreshSecretTokenRejected: 'verified',
+    malformedClaimsRejected: 'verified',
+    syntheticTokensOnly: true,
+  });
 });
 
 app.notFound((context) => context.json({ status: 'not_found' }, 404));
