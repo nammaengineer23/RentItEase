@@ -120,3 +120,38 @@ The next safe unit is a transaction inventory of the NestJS service layer, ident
 ## Safety boundary
 
 This document is a design artifact only. No PostgreSQL schema or migration is modified; no D1 database is provisioned; no production data, secrets, API routes, DNS, or deployment is changed.
+
+## 8. Canonical Property model review (schema not yet approved)
+
+The source PostgreSQL Property model has been inspected. Its complete scalar field inventory is:
+
+- Identity/content: id (CUID), title, description.
+- Financial: price Decimal(10,2), nullable askingPrice Decimal(12,2), priceNegotiable, nullable dailyRent Decimal(10,2), dailyRentEnabled, securityDeposit Decimal(10,2).
+- Transaction/lease: transactionType (RENT, LEASE, SALE, SITE_RENT, SITE_LEASE, SITE_SALE), nullable leaseTermMonths, nullable leaseRenewalTerms.
+- Land/site: nullable landArea Float, nullable landAreaUnit, nullable siteFrontage Float, nullable siteFacing, nullable roadAccess, nullable zoning, nullable layoutApprovalDetails, nullable surveyReference.
+- Document review: documentReviewStatus (NOT_SUBMITTED, SUBMITTED, UNDER_REVIEW, VERIFIED, REJECTED).
+- Location: address, city, state, country, pincode, nullable landmark, nullable locality, nullable latitude Decimal(9,6), nullable longitude Decimal(9,6).
+- Residential/property attributes: bedrooms, bathrooms, balconies default 0, floor default 0, totalFloors default 0, area Float, propertyType (APARTMENT, HOUSE, LAND, VILLA, STUDIO, ROOM, PG), furnishing (UNFURNISHED, SEMI_FURNISHED, FULLY_FURNISHED), parking, petFriendly.
+- Publication/lifecycle: isAvailable default true, isVerified default false, lifecycleStatus (DRAFT, SUBMITTED, VERIFIED, PUBLISHED, BOOKED, OCCUPIED, UNAVAILABLE, ARCHIVED), displayOrder default 0, viewCount default 0.
+- Ownership/timestamps/media references: required ownerId, createdAt, updatedAt, nullable videoUrl, nullable videoPublicId.
+
+The source model indexes must be retained:
+- dailyRentEnabled
+- (transactionType, isAvailable, createdAt)
+- (transactionType, city, isAvailable)
+- (isVerified, isAvailable, createdAt)
+- (isVerified, isAvailable, city, createdAt)
+- (ownerId, createdAt)
+- (latitude, longitude, isVerified, isAvailable)
+
+The enum values above are copied from the reviewed PostgreSQL schema. D1 CHECK constraints must use exactly those values; adding or removing values requires explicit schema review.
+
+### Property schema blockers before migration 0017
+
+1. Decimal representation remains unresolved. Do not create Property financial columns as SQLite REAL. The source includes Decimal(10,2), Decimal(12,2), and Decimal(9,6) coordinates. Approve one exact representation and test comparison, ordering, range, round-trip, serialization, and Razorpay conversion before implementing this model.
+2. Relation graph is staged. The first Property unit can introduce only the owner relation and Amenity join; Booking, Conversation, Favorite, Lease, PremiumListing, PropertyVisit, Review, SocialMarketingConsent, SocialMediaPost, PropertyEnquiry, PropertyTermsAcceptance, and PropertyImage must be introduced with their own complete model slices and exact User/Property back-relations. Do not create dangling or probe-only replacements for production relations.
+3. Private media representation is not a URL migration. PropertyImage and video references must resolve to private R2 object keys/references; signed URLs are issued only after authorization. Keep the existing user-facing API contract separate from persisted object identity.
+4. Submission acceptance is append-only. PropertyTermsAcceptance must record owner, property, terms version, and acceptance time for every submission and resubmission. It must not be overwritten as a single mutable property flag.
+5. Lifecycle defaults differ by creation path. Preserve PostgreSQL model defaults in schema, but the Worker create repository must explicitly create server-controlled drafts as unavailable and unverified, and only move to SUBMITTED after required backend terms acceptance and validation.
+
+No Property table or relation is added in this review step. The next implementation decision is approval of the exact decimal/coordinate representation and then a narrowly scoped Property + PropertyAmenity migration with local D1 tests.
