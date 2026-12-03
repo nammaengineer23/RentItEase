@@ -298,6 +298,19 @@ jobs:
           grep -q '"refreshSecretTokenRejected":"verified"' /tmp/application-access-jwt.json
           grep -q '"malformedClaimsRejected":"verified"' /tmp/application-access-jwt.json
           grep -q '"syntheticTokensOnly":true' /tmp/application-access-jwt.json
+          application_jwt_middleware_status=$(curl --silent --show-error --output /tmp/application-jwt-middleware.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/application-jwt-middleware-test)
+          cat /tmp/application-jwt-middleware.json
+          test "$application_jwt_middleware_status" = "200"
+          grep -q '"status":"ok"' /tmp/application-jwt-middleware.json
+          grep -q '"missingBearerRejected":true' /tmp/application-jwt-middleware.json
+          grep -q '"missingSecretFailsClosed":true' /tmp/application-jwt-middleware.json
+          grep -q '"malformedTokenRejected":true' /tmp/application-jwt-middleware.json
+          grep -q '"activeCanonicalUserAccepted":true' /tmp/application-jwt-middleware.json
+          grep -q '"canonicalEmailUsed":true' /tmp/application-jwt-middleware.json
+          grep -q '"tokenRoleIgnored":true' /tmp/application-jwt-middleware.json
+          grep -q '"inactiveCanonicalUserRejected":true' /tmp/application-jwt-middleware.json
+          grep -q '"databaseOutageFailsClosed":true' /tmp/application-jwt-middleware.json
+          grep -q '"syntheticOnly":true' /tmp/application-jwt-middleware.json
           grep -q '"canonicalRoleAttached":"verified"' /tmp/firebase-auth-middleware.json
           grep -q '"syntheticVerifierOnly":true' /tmp/firebase-auth-middleware.json
           user_scalars_status=$(curl --silent --show-error --output /tmp/user-scalars.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-scalars-test)
