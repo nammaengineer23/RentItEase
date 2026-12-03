@@ -153,3 +153,70 @@ model PasswordResetTokenProbe {
 
   @@index([userId])
 }
+
+
+// Production-shaped auth-port fixtures. These mirror the relevant production
+// User, RefreshToken, and PasswordResetToken scalar fields and constraints;
+// they remain isolated from the minimal compatibility fixtures above.
+enum AuthPortUserRoleProbe {
+  USER
+  OWNER
+  ADMIN
+}
+
+enum AuthPortOwnerRequestStatusProbe {
+  NONE
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model AuthPortUserProbe {
+  id                       String                       @id @default(uuid())
+  fullName                 String
+  email                    String                       @unique
+  firebaseUid              String?                      @unique
+  phone                    String?                      @unique
+  role                     AuthPortUserRoleProbe        @default(USER)
+  ownerRequestStatus       AuthPortOwnerRequestStatusProbe @default(NONE)
+  ownerRequestedAt         DateTime?
+  ownerReviewedAt          DateTime?
+  createdAt                DateTime                     @default(now())
+  updatedAt                DateTime                     @updatedAt
+  deletedAt                DateTime?
+  passwordHash             String
+  isActive                 Boolean                      @default(true)
+  photoUrl                 String?
+  refreshTokens            AuthPortRefreshTokenProbe[]
+  passwordResetTokens      AuthPortPasswordResetTokenProbe[]
+
+  @@index([ownerRequestStatus])
+}
+
+model AuthPortRefreshTokenProbe {
+  id          String            @id @default(uuid())
+  expiresAt   DateTime
+  userId      String
+  createdAt   DateTime          @default(now())
+  hashedToken String
+  browser     String?
+  deviceId    String?
+  deviceName  String?
+  ipAddress   String?
+  lastUsedAt  DateTime?
+  platform    String?
+  user        AuthPortUserProbe @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model AuthPortPasswordResetTokenProbe {
+  id        String            @id @default(cuid())
+  token     String            @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime          @default(now())
+  user      AuthPortUserProbe @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
