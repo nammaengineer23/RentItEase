@@ -2695,3 +2695,179 @@ app.post('/db/prisma-property-terms-acceptance-test', async (context) => {
     await prisma.$disconnect();
   }
 });
+
+
+// Verifies PropertyImage stores private R2 object keys rather than public URLs.
+app.post('/db/prisma-property-image-test', async (context) => {
+  const prisma = new PrismaClient({
+    adapter: new PrismaD1(context.env.DB as never),
+  });
+  let ownerId: string | undefined;
+  let propertyId: string | undefined;
+
+  try {
+    const owner = await prisma.user.create({
+      data: {
+        fullName: 'Property Image Fixture Owner',
+        email: `property-image-owner-${crypto.randomUUID()}@example.invalid`,
+        passwordHash: 'non-production-fixture-hash',
+      },
+    });
+    ownerId = owner.id;
+
+    const property = await prisma.property.create({
+      data: {
+        title: 'Private R2 Image Fixture',
+        description: 'Isolated property image metadata fixture',
+        pricePaise: BigInt('100000'),
+        securityDepositPaise: BigInt('100000'),
+        transactionType: 'RENT',
+        address: '3 D1 Fixture Road',
+        city: 'Bengaluru',
+        state: 'Karnataka',
+        country: 'India',
+        pincode: '560001',
+        bedrooms: 1,
+        bathrooms: 1,
+        area: 600,
+        propertyType: 'APARTMENT',
+        furnishing: 'UNFURNISHED',
+        owner: { connect: { id: ownerId } },
+        isAvailable: false,
+        isVerified: false,
+      },
+    });
+    propertyId = property.id;
+
+    const first = await prisma.propertyImage.create({
+      data: {
+        objectKey: `properties/${propertyId}/fixture-front-${crypto.randomUUID()}.webp`,
+        propertyId,
+        isPrimary: true,
+        displayOrder: 0,
+        section: 'EXTERIOR',
+      },
+    });
+    const second = await prisma.propertyImage.create({
+      data: {
+        objectKey: `properties/${propertyId}/fixture-bedroom-${crypto.randomUUID()}.webp`,
+        propertyId,
+        isPrimary: false,
+        displayOrder: 1,
+        section: 'BEDROOM',
+      },
+    });
+
+    let duplicateObjectKeyRejected = false;
+    try {
+      await prisma.propertyImage.create({
+        data: {
+          objectKey: first.objectKey,
+          propertyId,
+          section: 'OTHER',
+        },
+      });
+    } catch {
+      duplicateObjectKeyRejected = true;
+    }
+
+    let invalidSectionRejected = false;
+    try {
+      await context.env.DB.prepare(
+        'UPDATE "PropertyImage" SET "section" = ? WHERE "id" = ?',
+      ).bind('NOT_A_SECTION', first.id).run();
+    } catch {
+      invalidSectionRejected = true;
+    }
+
+    const images = await prisma.propertyImage.findMany({
+      where: { propertyId },
+      orderBy: [{ displayOrder: 'asc' }, { createdAt: 'asc' }],
+    });
+    const related = await prisma.property.findUnique({
+      where: { id: propertyId },
+      include: { images: true },
+    });
+    const index = await context.env.DB.prepare(
+      'SELECT name FROM sqlite_master WHERE type = ? AND name = ?',
+    ).bind('index', 'PropertyImage_propertyId_displayOrder_idx')
+      .first<{ name: string }>();
+    const columns = await context.env.DB.prepare(
+      'PRAGMA table_info("PropertyImage")',
+    ).all<{ name: string }>();
+    const columnNames = (columns.results ?? []).map((column) => column.name);
+
+    const metadataVerified =
+      images.length === 2 &&
+      images[0]?.id === first.id &&
+      images[1]?.id === second.id &&
+      images[0]?.objectKey.startsWith(`properties/${propertyId}/`) === true &&
+      images[1]?.objectKey.startsWith(`properties/${propertyId}/`) === true &&
+      images[0]?.section === 'EXTERIOR' &&
+      images[1]?.section === 'BEDROOM' &&
+      images[0]?.isPrimary === true &&
+      images[1]?.isPrimary === false &&
+      related?.images.length === 2;
+    const noPublicUrlColumns =
+      !columnNames.includes('imageUrl') &&
+      !columnNames.includes('publicId') &&
+      columnNames.includes('objectKey');
+
+    if (
+      !metadataVerified ||
+      !duplicateObjectKeyRejected ||
+      !invalidSectionRejected ||
+      !index ||
+      !noPublicUrlColumns
+    ) {
+      return context.json({
+        status: 'failed',
+        test: 'property-image-private-object-key',
+        metadataVerified,
+        duplicateObjectKeyRejected,
+        invalidSectionRejected,
+        indexPresent: Boolean(index),
+        columnNames,
+      }, 500);
+    }
+
+    await prisma.property.delete({ where: { id: propertyId } });
+    propertyId = undefined;
+    const imagesAfterPropertyDelete = await prisma.propertyImage.count({
+      where: { propertyId: property.id },
+    });
+    if (imagesAfterPropertyDelete !== 0) {
+      return context.json({
+        status: 'failed',
+        test: 'property-image-cascade',
+        remaining: imagesAfterPropertyDelete,
+      }, 500);
+    }
+
+    return context.json({
+      status: 'ok',
+      model: 'PropertyImage',
+      privateR2ObjectKeyStored: 'verified',
+      publicUrlColumnsAbsent: 'verified',
+      sourceImageSections: 'verified',
+      primaryAndDisplayOrder: 'verified',
+      uniqueObjectKey: 'verified',
+      propertyDisplayOrderIndex: 'verified',
+      ownerPropertyRelationAndCascade: 'verified',
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      model: 'PropertyImage',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
+  } finally {
+    if (propertyId) {
+      await prisma.property.delete({ where: { id: propertyId } }).catch(() => undefined);
+    }
+    if (ownerId) {
+      await prisma.user.delete({ where: { id: ownerId } }).catch(() => undefined);
+    }
+    await prisma.$disconnect();
+  }
+});
