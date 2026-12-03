@@ -176,3 +176,52 @@ A full indexed GitHub code-search attempt for transactions/raw SQL/write helpers
 5. **Media lifecycle:** coordinate R2 object state and DB references with durable reconciliation.
 
 No implementation or schema change is authorized by this inventory.
+
+## 11. Follow-up service inspection: booking, payments, auth, property submission and settings
+
+### Booking lifecycle
+
+- Booking creation inserts a booking and conditionally transitions the property from PUBLISHED/available to BOOKED/unavailable inside a Serializable transaction. The conditional property update count is checked; a failed transition aborts the booking.
+- Several later booking transitions use conditional `updateMany` predicates and then update property availability in separate statements in some paths. Each path must be checked for whether it is wrapped in a transaction; a conditional booking transition followed by a failed property update must not leave inconsistent state.
+- Existing-booking preflight reads are not sufficient as concurrency controls by themselves. Preserve the database uniqueness/active-property constraints and test competing booking attempts.
+
+### Payments and Razorpay webhooks
+
+- Payment success processing pairs payment SUCCESS, booking PAID, property unavailable and invoice upsert inside one PostgreSQL interactive transaction.
+- Webhook event insertion and its final `processedAt` update currently surround that business transaction as separate writes. A crash after business state commits but before marking the webhook processed is a replay scenario; the event handling must be idempotent and use a D1-safe claim/receipt design.
+- Payment order creation is an external Razorpay call and cannot participate in a D1 transaction. Persisted order state and reconciliation must cover failures between provider order creation and local persistence.
+- Keep amount/currency/signature validation and unique Razorpay event/order/payment identifiers. Never treat a D1 batch as a transaction with Razorpay.
+
+### Membership and invoices
+
+- Membership creation and invoice insertion are paired in one transaction in one path; payment confirmation pairs membership update and invoice upsert in another.
+- A separate order/payment path calls Razorpay and then writes membership state separately. Review that failure window and idempotency before moving it.
+- Membership limits/active-plan checks require guarded writes or a serialization strategy; application preflight alone is race-prone.
+
+### Auth refresh rotation
+
+- Refresh rotation uses a PostgreSQL row lock on User, reads and bcrypt-compares stored refresh hashes, conditionally consumes the matched token, then inserts the replacement token in one interactive transaction.
+- D1 must replace `SELECT ... FOR UPDATE` with a compare-and-swap/guarded-write design that serializes competing refreshes and password changes. Keep token hash verification in application code, expiry strictness, current-account eligibility checks, and exactly-one-consumption behavior.
+- OTP challenge replacement also uses separate delete and create operations in the inspected auth service; preserve old challenge if replacement creation fails, or adopt a single atomic D1 batch.
+
+### Property submission and amenities
+
+- Property submission requires accepted terms, ownership, DRAFT lifecycle and at least one image. It writes an append-only PropertyTermsAcceptance, transitions the property to SUBMITTED/unavailable/unverified, and calls admin push notification creation with the same Prisma transaction client. D1 implementation must keep acceptance + state transition + notification/outbox enqueue atomic; acceptance is required again on every resubmission.
+- Property amenity replacement currently performs `deleteMany` followed by `createMany(skipDuplicates)` as separate Prisma operations, not in one transaction in the inspected method. This creates a partial-update window if insertion fails. Treat as a confirmed atomicity gap to fix before D1 migration: use one D1 batch or a safe replacement strategy, with FK/duplicate tests.
+- Property update contains nested relation replacement operations; audit nested writes separately from explicit Prisma helper calls.
+
+### Account deletion and media
+
+- Account deletion anonymizes the user and removes selected dependent records in one PostgreSQL transaction; owned property object IDs are gathered separately for storage cleanup. Preserve the ordering and reconciliation contract so DB anonymization/deletion cannot leave orphaned private R2 objects or delete objects still referenced by retained records.
+- Message anonymization, social consent revocation, token/device cleanup and user anonymization are part of the same DB unit. Keep retention/legal records outside casual cascade deletion.
+
+## 12. Additional D1 blockers confirmed
+
+1. Booking state transition and property availability must remain consistent under concurrent booking/payment/cancel operations.
+2. Razorpay webhook receipt, business state and processed marker need replay-safe idempotency across crash boundaries.
+3. Auth refresh rotation needs a D1 compare-and-swap replacement for PostgreSQL row locking.
+4. Property submission acceptance + lifecycle + admin outbox enqueue must be one atomic database operation.
+5. Property amenity replacement is currently a two-call non-atomic delete/create sequence and should be corrected in the existing PostgreSQL implementation before porting.
+6. OTP challenge replacement and external Razorpay order creation need explicit failure/reconciliation semantics.
+
+These findings are source inspections, not a complete audit of every method in each file.
