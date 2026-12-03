@@ -81,3 +81,20 @@ the Worker schema and remain blockers for their corresponding domains.
    application compatibility.
 5. Keep all tests local and synthetic. No PostgreSQL production/staging schema,
    D1 instance, R2 bucket, or API traffic was changed by this audit.
+
+## Attribute and index comparison (static)
+
+A second static pass compared Prisma field-attribute text and model-level
+attributes for the shared models:
+
+- No attribute-text differences were found on fields whose names and types are
+  shared between the two schemas.
+- No differing model-level attributes were found except the Property geospatial
+  index, which intentionally uses Worker coordinate columns:
+  PostgreSQL `@@index([latitude, longitude, isVerified, isAvailable])`;
+  Worker `@@index([latitudeMicrodegrees, longitudeMicrodegrees, isVerified, isAvailable])`.
+- This does not compare the actual SQL index definitions emitted by Prisma or
+  D1, nor does it validate SQLite query plans or index usefulness.
+- The PostgreSQL `@db.Decimal(...)` precision annotations are absent by design
+  because the Worker schema uses integer paise/microdegree representations;
+  these conversions still require boundary and round-trip tests.
