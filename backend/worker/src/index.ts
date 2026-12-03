@@ -533,6 +533,58 @@ app.post('/db/prisma-canonical-user-test', async (context) => {
 
 // Exercises the canonical Amenity lookup table before introducing Property FKs.
 
+
+app.post('/db/prisma-user-notification-relations-test', async (context) => {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  const userId = crypto.randomUUID();
+  const email = `user-notification-${userId}@fixture.invalid`;
+  const token = `synthetic-device-token-${userId}`;
+  try {
+    const user = await prisma.user.create({
+      data: {
+        id: userId, fullName: 'Notification Fixture', email,
+        passwordHash: 'synthetic-fixture-hash',
+        devices: { create: [{ token, platform: 'android' }, { token: `${token}-secondary` }] },
+        notifications: { create: [
+          { title: 'Fixture notification', message: 'Synthetic message' },
+          { title: 'Fixture visit', message: 'Synthetic visit', type: 'VISIT_REQUEST', relatedId: 'fixture-related-id' },
+        ] },
+      },
+      include: { devices: true, notifications: true },
+    });
+    const deviceDefaults = user.devices.length === 2
+      && user.devices.every(d => d.id && d.createdAt instanceof Date && d.updatedAt instanceof Date);
+    const notificationDefaults = user.notifications.length === 2
+      && user.notifications.every(n => n.isRead === false && n.type)
+      && user.notifications.some(n => n.type === 'GENERAL')
+      && user.notifications.some(n => n.type === 'VISIT_REQUEST');
+    let duplicateTokenRejected = false;
+    try {
+      await prisma.userDevice.create({ data: { userId, token } });
+    } catch { duplicateTokenRejected = true; }
+    const duplicateTokenOwnerCount = await prisma.userDevice.count({ where: { token } });
+    await prisma.user.delete({ where: { id: userId } });
+    const [devicesAfterDelete, notificationsAfterDelete, userAfterDelete] = await Promise.all([
+      prisma.userDevice.count({ where: { userId } }),
+      prisma.notification.count({ where: { userId } }),
+      prisma.user.count({ where: { id: userId } }),
+    ]);
+    const cascadeVerified = devicesAfterDelete === 0 && notificationsAfterDelete === 0 && userAfterDelete === 0;
+    if (!deviceDefaults || !notificationDefaults || !duplicateTokenRejected
+      || duplicateTokenOwnerCount !== 1 || !cascadeVerified) {
+      return context.json({ status: 'failed', test: 'user-notification-relations',
+        deviceDefaults, notificationDefaults, duplicateTokenRejected, duplicateTokenOwnerCount, cascadeVerified }, 500);
+    }
+    return context.json({ status: 'ok', test: 'user-notification-relations',
+      userDeviceCount: 2, notificationCount: 2, deviceTokenUnique: 'verified',
+      notificationDefaults: 'verified', userDeleteCascade: 'verified' });
+  } catch (error) {
+    await prisma.user.deleteMany({ where: { id: userId } }).catch(() => undefined);
+    return context.json({ status: 'unavailable', test: 'user-notification-relations',
+      reason: error instanceof Error ? error.message : String(error) }, 503);
+  } finally { await prisma.$disconnect(); }
+});
+
 app.post('/db/prisma-user-relations-test', async (context) => {
   const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
   const userId = crypto.randomUUID();
