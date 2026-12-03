@@ -52,6 +52,7 @@ The production-shaped `/db/auth-port-reset-revoke-test` probe conditions its pas
 - Two simultaneous reset attempts yield one success, one rejection, one password update, and zero surviving refresh tokens.
 - A failure at each step after token consumption leaves the original password, reset token, and refresh tokens intact.
 - Concurrent forgot-password requests leave exactly one valid reset token; failed persistence must not accidentally destroy the previous valid token.
+- The isolated `/db/auth-token-atomicity-test` probe now injects a unique-token collision during a replacement batch and verifies that the previous token survives the failed replacement (commit `46a52a72`; CI pending at the time of this note).
 - Preserve the existing API response/error semantics and password-reset email policy.
 
 No PostgreSQL migration, production data, secret, route, or deployment was changed.
