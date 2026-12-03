@@ -13,7 +13,7 @@ function encodePart(value: unknown): string {
   return btoa(binary).replaceAll('=', '').replaceAll('+', '-').replaceAll('/', '_');
 }
 
-async function signToken(claims: Record<string, unknown>, secret: string): Promise<string> {
+export async function signApplicationJwtTestToken(claims: Record<string, unknown>, secret: string): Promise<string> {
   const header = encodePart({ alg: 'HS256', typ: 'JWT' });
   const payload = encodePart(claims);
   const key = await crypto.subtle.importKey(
@@ -67,9 +67,9 @@ export async function runApplicationJwtMiddlewareSyntheticTests() {
     iat: now - 10,
     exp: now + 890,
   };
-  const validToken = await signToken(claims, secret);
-  const inactiveToken = await signToken({ ...claims, sub: 'synthetic-inactive' }, secret);
-  const databaseErrorToken = await signToken({ ...claims, sub: 'synthetic-db-error' }, secret);
+  const validToken = await signApplicationJwtTestToken(claims, secret);
+  const inactiveToken = await signApplicationJwtTestToken({ ...claims, sub: 'synthetic-inactive' }, secret);
+  const databaseErrorToken = await signApplicationJwtTestToken({ ...claims, sub: 'synthetic-db-error' }, secret);
 
   const noBearer = await testApp.request('/private', {}, { JWT_ACCESS_SECRET: secret });
   const noSecret = await testApp.request('/private', {
