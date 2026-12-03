@@ -2534,6 +2534,10 @@ app.post('/db/auth-refresh-cas-test', async (context) => {
     active: `refresh-cas-active-${suffix}`,
     inactive: `refresh-cas-inactive-${suffix}`,
     deleted: `refresh-cas-deleted-${suffix}`,
+    logoutCasFirst: `refresh-cas-logout-first-${suffix}`,
+    logoutRevokeFirst: `refresh-cas-logout-revoke-first-${suffix}`,
+    passwordCasFirst: `refresh-cas-password-first-${suffix}`,
+    passwordRevokeFirst: `refresh-cas-password-revoke-first-${suffix}`,
   };
   const sessionIds = {
     primary: `refresh-cas-primary-${suffix}`,
@@ -2541,12 +2545,24 @@ app.post('/db/auth-refresh-cas-test', async (context) => {
     expired: `refresh-cas-expired-${suffix}`,
     inactive: `refresh-cas-inactive-session-${suffix}`,
     deleted: `refresh-cas-deleted-session-${suffix}`,
+    logoutCasFirst: `refresh-cas-logout-cas-first-${suffix}`,
+    logoutRevokeFirst: `refresh-cas-logout-revoke-first-${suffix}`,
+    passwordCasFirst: `refresh-cas-password-cas-first-${suffix}`,
+    passwordRevokeFirst: `refresh-cas-password-revoke-first-${suffix}`,
   };
   const oldPrimaryHash = await hashRefreshTokenForStorage('synthetic-old-primary-refresh-token');
   const oldSecondaryHash = await hashRefreshTokenForStorage('synthetic-old-secondary-refresh-token');
   const oldExpiredHash = await hashRefreshTokenForStorage('synthetic-old-expired-refresh-token');
   const oldInactiveHash = await hashRefreshTokenForStorage('synthetic-old-inactive-refresh-token');
   const oldDeletedHash = await hashRefreshTokenForStorage('synthetic-old-deleted-refresh-token');
+  const oldLogoutCasFirstHash = await hashRefreshTokenForStorage('synthetic-old-logout-cas-first-token');
+  const oldLogoutRevokeFirstHash = await hashRefreshTokenForStorage('synthetic-old-logout-revoke-first-token');
+  const oldPasswordCasFirstHash = await hashRefreshTokenForStorage('synthetic-old-password-cas-first-token');
+  const oldPasswordRevokeFirstHash = await hashRefreshTokenForStorage('synthetic-old-password-revoke-first-token');
+  const replacementLogoutCasFirst = await hashRefreshTokenForStorage('synthetic-replacement-logout-cas-first-token');
+  const replacementLogoutRevokeFirst = await hashRefreshTokenForStorage('synthetic-replacement-logout-revoke-first-token');
+  const replacementPasswordCasFirst = await hashRefreshTokenForStorage('synthetic-replacement-password-cas-first-token');
+  const replacementPasswordRevokeFirst = await hashRefreshTokenForStorage('synthetic-replacement-password-revoke-first-token');
   const replacementA = await hashRefreshTokenForStorage('synthetic-replacement-refresh-token-a');
   const replacementB = await hashRefreshTokenForStorage('synthetic-replacement-refresh-token-b');
   const replacementSecondary = await hashRefreshTokenForStorage('synthetic-replacement-secondary-refresh-token');
@@ -2593,11 +2609,19 @@ app.post('/db/auth-refresh-cas-test', async (context) => {
       insertUser(userIds.active, 1, null),
       insertUser(userIds.inactive, 0, null),
       insertUser(userIds.deleted, 1, nowIso),
+      insertUser(userIds.logoutCasFirst, 1, null),
+      insertUser(userIds.logoutRevokeFirst, 1, null),
+      insertUser(userIds.passwordCasFirst, 1, null),
+      insertUser(userIds.passwordRevokeFirst, 1, null),
       insertSession(sessionIds.primary, userIds.active, oldPrimaryHash, futureIso, 'primary-device'),
       insertSession(sessionIds.secondary, userIds.active, oldSecondaryHash, futureIso, 'secondary-device'),
       insertSession(sessionIds.expired, userIds.active, oldExpiredHash, pastIso, 'expired-device'),
       insertSession(sessionIds.inactive, userIds.inactive, oldInactiveHash, futureIso, 'inactive-device'),
       insertSession(sessionIds.deleted, userIds.deleted, oldDeletedHash, futureIso, 'deleted-device'),
+      insertSession(sessionIds.logoutCasFirst, userIds.logoutCasFirst, oldLogoutCasFirstHash, futureIso, 'logout-cas-first'),
+      insertSession(sessionIds.logoutRevokeFirst, userIds.logoutRevokeFirst, oldLogoutRevokeFirstHash, futureIso, 'logout-revoke-first'),
+      insertSession(sessionIds.passwordCasFirst, userIds.passwordCasFirst, oldPasswordCasFirstHash, futureIso, 'password-cas-first'),
+      insertSession(sessionIds.passwordRevokeFirst, userIds.passwordRevokeFirst, oldPasswordRevokeFirstHash, futureIso, 'password-revoke-first'),
     ]);
 
     // Both callers have already verified the same presented JWT and bcrypt
@@ -2632,6 +2656,61 @@ app.post('/db/auth-refresh-cas-test', async (context) => {
       sessionIds.deleted, userIds.deleted, oldDeletedHash, replacementDeleted,
     );
 
+    // Deterministic linearization checks: whichever operation is ordered second
+    // must leave no refresh row surviving logout or password revocation.
+    const logoutCasFirst = await rotate(
+      sessionIds.logoutCasFirst, userIds.logoutCasFirst, oldLogoutCasFirstHash, replacementLogoutCasFirst,
+    );
+    await db.prepare('DELETE FROM AuthPortRefreshTokenProbe WHERE userId = ?')
+      .bind(userIds.logoutCasFirst).run();
+    const logoutRevokeFirst = await db.prepare('DELETE FROM AuthPortRefreshTokenProbe WHERE userId = ?')
+      .bind(userIds.logoutRevokeFirst).run();
+    const logoutCasAfterRevoke = await rotate(
+      sessionIds.logoutRevokeFirst, userIds.logoutRevokeFirst, oldLogoutRevokeFirstHash, replacementLogoutRevokeFirst,
+    );
+    const logoutCounts = await db.batch([
+      db.prepare('SELECT COUNT(*) AS count FROM AuthPortRefreshTokenProbe WHERE userId = ?').bind(userIds.logoutCasFirst),
+      db.prepare('SELECT COUNT(*) AS count FROM AuthPortRefreshTokenProbe WHERE userId = ?').bind(userIds.logoutRevokeFirst),
+    ]);
+
+    const passwordCasFirst = await rotate(
+      sessionIds.passwordCasFirst, userIds.passwordCasFirst, oldPasswordCasFirstHash, replacementPasswordCasFirst,
+    );
+    await db.batch([
+      db.prepare('UPDATE AuthPortUserProbe SET passwordHash = ?, updatedAt = ? WHERE id = ?')
+        .bind('password-reset-after-cas-hash', nowIso, userIds.passwordCasFirst),
+      db.prepare('DELETE FROM AuthPortRefreshTokenProbe WHERE userId = ?').bind(userIds.passwordCasFirst),
+    ]);
+    const passwordRevokeFirst = await db.batch([
+      db.prepare('UPDATE AuthPortUserProbe SET passwordHash = ?, updatedAt = ? WHERE id = ?')
+        .bind('password-reset-before-cas-hash', nowIso, userIds.passwordRevokeFirst),
+      db.prepare('DELETE FROM AuthPortRefreshTokenProbe WHERE userId = ?').bind(userIds.passwordRevokeFirst),
+    ]);
+    const passwordCasAfterRevoke = await rotate(
+      sessionIds.passwordRevokeFirst, userIds.passwordRevokeFirst, oldPasswordRevokeFirstHash, replacementPasswordRevokeFirst,
+    );
+    const passwordStates = await db.batch([
+      db.prepare('SELECT passwordHash FROM AuthPortUserProbe WHERE id = ?').bind(userIds.passwordCasFirst),
+      db.prepare('SELECT passwordHash FROM AuthPortUserProbe WHERE id = ?').bind(userIds.passwordRevokeFirst),
+      db.prepare('SELECT COUNT(*) AS count FROM AuthPortRefreshTokenProbe WHERE userId = ?').bind(userIds.passwordCasFirst),
+      db.prepare('SELECT COUNT(*) AS count FROM AuthPortRefreshTokenProbe WHERE userId = ?').bind(userIds.passwordRevokeFirst),
+    ]);
+
+    const logoutCasFirstRemaining = (logoutCounts[0].results?.[0] as { count: number } | undefined)?.count ?? -1;
+    const logoutRevokeFirstRemaining = (logoutCounts[1].results?.[0] as { count: number } | undefined)?.count ?? -1;
+    const passwordCasFirstHash = (passwordStates[0].results?.[0] as { passwordHash: string } | undefined)?.passwordHash;
+    const passwordRevokeFirstHash = (passwordStates[1].results?.[0] as { passwordHash: string } | undefined)?.passwordHash;
+    const passwordCasFirstRemaining = (passwordStates[2].results?.[0] as { count: number } | undefined)?.count ?? -1;
+    const passwordRevokeFirstRemaining = (passwordStates[3].results?.[0] as { count: number } | undefined)?.count ?? -1;
+
+    const logoutOrderingPassed = logoutCasFirst === true && logoutRevokeFirst.meta.changes === 1 &&
+      logoutCasAfterRevoke === false && logoutCasFirstRemaining === 0 && logoutRevokeFirstRemaining === 0;
+    const passwordOrderingPassed = passwordCasFirst === true && passwordRevokeFirst[0].meta.changes === 1 &&
+      passwordRevokeFirst[1].meta.changes === 1 && passwordCasAfterRevoke === false &&
+      passwordCasFirstHash === 'password-reset-after-cas-hash' &&
+      passwordRevokeFirstHash === 'password-reset-before-cas-hash' &&
+      passwordCasFirstRemaining === 0 && passwordRevokeFirstRemaining === 0;
+
     const counts = await db.prepare(`SELECT
       (SELECT COUNT(*) FROM AuthPortRefreshTokenProbe WHERE id = ?) AS primaryCount,
       (SELECT COUNT(*) FROM AuthPortRefreshTokenProbe WHERE id = ?) AS secondaryCount`)
@@ -2649,6 +2728,7 @@ app.post('/db/auth-refresh-cas-test', async (context) => {
       expired === false &&
       inactive === false &&
       deleted === false &&
+      logoutOrderingPassed && passwordOrderingPassed &&
       counts?.primaryCount === 1 && counts.secondaryCount === 1;
 
     if (!passed) {
@@ -2673,7 +2753,16 @@ app.post('/db/auth-refresh-cas-test', async (context) => {
       replayRejected: Number(replay) === 0,
       independentSessions: { firstRotated: true, secondRotated: Number(independent) === 1, deviceMetadataPreserved: true },
       expiryAndEligibility: { expiredRejected: Number(expired) === 0, inactiveRejected: Number(inactive) === 0, softDeletedRejected: Number(deleted) === 0 },
-      execution: 'single guarded D1 UPDATE compare-and-swap; synthetic prevalidated hash fixtures only',
+      logoutOrdering: {
+        casThenLogoutRevoked: logoutCasFirst && logoutCasFirstRemaining === 0,
+        logoutThenCasRejected: logoutCasAfterRevoke === false && logoutRevokeFirstRemaining === 0,
+      },
+      passwordRevocationOrdering: {
+        casThenPasswordResetRevoked: passwordCasFirst && passwordCasFirstRemaining === 0,
+        passwordResetThenCasRejected: passwordCasAfterRevoke === false && passwordRevokeFirstRemaining === 0,
+        passwordUpdateAndSessionDeleteSameBatch: passwordRevokeFirst[0].meta.changes === 1 && passwordRevokeFirst[1].meta.changes === 1,
+      },
+      execution: 'single guarded D1 UPDATE CAS plus ordered D1 logout/password-revocation writes; synthetic bcrypt hashes only',
     });
   } catch (error) {
     return context.json({
@@ -2682,8 +2771,8 @@ app.post('/db/auth-refresh-cas-test', async (context) => {
       reason: error instanceof Error ? error.message : String(error),
     }, 503);
   } finally {
-    await db.prepare('DELETE FROM AuthPortUserProbe WHERE id IN (?, ?, ?)')
-      .bind(userIds.active, userIds.inactive, userIds.deleted).run().catch(() => undefined);
+    await db.prepare('DELETE FROM AuthPortUserProbe WHERE id IN (?, ?, ?, ?, ?, ?, ?)')
+      .bind(userIds.active, userIds.inactive, userIds.deleted, userIds.logoutCasFirst, userIds.logoutRevokeFirst, userIds.passwordCasFirst, userIds.passwordRevokeFirst).run().catch(() => undefined);
   }
 });
 
