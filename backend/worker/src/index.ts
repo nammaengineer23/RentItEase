@@ -175,8 +175,15 @@ app.post('/db/atomicity-test', async (context) => {
         },
       },
     });
-  } catch {
-    return context.json({ status: 'unavailable', test: 'atomicity' }, 503);
+  } catch (error) {
+    return context.json(
+      {
+        status: 'unavailable',
+        test: 'atomicity',
+        reason: error instanceof Error ? error.message : String(error),
+      },
+      503,
+    );
   }
 });
 
