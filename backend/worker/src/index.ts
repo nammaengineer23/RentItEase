@@ -796,7 +796,9 @@ app.post('/db/auth-port-reset-revoke-test', async (context) => {
           WHERE token = ? AND userId = ? AND expiresAt > ?
         )`).bind(passwordHash, nowIso, userId, resetToken, userId, nowIso),
     db.prepare(`DELETE FROM AuthPortPasswordResetTokenProbe
-      WHERE token = ? AND userId = ? AND expiresAt > ?`).bind(resetToken, userId, nowIso),
+      WHERE token = ? AND userId = ? AND expiresAt > ?
+        AND EXISTS (SELECT 1 FROM AuthPortUserProbe WHERE id = ? AND isActive = 1 AND deletedAt IS NULL)`)
+      .bind(resetToken, userId, nowIso, userId),
   ]);
 
   try {
@@ -858,8 +860,9 @@ app.post('/db/auth-port-reset-revoke-test', async (context) => {
           WHERE id = ? AND isActive = 1 AND deletedAt IS NULL
           AND EXISTS (SELECT 1 FROM AuthPortPasswordResetTokenProbe WHERE token = ? AND userId = ? AND expiresAt > ?)`)
           .bind(newPasswordHashA, nowIso, rollbackUserId, rollbackToken, rollbackUserId, nowIso),
-        db.prepare('DELETE FROM AuthPortPasswordResetTokenProbe WHERE token = ? AND userId = ? AND expiresAt > ?')
-          .bind(rollbackToken, rollbackUserId, nowIso),
+        db.prepare(`DELETE FROM AuthPortPasswordResetTokenProbe WHERE token = ? AND userId = ? AND expiresAt > ?
+          AND EXISTS (SELECT 1 FROM AuthPortUserProbe WHERE id = ? AND isActive = 1 AND deletedAt IS NULL)`)
+          .bind(rollbackToken, rollbackUserId, nowIso, rollbackUserId),
         db.prepare('INSERT INTO AuthPortPasswordResetTokenProbe (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)')
           .bind(`auth-port-duplicate-${suffix}`, rollbackCollisionToken, rollbackUserId, expiresAt),
       ]);
@@ -1093,8 +1096,9 @@ app.post('/db/auth-port-reset-eligibility-test', async (context) => {
             WHERE token = ? AND userId = ? AND expiresAt > ?)`)
           .bind('after-hash', nowIso, userId, token, userId, nowIso),
         db.prepare(`DELETE FROM AuthPortPasswordResetTokenProbe
-          WHERE token = ? AND userId = ? AND expiresAt > ?`)
-          .bind(token, userId, nowIso),
+          WHERE token = ? AND userId = ? AND expiresAt > ?
+            AND EXISTS (SELECT 1 FROM AuthPortUserProbe WHERE id = ? AND isActive = 1 AND deletedAt IS NULL)`)
+          .bind(token, userId, nowIso, userId),
       ]);
     }));
     const observed = results.map((batch) => ({
