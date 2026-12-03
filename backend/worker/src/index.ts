@@ -2326,7 +2326,7 @@ async function createSyntheticApplicationJwt(
   );
   let binary = '';
   for (const byte of new Uint8Array(signature)) binary += String.fromCharCode(byte);
-  const encodedSignature = btoa(binary).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  const encodedSignature = btoa(binary).replaceAll('=', '').replaceAll('+', '-').replaceAll('/', '_');
   return header + '.' + payload + '.' + encodedSignature;
 }
 
