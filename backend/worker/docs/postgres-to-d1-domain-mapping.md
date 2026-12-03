@@ -191,3 +191,12 @@ Migration `0019_create_property_image.sql` adds the canonical image metadata rel
 - The local-D1 probe verifies private object-key storage, absence of public URL columns, enum validation, primary/order metadata, unique key enforcement, relation loading, index presence, and metadata cascade.
 
 This is a metadata/schema slice, not an upload or delivery implementation. No R2 binding, bucket, credentials, upload endpoint, delete operation, or signed-URL issuer is configured here. Before enabling upload/delivery, implement authenticated owner-scoped writes, validate content bytes and size, ensure object keys cannot be supplied to another owner's property, and issue short-lived signed URLs only after existing listing visibility/owner/admin authorization checks. R2 deletion must be coordinated with database updates and must not orphan a listing's media. Keep the Flutter/API response shape separate from the persisted object key.
+
+
+## Private R2 GET URL signing primitive (Worker prototype)
+
+The Worker now contains a Web-Crypto-only AWS Signature Version 4 GET presigner for Cloudflare R2's S3-compatible endpoint. It signs only `GET` requests, defaults to a 300-second lifetime, and rejects expiry values above 900 seconds. It accepts only object keys below `properties/`, rejects traversal/empty path segments and control characters, requires an HTTPS origin, and returns a path-style bucket URL. The signing secret is used only for HMAC derivation and is never placed in the URL.
+
+The local CI probe uses synthetic credentials and verifies query fields, path encoding, signature shape, bounded expiry, traversal rejection, HTTPS enforcement, and that the secret is absent from the result. It does not contact R2 or validate credentials against a live bucket.
+
+This is deliberately only a cryptographic primitive. It is not exposed as an application media endpoint and does not authorize users or properties. Before production use, add Firebase/JWT identity verification appropriate to the API contract, load R2 credentials from Worker secrets, verify owner/admin/public-listing visibility against D1 before signing, and implement authenticated upload through a separately reviewed path. Upload must generate object keys server-side, inspect file magic bytes and size, write R2 before inserting metadata, and compensate by deleting the just-uploaded object if the D1 write fails. Existing-object deletion must follow a committed metadata transition and durable reconciliation. No bucket, secret, production route, or live R2 object was created or changed.
