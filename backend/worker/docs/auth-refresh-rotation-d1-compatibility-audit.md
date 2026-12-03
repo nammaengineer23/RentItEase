@@ -84,15 +84,17 @@ Use isolated synthetic fixtures and real D1 SQL; do not use production credentia
 14. **Canonical email:** replacement access/refresh JWTs use the current D1 email, not the email claim from the old token.
 15. **Failure injection:** a failed D1 write leaves the original hash and expiry unchanged.
 
-## 4. PostgreSQL hardening before any Worker refresh port
+## 4. PostgreSQL refresh-JWT hardening completed
 
-Before implementing the Worker path, pin refresh-token signing and verification explicitly to HS256 in NestJS, matching the access-token hardening already applied on this branch. Add NestJS tests proving:
-- refresh JWTs use HS256 and the separate refresh secret;
-- access JWTs cannot be used at `/auth/refresh`;
-- refresh JWTs cannot be used as ordinary bearer access tokens;
-- expiry and malformed-subject rejection remain unchanged.
+This branch now pins refresh-token signing and verification explicitly to HS256 in NestJS, matching the access-token hardening. `AuthService.generateTokens()` signs refresh JWTs with `JWT_REFRESH_SECRET`, `algorithm: 'HS256'`, and the existing seven-day lifetime. `AuthService.refreshToken()` verifies with the same separate secret and `algorithms: ['HS256']`.
 
-This is a compatibility/security hardening change, not a token format change for correctly issued existing HS256 refresh JWTs.
+The new `backend/src/modules/auth/refresh-jwt.compatibility.spec.ts` verifies:
+- refresh JWTs use HS256, the separate refresh secret, and seven-day expiry;
+- access-secret tokens are rejected by refresh-secret verification;
+- HS384 tokens are rejected;
+- expired refresh JWTs are rejected.
+
+The separate access-token compatibility suite verifies the complementary access-token contract. This is a compatibility/security hardening change, not a token format change for correctly issued existing HS256 refresh JWTs.
 
 ## 5. Scope and safety boundary
 
