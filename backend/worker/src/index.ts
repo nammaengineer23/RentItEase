@@ -581,6 +581,97 @@ app.post('/db/prisma-auth-token-models-test', async (context) => {
   }
 });
 
+
+app.post('/db/auth-token-atomicity-test', async (context) => {
+  const db = context.env.DB;
+  const resetUserId = 'auth-reset-race-user';
+  const refreshUserId = 'auth-refresh-race-user';
+  const resetToken = 'auth-reset-race-token';
+  const oldRefreshId = 'auth-refresh-race-old';
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + 60 * 60 * 1000).toISOString();
+  const nowIso = now.toISOString();
+
+  try {
+    await db.prepare('DELETE FROM TokenUserProbe WHERE id IN (?, ?)').bind(resetUserId, refreshUserId).run();
+    await db.batch([
+      db.prepare('INSERT INTO TokenUserProbe (id, passwordHash) VALUES (?, ?)').bind(resetUserId, 'initial-reset-hash'),
+      db.prepare('INSERT INTO TokenUserProbe (id, passwordHash) VALUES (?, ?)').bind(refreshUserId, 'initial-refresh-hash'),
+      db.prepare('INSERT INTO PasswordResetTokenProbe (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)')
+        .bind('auth-reset-race-row', resetToken, resetUserId, expiresAt),
+      db.prepare('INSERT INTO RefreshTokenProbe (id, expiresAt, userId, hashedToken) VALUES (?, ?, ?, ?)')
+        .bind(oldRefreshId, expiresAt, refreshUserId, 'prevalidated-old-refresh-hash'),
+    ]);
+
+    const resetAttempts = await Promise.all(['new-password-hash-a', 'new-password-hash-b'].map((newHash) =>
+      db.batch([
+        db.prepare(`UPDATE TokenUserProbe
+          SET passwordHash = ?
+          WHERE id = ?
+            AND EXISTS (
+              SELECT 1 FROM PasswordResetTokenProbe
+              WHERE token = ? AND userId = ? AND expiresAt > ?
+            )`).bind(newHash, resetUserId, resetToken, resetUserId, nowIso),
+        db.prepare('DELETE FROM PasswordResetTokenProbe WHERE token = ? AND userId = ? AND expiresAt > ?')
+          .bind(resetToken, resetUserId, nowIso),
+      ])
+    ));
+    const resetWinners = resetAttempts.filter((batch) => batch[0].meta.changes === 1 && batch[1].meta.changes === 1).length;
+    const resetLosers = resetAttempts.filter((batch) => batch[0].meta.changes === 0 && batch[1].meta.changes === 0).length;
+    const resetUser = await db.prepare('SELECT passwordHash FROM TokenUserProbe WHERE id = ?')
+      .bind(resetUserId).first<{ passwordHash: string }>();
+    const resetRemaining = await db.prepare('SELECT COUNT(*) AS count FROM PasswordResetTokenProbe WHERE token = ?')
+      .bind(resetToken).first<{ count: number }>();
+
+    const refreshAttempts = await Promise.all(['new-refresh-hash-a', 'new-refresh-hash-b'].map((newHash, index) =>
+      db.batch([
+        db.prepare(`INSERT INTO RefreshTokenProbe (id, expiresAt, userId, createdAt, hashedToken)
+          SELECT ?, ?, userId, CURRENT_TIMESTAMP, ?
+          FROM RefreshTokenProbe
+          WHERE id = ? AND expiresAt > ?`)
+          .bind(`auth-refresh-race-new-${index}`, expiresAt, newHash, oldRefreshId, nowIso),
+        db.prepare('DELETE FROM RefreshTokenProbe WHERE id = ? AND expiresAt > ?')
+          .bind(oldRefreshId, nowIso),
+      ])
+    ));
+    const refreshWinners = refreshAttempts.filter((batch) => batch[0].meta.changes === 1 && batch[1].meta.changes === 1).length;
+    const refreshLosers = refreshAttempts.filter((batch) => batch[0].meta.changes === 0 && batch[1].meta.changes === 0).length;
+    const refreshRows = await db.prepare('SELECT COUNT(*) AS count FROM RefreshTokenProbe WHERE userId = ?')
+      .bind(refreshUserId).first<{ count: number }>();
+    const oldRefreshRows = await db.prepare('SELECT COUNT(*) AS count FROM RefreshTokenProbe WHERE id = ?')
+      .bind(oldRefreshId).first<{ count: number }>();
+
+    if (
+      resetWinners !== 1 || resetLosers !== 1 ||
+      !['new-password-hash-a', 'new-password-hash-b'].includes(resetUser?.passwordHash ?? '') ||
+      resetRemaining?.count !== 0 ||
+      refreshWinners !== 1 || refreshLosers !== 1 ||
+      refreshRows?.count !== 1 || oldRefreshRows?.count !== 0
+    ) {
+      return context.json({
+        status: 'failed',
+        reset: { winners: resetWinners, losers: resetLosers, remainingTokens: resetRemaining?.count },
+        refresh: { winners: refreshWinners, losers: refreshLosers, rows: refreshRows?.count, oldRows: oldRefreshRows?.count },
+      }, 500);
+    }
+
+    return context.json({
+      status: 'ok',
+      passwordReset: { concurrentAttempts: 2, winners: resetWinners, losers: resetLosers, tokenConsumedOnce: true },
+      refreshRotation: { concurrentAttempts: 2, winners: refreshWinners, losers: refreshLosers, oneReplacementToken: true },
+      semantics: 'D1 atomic batches; refresh hash candidate assumed prevalidated by application layer',
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'auth-token-atomicity',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
+  } finally {
+    await db.prepare('DELETE FROM TokenUserProbe WHERE id IN (?, ?)').bind(resetUserId, refreshUserId).run().catch(() => undefined);
+  }
+});
+
 // Verifies D1 batch rollback and an idempotent conditional state transition.
 app.post('/db/atomicity-test', async (context) => {
   const db = context.env.DB;
