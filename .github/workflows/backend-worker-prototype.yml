@@ -144,6 +144,18 @@ jobs:
           grep -q '"otpEnumAndUsedUpdate":"verified"' /tmp/canonical-user-auth.json
           grep -q '"userIdIndexes":"schema-and-query-verified"' /tmp/canonical-user-auth.json
           grep -q '"userDeleteCascade":"verified"' /tmp/canonical-user-auth.json
+
+          admin_audit_status=$(curl --silent --show-error --output /tmp/admin-audit-log.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-admin-audit-log-test)
+          cat /tmp/admin-audit-log.json
+          test "$admin_audit_status" = "200"
+          grep -q '"status":"ok"' /tmp/admin-audit-log.json
+          grep -q '"cuidDefault":"verified"' /tmp/admin-audit-log.json
+          grep -q '"jsonRoundTrip":"verified"' /tmp/admin-audit-log.json
+          grep -q '"nullableFields":"verified"' /tmp/admin-audit-log.json
+          grep -q '"adminAndResourceQueries":"verified"' /tmp/admin-audit-log.json
+          grep -q '"actionAndCreatedAtQueries":"verified"' /tmp/admin-audit-log.json
+          grep -q '"userDeleteSetNull":"verified"' /tmp/admin-audit-log.json
+          grep -q '"auditPreserved":true' /tmp/admin-audit-log.json
           user_relations_status=$(curl --silent --show-error --output /tmp/user-relations.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-relations-test)
           cat /tmp/user-relations.json
           test "$user_relations_status" = "200"
