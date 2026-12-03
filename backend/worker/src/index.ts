@@ -73,8 +73,27 @@ app.post('/db/prisma-app-download-test', async (context) => {
       where: { id: created.id },
     });
     const total = await prisma.appDownload.count();
+    const updated = await prisma.appDownload.update({
+      where: { id: created.id },
+      data: { source: 'worker-prototype-updated' },
+    });
+    const updatedRead = await prisma.appDownload.findUnique({
+      where: { id: created.id },
+    });
+    const deleted = await prisma.appDownload.delete({
+      where: { id: created.id },
+    });
+    const remaining = await prisma.appDownload.count();
 
-    if (!found || found.source !== 'worker-prototype' || total !== 1) {
+    if (
+      !found ||
+      found.source !== 'worker-prototype' ||
+      total !== 1 ||
+      updated.source !== 'worker-prototype-updated' ||
+      updatedRead?.source !== 'worker-prototype-updated' ||
+      deleted.id !== created.id ||
+      remaining !== 0
+    ) {
       return context.json(
         { status: 'failed', test: 'app-download-crud' },
         500,
@@ -86,7 +105,10 @@ app.post('/db/prisma-app-download-test', async (context) => {
       model: 'AppDownload',
       create: 'verified',
       read: 'verified',
-      count: total,
+      update: 'verified',
+      delete: 'verified',
+      countBeforeDelete: total,
+      countAfterDelete: remaining,
       generatedId: Boolean(created.id),
       createdAt: created.createdAt.toISOString(),
     });
