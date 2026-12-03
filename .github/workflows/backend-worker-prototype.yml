@@ -122,6 +122,15 @@ jobs:
           grep -q '"ownerStatusCheckConstraint":"verified"' /tmp/canonical-user.json
           grep -q '"booleanCheckConstraint":"verified"' /tmp/canonical-user.json
           grep -q '"ownerRequestStatusIndex":"query-verified"' /tmp/canonical-user.json
+          canonical_amenity_status=$(curl --silent --show-error --output /tmp/canonical-amenity.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-canonical-amenity-test)
+          cat /tmp/canonical-amenity.json
+          test "$canonical_amenity_status" = "200"
+          grep -q '"status":"ok"' /tmp/canonical-amenity.json
+          grep -q '"model":"Amenity"' /tmp/canonical-amenity.json
+          grep -q '"cuidAndTimestampDefaults":"verified"' /tmp/canonical-amenity.json
+          grep -q '"uniqueNameConstraint":"verified"' /tmp/canonical-amenity.json
+          grep -q '"uniqueNameLookup":"verified"' /tmp/canonical-amenity.json
+          grep -q '"orderedListQuery":"verified"' /tmp/canonical-amenity.json
           user_scalars_status=$(curl --silent --show-error --output /tmp/user-scalars.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-scalars-test)
           cat /tmp/user-scalars.json
           test "$user_scalars_status" = "200"
