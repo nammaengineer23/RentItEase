@@ -83,6 +83,18 @@ Important: checking `meta.changes` happens after the batch has committed; it can
 - Never log raw tokens, password values, reset links, or full credential-bearing request bodies.
 - Do not automatically retry a batch after an ambiguous transport failure unless the caller first re-establishes state. The first attempt may have committed even if its response was lost.
 
+### Ambiguous transport outcome — current API limitation
+
+The current password-reset API has no client-supplied idempotency key and no durable reset-operation receipt. Consequently, after D1 commits but the response is lost, the server cannot safely distinguish that completed operation from a reset consumed by another request. A second attempt with the same token will correctly observe an invalid/consumed token, but that result alone cannot tell the client whether the new password was already applied.
+
+For the initial D1 port:
+- Never retry the batch automatically after a timeout, connection reset, or lost response.
+- Do not translate an ambiguous outcome into success or invalid-token; surface an internal/indeterminate operation error and emit a sanitized operational metric/log.
+- Do not retry the reset POST automatically from the Flutter client after a transport-ambiguous result. The user can try signing in with the newly chosen password; if that does not work, request a fresh reset link and repeat the reset.
+- A subsequent read may help operations investigate, but a token-missing check is not proof that this particular request changed the password; another actor may have consumed it.
+
+If seamless safe retry becomes a product requirement, design a separate additive API contract using a client-generated idempotency key and a durable operation receipt written atomically with the password update, session revocation, and token consumption. The receipt must be scoped to the authenticated reset-token identity, expire safely, and return the original outcome for a replay. Do not add a receipt table or change the public API as part of this repository-contract probe without a separate schema/API review.
+
 ## 4. Timestamp representation
 
 Prisma D1 round-trip tests observed the same instant represented as:
