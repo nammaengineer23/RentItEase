@@ -100,7 +100,7 @@ jobs:
           cat /tmp/otp-code.json
           test "$otp_code_status" = "200"
           grep -q '"status":"ok"' /tmp/otp-code.json
-          grep -q '"model":"OtpCode"' /tmp/otp-code.json
+          grep -q '"model":"OtpCodeProbe"' /tmp/otp-code.json
           grep -q '"enumValues":"verified"' /tmp/otp-code.json
           grep -q '"defaultIsUsed":"verified"' /tmp/otp-code.json
           grep -q '"userRelation":"verified"' /tmp/otp-code.json
