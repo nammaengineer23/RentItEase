@@ -168,3 +168,28 @@ Follow-up inspection of all membership/admin-billing controllers, membership ser
 **Recommended correction before D1 work:** reconcile `admin-plan-config.controller.ts` with the final product contract. If the extra fields are no longer required, remove the obsolete controller/route or refactor it to use Prisma and only the final schema fields; if the fields are still required, restore them deliberately in the canonical Prisma model and add a forward PostgreSQL migration before attempting any database portability work. Do not silently reintroduce them only in the D1 schema. Add endpoint tests for list/create/update and ensure the obsolete raw SQL path is no longer exercised.
 
 **Migration impact:** the supported `MembershipPlan` domain model itself is straightforward to port; the raw-SQL admin-plan-config endpoint is a compatibility blocker until resolved. No source code or database was changed in this audit.
+## Backend scripts and release-test portability audit
+
+Inspected all six `backend/scripts/*.ts` utilities plus representative release E2E setup, helper, admin, and membership test files. These are operational/test tools rather than Worker request handlers; keep them outside the Worker runtime bundle and give them an explicit runtime/database target.
+
+### Script-specific findings
+
+- `scripts/audit-prisma-migrations.ts` is Node-only: it imports `node:child_process` and `node:fs`, invokes `npx prisma`, reads the PostgreSQL migration directory, and requires a disposable PostgreSQL shadow database for migration diff checks. It should remain a separate CI/maintenance command. Add a distinct D1 migration verification command using Wrangler/D1 local or remote test databases; do not adapt this script to run PostgreSQL migration SQL against D1.
+- `scripts/seed-isolated-e2e-users.ts` explicitly requires a Neon PostgreSQL URL, an allowlisted `.neon.tech` host, database `neondb`, and the named E2E branch. A D1 test seed path needs its own explicit D1 binding/environment and disposable database guard; preserve the current PostgreSQL seed safeguards.
+- `scripts/cleanup-e2e-data.ts` uses Prisma transaction callbacks and bulk `deleteMany` operations, with dry-run by default and a destructive confirmation token. It is schema-dependent and currently discovers only properties, bookings, payments, leases, membership plans/memberships and related notifications/invoices/premium listings. It must be reviewed and tested separately for the D1 test environment; never point it at production or a shared database.
+- `scripts/reconcile-storage.ts` uses Firebase Admin, Google Cloud Storage listing/deletion, Prisma reads, Node environment variables, and a dry-run/explicit deletion gate. It is not compatible with a Worker runtime as written. The target R2 reconciliation utility should be a separate R2-aware maintenance job and must preserve the private-object authorization/retention rules; do not run the Firebase cleanup script against R2.
+- `scripts/retention-admin-audit.ts` performs a direct `deleteMany` without a dry-run or explicit apply gate. It should not be scheduled as a Worker timer in its current form. Move retention into an explicit, bounded scheduled job with auditability, batch limits, and a dry-run/test path before enabling D1 cleanup.
+- `scripts/social-provider-live-verification.ts` uses `googleapis` OAuth, direct provider `fetch`, Prisma and a concurrency test. It also writes analytics snapshots and resets/claims a live social post's status/lease fields. Treat it as a controlled operator-only integration test, not a Worker route or automatically scheduled job. Add an isolated test database/post requirement and explicit opt-in before any future execution against shared data.
+
+### Test harness findings
+
+- Release E2E tests are HTTP/API-level tests driven by `E2E_BASE_URL` and `/api/v1`; these can be reused against a Worker staging deployment after API compatibility is demonstrated, but they do not validate D1-specific SQL or schema behavior.
+- The release helpers create unique run-scoped identifiers and use Razorpay webhook test secrets for payment scenarios. Keep secrets and test account setup isolated from production.
+- Current E2E seed/setup utilities are PostgreSQL/Neon-specific. Add a separate D1-local migration/seed/test lane rather than weakening the existing PostgreSQL safeguards.
+- The inspected membership E2E tests exercise public API behavior and do not reference the removed `MembershipPlan.trialDays`, `features`, or `displayOrder` fields. This supports treating those fields as obsolete in the current API contract, but it is not proof that no external admin client calls the legacy raw-SQL endpoint.
+
+### D1 migration implications
+
+- Separate Worker runtime code from Node operator scripts, migration tooling, media reconciliation, and provider integration tests. Do not import `node:fs`, `node:child_process`, `googleapis`, or Firebase Admin-only utilities into the Worker bundle.
+- Build a dedicated D1 test harness that creates a fresh local D1 database, applies only the new Wrangler migrations, seeds isolated fixtures, runs DB-level correctness tests, and then runs the existing API E2E suite against the Worker adapter.
+- Review the unguarded retention job and live social verification mutation behavior before any production or shared-environment scheduling. No scripts were executed and no database/storage resources were modified during this audit.
