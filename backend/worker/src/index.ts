@@ -1107,6 +1107,7 @@ app.post('/db/auth-port-reset-eligibility-test', async (context) => {
     { key: 'inactive', isActive: 0, deletedAt: null, expiresAt: future, expected: 0 },
     { key: 'deleted', isActive: 1, deletedAt: nowIso, expiresAt: future, expected: 0 },
     { key: 'expired', isActive: 1, deletedAt: null, expiresAt: past, expected: 0 },
+    { key: 'expiry-boundary', isActive: 1, deletedAt: null, expiresAt: nowIso, expected: 0 },
   ];
   const userIds = fixtures.map((item) => `auth-eligibility-${item.key}-${suffix}`);
   try {
@@ -1171,6 +1172,7 @@ app.post('/db/auth-port-reset-eligibility-test', async (context) => {
         inactiveUnexpired: 'rejected',
         softDeletedUnexpired: 'rejected',
         activeExpired: 'rejected',
+        exactExpiryBoundary: 'rejected',
       },
       refreshTokensRetainedForRejectedCases: observed.slice(1).every((item) => item.refreshRevocations === 0),
       refreshTokensRevokedForAcceptedCase: observed[0].refreshRevocations === 1,
@@ -1182,7 +1184,7 @@ app.post('/db/auth-port-reset-eligibility-test', async (context) => {
       reason: error instanceof Error ? error.message : String(error),
     }, 503);
   } finally {
-    await db.prepare('DELETE FROM AuthPortUserProbe WHERE id IN (?, ?, ?, ?)')
+    await db.prepare('DELETE FROM AuthPortUserProbe WHERE id IN (?, ?, ?, ?, ?)')
       .bind(...userIds).run().catch(() => undefined);
   }
 });
