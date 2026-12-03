@@ -33,7 +33,9 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Bundle Worker without deploying
         run: npm run check
-      - name: Start local Worker and verify health route
+      - name: Initialize disposable local D1 and verify read-only query
+        run: npx wrangler d1 execute rentitease-worker-prototype-local --local --command "SELECT 1 AS ok"
+      - name: Start local Worker and verify health and D1 routes
         shell: bash
         run: |
           set -euo pipefail
@@ -54,5 +56,9 @@ jobs:
           fi
           grep -q '"status":"ok"' /tmp/health.json
           grep -q '"service":"rentitease-backend-worker-prototype"' /tmp/health.json
+          curl --silent --show-error --fail http://127.0.0.1:8787/db/health > /tmp/db-health.json
+          grep -q '"status":"ok"' /tmp/db-health.json
+          grep -q '"database":"reachable"' /tmp/db-health.json
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8787/not-a-route)" = "404"
           cat /tmp/health.json
+          cat /tmp/db-health.json
