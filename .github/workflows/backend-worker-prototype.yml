@@ -184,6 +184,7 @@ jobs:
           grep -q '"nullableLandAndSiteFields":"verified"' /tmp/canonical-property.json
           grep -q '"microdegreeCoordinateRoundTrip":"verified"' /tmp/canonical-property.json
           grep -q '"coordinateRangeAndEnumChecks":"verified"' /tmp/canonical-property.json
+          grep -q '"moneyPrecisionAndFiniteAreaChecks":"verified"' /tmp/canonical-property.json
           grep -q '"transactionAndLifecycleEnums":"verified"' /tmp/canonical-property.json
           grep -q '"sourceDefaults":"verified"' /tmp/canonical-property.json
           grep -q '"propertyIndexes":"schema-and-query-verified"' /tmp/canonical-property.json
