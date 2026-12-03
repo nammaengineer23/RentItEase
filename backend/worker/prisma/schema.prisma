@@ -76,8 +76,8 @@ model OtpCodeProbe {
   createdAt DateTime        @default(now())
   user      OtpCodeUserProbe @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
-  @@index([email])
+  @@index([userId], map: "OtpCodeCanonical_userId_idx")
+  @@index([email], map: "OtpCodeCanonical_email_idx")
 }
 
 // Canonical D1 User scalar foundation copied from the PostgreSQL User model.
