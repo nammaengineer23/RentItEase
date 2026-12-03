@@ -378,18 +378,99 @@ describe('PropertyImagesService video tours', () => {
 
 });
 
-describe('PropertyImagesService image deletion consistency', () => {
+describe('PropertyImagesService primary image concurrency', () => {
   const property = { findUnique: jest.fn() };
   const propertyImage = {
     findFirst: jest.fn(),
-    delete: jest.fn(),
-    update: jest.fn(),
+    updateMany: jest.fn(),
   };
   const tx = { propertyImage };
   const prisma = {
     property,
     propertyImage,
-    $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    $transaction: jest.fn(async (
+      callback: (client: typeof tx) => unknown,
+      options: unknown,
+    ) => {
+      expect(options).toEqual({ isolationLevel: 'Serializable' });
+      return callback(tx);
+    }),
+  } as any;
+  const storage = {} as any;
+  let service: PropertyImagesService;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    service = new PropertyImagesService(prisma, storage);
+    property.findUnique.mockResolvedValue({ id: 'property-1', ownerId: 'owner-1' });
+    propertyImage.findFirst.mockResolvedValue({ id: 'image-1' });
+    propertyImage.updateMany.mockResolvedValue({ count: 1 });
+  });
+
+  it('revalidates the selected image and changes primary flags in one serializable transaction', async () => {
+    await expect(service.setPrimary(
+      'property-1',
+      'image-1',
+      { id: 'owner-1', role: UserRole.OWNER },
+    )).resolves.toMatchObject({ success: true });
+
+    expect(propertyImage.findFirst).toHaveBeenCalledWith({
+      where: { id: 'image-1', propertyId: 'property-1' },
+      select: { id: true },
+    });
+    expect(propertyImage.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { propertyId: 'property-1', isPrimary: true },
+      data: { isPrimary: false },
+    });
+    expect(propertyImage.updateMany).toHaveBeenNthCalledWith(2, {
+      where: { id: 'image-1', propertyId: 'property-1' },
+      data: { isPrimary: true },
+    });
+  });
+
+  it('does not clear the current primary when the target disappeared before the transaction', async () => {
+    propertyImage.findFirst.mockResolvedValue(null);
+
+    await expect(service.setPrimary(
+      'property-1',
+      'image-1',
+      { id: 'owner-1', role: 'OWNER' },
+    )).rejects.toThrow('Image not found');
+
+    expect(propertyImage.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('surfaces serializable write conflicts as a refresh-and-retry conflict', async () => {
+    prisma.$transaction.mockRejectedValueOnce({ code: 'P2034' });
+
+    await expect(service.setPrimary(
+      'property-1',
+      'image-1',
+      { id: 'owner-1', role: 'OWNER' },
+    )).rejects.toThrow('Images changed during this request');
+
+    expect(propertyImage.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('PropertyImagesService image deletion consistency', () => {
+  const property = { findUnique: jest.fn() };
+  const propertyImage = {
+    findFirst: jest.fn(),
+    deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+  };
+  const tx = { propertyImage };
+  const prisma = {
+    property,
+    propertyImage,
+    $transaction: jest.fn(async (
+      callback: (client: typeof tx) => unknown,
+      options: unknown,
+    ) => {
+      expect(options).toEqual({ isolationLevel: 'Serializable' });
+      return callback(tx);
+    }),
   } as any;
   const storage = { deleteImage: jest.fn() } as any;
   let service: PropertyImagesService;
@@ -418,7 +499,9 @@ describe('PropertyImagesService image deletion consistency', () => {
     )).resolves.toMatchObject({ success: true });
 
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-    expect(propertyImage.delete).toHaveBeenCalledWith({ where: { id: 'image-1' } });
+    expect(propertyImage.deleteMany).toHaveBeenCalledWith({
+      where: { id: 'image-1', propertyId: 'property-1' },
+    });
     expect(propertyImage.update).toHaveBeenCalledWith({
       where: { id: 'image-2' },
       data: { isPrimary: true },
@@ -460,6 +543,38 @@ describe('PropertyImagesService image deletion consistency', () => {
       'image-1',
       { id: 'owner-1', role: 'OWNER' },
     )).rejects.toThrow('database unavailable');
+
+    expect(storage.deleteImage).not.toHaveBeenCalled();
+  });
+
+  it('does not delete a storage object when the target disappears inside the transaction', async () => {
+    propertyImage.findFirst.mockResolvedValue(null);
+
+    await expect(service.deleteImage(
+      'property-1',
+      'image-1',
+      { id: 'owner-1', role: 'OWNER' },
+    )).rejects.toThrow('Image not found');
+
+    expect(propertyImage.deleteMany).not.toHaveBeenCalled();
+    expect(storage.deleteImage).not.toHaveBeenCalled();
+  });
+
+  it('does not clean up an object after a serializable delete conflict', async () => {
+    propertyImage.findFirst.mockResolvedValue({
+      id: 'image-1',
+      propertyId: 'property-1',
+      publicId: 'properties/image-1.jpg',
+      storageProvider: 'FIREBASE',
+      isPrimary: false,
+    });
+    prisma.$transaction.mockRejectedValueOnce({ code: 'P2034' });
+
+    await expect(service.deleteImage(
+      'property-1',
+      'image-1',
+      { id: 'owner-1', role: 'OWNER' },
+    )).rejects.toThrow('Images changed during this request');
 
     expect(storage.deleteImage).not.toHaveBeenCalled();
   });
