@@ -165,3 +165,37 @@ enforced only at a trusted application boundary. Since SQLite cannot add
 arbitrary CHECK constraints in place, design a reviewed table-rebuild
 migration with data validation and recovery steps rather than editing an
 already-applied migration.
+
+## SQLite storage-class parity (additional blocker)
+
+SQLite affinity is not equivalent to PostgreSQL's rigid scalar types. The
+current Property migration declares Prisma `Int`/PostgreSQL `INTEGER` fields
+using SQLite `INTEGER` affinity and declares booleans using `BOOLEAN`, but
+those declarations alone do not reject every REAL value or arbitrary integer
+used as a boolean by direct SQL writes. Several current range CHECKs also do
+not require integer storage class.
+
+Before any cutover, review and add explicit storage-class checks for:
+
+- All paise columns: `pricePaise`, `askingPricePaise`,
+  `dailyRentPaise`, and `securityDepositPaise` must be SQLite integers as
+  well as within their canonical Decimal-derived bounds.
+- Coordinate columns: `latitudeMicrodegrees` and
+  `longitudeMicrodegrees` must be integers as well as within geographic
+  bounds.
+- Prisma `Int` fields: `leaseTermMonths`, `bedrooms`, `bathrooms`,
+  `balconies`, `floor`, `totalFloors`, `displayOrder`, and `viewCount`
+  must preserve PostgreSQL/Prisma 32-bit integer semantics. Apply field-specific
+  nullability and API ranges separately; do not accidentally make optional
+  values required.
+- Boolean fields: `priceNegotiable`, `dailyRentEnabled`, `roadAccess`,
+  `parking`, `petFriendly`, `isAvailable`, and `isVerified` must accept
+  only integer 0 or 1, while preserving nullable `roadAccess`.
+
+Use `typeof(column) = 'integer'` (or the equivalent exact constraint) for
+non-null integer values and explicit NULL branches for nullable fields. For
+booleans, use a nullable-aware `IN (0,1)` check. Validate actual D1 behavior
+with direct SQL inserts of fractional numbers, out-of-range 32-bit integers,
+NULLs and boolean values such as 2; Prisma-generated query tests alone do not
+prove SQL-level enforcement. This is a static schema observation, not proof
+that normal Prisma writes currently accept these invalid values.
