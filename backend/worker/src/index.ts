@@ -531,6 +531,82 @@ app.post('/db/prisma-canonical-user-test', async (context) => {
 });
 
 
+// Exercises the canonical Amenity lookup table before introducing Property FKs.
+app.post('/db/prisma-canonical-amenity-test', async (context) => {
+  const prisma = new PrismaClient({
+    adapter: new PrismaD1(context.env.DB as never),
+  });
+  const createdIds: string[] = [];
+
+  try {
+    const first = await prisma.amenity.create({
+      data: { name: 'Canonical Amenity One' },
+    });
+    createdIds.push(first.id);
+    const second = await prisma.amenity.create({
+      data: { name: 'Canonical Amenity Two' },
+    });
+    createdIds.push(second.id);
+
+    let duplicateNameRejected = false;
+    try {
+      await prisma.amenity.create({
+        data: { name: 'Canonical Amenity One' },
+      });
+    } catch {
+      duplicateNameRejected = true;
+    }
+
+    const byName = await prisma.amenity.findUnique({
+      where: { name: 'Canonical Amenity Two' },
+    });
+    const ordered = await prisma.amenity.findMany({
+      where: { id: { in: createdIds } },
+      orderBy: { name: 'asc' },
+    });
+
+    if (
+      !first.id ||
+      !(first.createdAt instanceof Date) ||
+      !duplicateNameRejected ||
+      byName?.id !== second.id ||
+      ordered.length !== 2 ||
+      ordered[0]?.name !== 'Canonical Amenity One'
+    ) {
+      return context.json({
+        status: 'failed',
+        test: 'canonical-amenity',
+        diagnostics: {
+          duplicateNameRejected,
+          lookupMatches: byName?.id === second.id,
+          orderedCount: ordered.length,
+        },
+      }, 500);
+    }
+
+    return context.json({
+      status: 'ok',
+      model: 'Amenity',
+      cuidAndTimestampDefaults: 'verified',
+      uniqueNameConstraint: 'verified',
+      uniqueNameLookup: 'verified',
+      orderedListQuery: 'verified',
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      model: 'Amenity',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
+  } finally {
+    if (createdIds.length > 0) {
+      await prisma.amenity.deleteMany({ where: { id: { in: createdIds } } }).catch(() => undefined);
+    }
+    await prisma.$disconnect();
+  }
+});
+
+
 app.post('/db/prisma-user-scalars-test', async (context) => {
   const prisma = new PrismaClient({
     adapter: new PrismaD1(context.env.DB as never),
