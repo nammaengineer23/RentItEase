@@ -72,6 +72,20 @@ export async function runApplicationRefreshRotationSyntheticTests() {
     invalidPairRejected = true;
   }
 
+  let unexpectedConsumeResultRejected = false;
+  let unexpectedConsumeResultReleasedPair = false;
+  let unexpectedResultConsumeCalls = 0;
+  try {
+    const result = await consumeThenReleaseRefreshTokenPair(prepare, async () => {
+      unexpectedResultConsumeCalls += 1;
+      return undefined as unknown as boolean;
+    });
+    unexpectedConsumeResultReleasedPair = result !== null;
+  } catch (error) {
+    unexpectedConsumeResultRejected = error instanceof Error &&
+      error.message.includes('not confirmed');
+  }
+
   const checks = {
     confirmedCasReleasesPair: successReleasedOnlyPair,
     casUsesExactPreparedReplacement: casReceivedPreparedReplacement,
@@ -81,8 +95,11 @@ export async function runApplicationRefreshRotationSyntheticTests() {
     preparationFailurePropagates: preparationFailurePropagated,
     preparationFailureDoesNotConsume: !consumeAfterPreparationFailure,
     malformedPairRejected: invalidPairRejected,
-    preparationInvokedForThreeConsumeCases: preparedCount === 3,
-    consumeInvokedExactlyForThreePreparedPairs: consumedCount === 3,
+    unexpectedConsumeResultRejected,
+    unexpectedConsumeResultReleasesNoPair: !unexpectedConsumeResultReleasedPair,
+    unexpectedConsumeResultConsumesOnce: unexpectedResultConsumeCalls === 1,
+    preparationInvokedForFourConsumeCases: preparedCount === 4,
+    consumeInvokedExactlyForFourPreparedPairs: consumedCount === 4,
   };
 
   const failedChecks = Object.entries(checks).filter(([, passed]) => !passed).map(([name]) => name);
