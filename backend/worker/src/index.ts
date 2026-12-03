@@ -8,6 +8,8 @@ import { createFirebaseAuthMiddleware } from './auth/firebase-auth-middleware';
 import type { FirebaseAuthVariables } from './auth/firebase-auth-middleware';
 import { checkFirebaseAccountStatus, FirebaseAccountStatusUnavailableError } from './auth/firebase-account-status';
 import { verifyRentItEaseAccessToken } from './auth/application-access-jwt';
+import { verifyRentItEaseRefreshToken } from './auth/application-refresh-jwt';
+import { runApplicationRefreshJwtSyntheticTests } from './auth/application-refresh-jwt.synthetic-test';
 import { resolveCanonicalApplicationUser } from './auth/canonical-application-user';
 import { createApplicationJwtMiddleware } from './auth/application-jwt-middleware';
 import type { ApplicationJwtVariables } from './auth/application-jwt-middleware';
@@ -36,6 +38,7 @@ interface WorkerEnv {
   DB: D1Database;
   // Set through the Worker secret store; never place the value in wrangler.jsonc.
   JWT_ACCESS_SECRET?: string;
+  JWT_REFRESH_SECRET?: string;
   FIREBASE_PROJECT_ID?: string;
   FIREBASE_WEB_API_KEY?: string;
 }
@@ -2439,6 +2442,28 @@ app.post('/db/application-jwt-middleware-test', async (context) => {
     return context.json({
       status: 'unavailable',
       test: 'application-jwt-middleware',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 500);
+  }
+});
+
+// Exercises the NestJS-compatible refresh JWT verifier using synthetic tokens only.
+app.post('/db/application-refresh-jwt-test', async (context) => {
+  try {
+    const checks = await runApplicationRefreshJwtSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    if (!passed) {
+      return context.json({ status: 'failed', test: 'application-refresh-jwt', checks }, 500);
+    }
+    return context.json({
+      status: 'ok',
+      test: 'application-refresh-jwt',
+      ...checks,
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'application-refresh-jwt',
       reason: error instanceof Error ? error.message : String(error),
     }, 500);
   }
