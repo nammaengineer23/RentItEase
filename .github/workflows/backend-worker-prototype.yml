@@ -122,6 +122,15 @@ jobs:
           grep -q '"ownerStatusCheckConstraint":"verified"' /tmp/canonical-user.json
           grep -q '"booleanCheckConstraint":"verified"' /tmp/canonical-user.json
           grep -q '"ownerRequestStatusIndex":"query-verified"' /tmp/canonical-user.json
+          user_notification_relations_status=$(curl --silent --show-error --output /tmp/user-notification-relations.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-notification-relations-test)
+          cat /tmp/user-notification-relations.json
+          test "$user_notification_relations_status" = "200"
+          grep -q '"status":"ok"' /tmp/user-notification-relations.json
+          grep -q '"userDeviceCount":2' /tmp/user-notification-relations.json
+          grep -q '"notificationCount":2' /tmp/user-notification-relations.json
+          grep -q '"deviceTokenUnique":"verified"' /tmp/user-notification-relations.json
+          grep -q '"notificationDefaults":"verified"' /tmp/user-notification-relations.json
+          grep -q '"userDeleteCascade":"verified"' /tmp/user-notification-relations.json
           user_relations_status=$(curl --silent --show-error --output /tmp/user-relations.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-relations-test)
           cat /tmp/user-relations.json
           test "$user_relations_status" = "200"
