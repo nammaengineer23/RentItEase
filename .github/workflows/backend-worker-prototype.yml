@@ -194,6 +194,17 @@ jobs:
           grep -q '"ineligibleChanges":\[\[0,0,0\],\[0,0,0\]\]' /tmp/guarded-write-contract.json
           grep -q '"ineligibleStateUnchanged":true' /tmp/guarded-write-contract.json
           grep -q 'production eligibility policy remains unapproved' /tmp/guarded-write-contract.json
+          cross_user_reset_status=$(curl --silent --show-error --output /tmp/cross-user-reset.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-port-reset-cross-user-test)
+          cat /tmp/cross-user-reset.json
+          test "$cross_user_reset_status" = "200"
+          grep -q '"status":"ok"' /tmp/cross-user-reset.json
+          grep -q '"execution":"direct D1Database.batch; isolated synthetic fixtures only"' /tmp/cross-user-reset.json
+          grep -q '"mismatchedTokenAndUserChanges":\[0,0,0\]' /tmp/cross-user-reset.json
+          grep -q '"ownerPasswordUnchanged":true' /tmp/cross-user-reset.json
+          grep -q '"targetPasswordUnchanged":true' /tmp/cross-user-reset.json
+          grep -q '"ownerResetTokenRetained":true' /tmp/cross-user-reset.json
+          grep -q '"ownerRefreshTokenRetained":true' /tmp/cross-user-reset.json
+          grep -q '"targetRefreshTokenRetained":true' /tmp/cross-user-reset.json
           forgot_password_replacement_failure_status=$(curl --silent --show-error --output /tmp/forgot-password-replacement-failure.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-port-forgot-password-replacement-failure-test)
           cat /tmp/forgot-password-replacement-failure.json
           test "$forgot_password_replacement_failure_status" = "200"
