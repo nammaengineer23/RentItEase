@@ -122,6 +122,14 @@ jobs:
           grep -q '"ownerStatusCheckConstraint":"verified"' /tmp/canonical-user.json
           grep -q '"booleanCheckConstraint":"verified"' /tmp/canonical-user.json
           grep -q '"ownerRequestStatusIndex":"query-verified"' /tmp/canonical-user.json
+          user_relations_status=$(curl --silent --show-error --output /tmp/user-relations.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-relations-test)
+          cat /tmp/user-relations.json
+          test "$user_relations_status" = "200"
+          grep -q '"status":"ok"' /tmp/user-relations.json
+          grep -q '"settingsDefaults":"verified"' /tmp/user-relations.json
+          grep -q '"settingsUserUniqueConstraint":"verified"' /tmp/user-relations.json
+          grep -q '"feedbackCount":2' /tmp/user-relations.json
+          grep -q '"userDeleteCascade":"verified"' /tmp/user-relations.json
           canonical_amenity_status=$(curl --silent --show-error --output /tmp/canonical-amenity.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-canonical-amenity-test)
           cat /tmp/canonical-amenity.json
           test "$canonical_amenity_status" = "200"
