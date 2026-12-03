@@ -24,7 +24,7 @@ No secret has been provisioned by this prototype work. The Worker binding is opt
 
 ## Compatibility test
 
-`backend/src/modules/auth/application-access-jwt.compatibility.spec.ts` uses NestJS `JwtService` to mint real HS256 tokens and checks that the Worker verifier:
+`backend/src/modules/auth/application-access-jwt.compatibility.spec.ts` uses NestJS `JwtService` to mint and verify the same HS256 access-token contract. The Worker verifier has separate Web Crypto and local-D1 middleware tests for the matching format. The NestJS compatibility suite checks that its side of the contract:
 
 - accepts the default 15-minute access token and extracts `sub` and `email`;
 - rejects a refresh token signed with a different secret;
