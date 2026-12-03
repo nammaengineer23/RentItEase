@@ -120,6 +120,31 @@ app.post('/db/atomicity-test', async (context) => {
       );
     }
 
+    const concurrentClaims = await Promise.all([
+      db
+        .prepare(
+          "UPDATE WorkerAtomicProbe SET status = 'processed' WHERE id = 2 AND status = 'pending'",
+        )
+        .bind()
+        .run(),
+      db
+        .prepare(
+          "UPDATE WorkerAtomicProbe SET status = 'processed' WHERE id = 2 AND status = 'pending'",
+        )
+        .bind()
+        .run(),
+    ]);
+    const concurrentChanges = concurrentClaims.map((result) => result.meta.changes);
+    const concurrentWinnerCount = concurrentChanges.filter((count) => count === 1).length;
+    const concurrentLoserCount = concurrentChanges.filter((count) => count === 0).length;
+
+    if (concurrentWinnerCount !== 1 || concurrentLoserCount !== 1) {
+      return context.json(
+        { status: 'failed', test: 'concurrent-claim', concurrentChanges },
+        500,
+      );
+    }
+
     const contentionRounds = await Promise.all(
       Array.from({ length: 20 }, async (_, round) => {
         const probeId = round + 3;
