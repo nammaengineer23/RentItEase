@@ -418,6 +418,16 @@ jobs:
           grep -q '"replacementInsertRejected":true' /tmp/forgot-password-replacement-failure.json
           grep -q '"previousTokenLost":true' /tmp/forgot-password-replacement-failure.json
           grep -q '"previousTokenPreserved":true' /tmp/forgot-password-replacement-failure.json
+          auth_refresh_bcrypt_status=$(curl --silent --show-error --output /tmp/auth-refresh-bcrypt.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-refresh-bcrypt-test)
+          cat /tmp/auth-refresh-bcrypt.json
+          test "$auth_refresh_bcrypt_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-refresh-bcrypt.json
+          grep -q '"test":"auth-refresh-bcrypt-compatibility"' /tmp/auth-refresh-bcrypt.json
+          grep -q '"validTokenAccepted":true' /tmp/auth-refresh-bcrypt.json
+          grep -q '"wrongTokenRejected":true' /tmp/auth-refresh-bcrypt.json
+          grep -q '"malformedHashRejected":true' /tmp/auth-refresh-bcrypt.json
+          grep -q '"bcryptCost":10' /tmp/auth-refresh-bcrypt.json
+          grep -q '"syntheticOnly":true' /tmp/auth-refresh-bcrypt.json
           auth_refresh_cas_status=$(curl --silent --show-error --output /tmp/auth-refresh-cas.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-refresh-cas-test)
           cat /tmp/auth-refresh-cas.json
           test "$auth_refresh_cas_status" = "200"
