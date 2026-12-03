@@ -215,3 +215,12 @@ This verifier is intentionally not yet API authentication middleware. The next i
 Email claims are not used as a lookup or account-linking key. Firebase email may be absent, changed, unverified, or match a pre-existing account; automatically attaching a Firebase UID based on email could grant access to the wrong canonical account. This slice deliberately does not create users or link accounts. Define and test an explicit account enrollment/linking policy before onboarding is implemented.
 
 A local D1 probe verifies UID lookup, role retrieval, unknown UID rejection, inactive/deleted account rejection, and malformed UID handling using a disposable synthetic user. This is not yet request middleware and does not authenticate or authorize any property operation. Before exposing routes, compose the resolver with strict Bearer-token parsing, deployment-configured Firebase project ID, safe JWKS caching/key rotation, revocation/disabled-account policy, and per-resource authorization.
+
+
+## Firebase request authentication middleware slice
+
+`src/auth/firebase-auth-middleware.ts` adds a reusable Hono middleware factory. It rejects missing or malformed Bearer credentials, requires a deployment-provided `FIREBASE_PROJECT_ID` binding, verifies the token, resolves the verified UID to an active/non-deleted canonical User, and attaches both identity and canonical account/role to request context. It does not accept email as an account-linking key and does not auto-create accounts. Missing configuration and account-store failures are distinguished from authentication failures.
+
+The local integration probe uses a synthetic verifier and resolver and checks missing credentials, malformed credentials, wrong auth scheme, invalid token, and successful identity/role handoff. This probe does not contact Firebase or exercise live D1 account lookup inside the middleware. The separate canonical-user probe covers the D1 resolver.
+
+The middleware is not mounted on product API routes yet. Before route exposure, add JWKS caching with bounded freshness and one refresh on unknown key ID, define token revocation/disabled Firebase account behavior, and mount the middleware only on authenticated routes. Every property/media handler must still apply independent owner/admin/public visibility rules before returning data or signing R2 URLs. Configure the project ID through environment-specific Worker vars; it is configuration, not a secret, and is intentionally absent from checked-in Wrangler config.
