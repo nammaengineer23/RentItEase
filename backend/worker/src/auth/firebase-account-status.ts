@@ -91,13 +91,15 @@ export async function checkFirebaseAccountStatus(
     !('localId' in user) ||
     !('disabled' in user) ||
     !('validSince' in user) ||
-    user.localId !== expectedUid ||
+    typeof user.localId !== 'string' ||
     typeof user.disabled !== 'boolean' ||
     typeof user.validSince !== 'string' ||
     !/^\d{1,16}$/.test(user.validSince)
   ) {
     throw new FirebaseAccountStatusUnavailableError('Firebase account-status response is malformed');
   }
+
+  if (user.localId !== expectedUid) return false;
 
   const validSince = Number(user.validSince);
   if (!Number.isSafeInteger(validSince) || validSince < 0) {
