@@ -9,6 +9,9 @@ import type { FirebaseAuthVariables } from './auth/firebase-auth-middleware';
 import { checkFirebaseAccountStatus, FirebaseAccountStatusUnavailableError } from './auth/firebase-account-status';
 import { verifyRentItEaseAccessToken } from './auth/application-access-jwt';
 import { resolveCanonicalApplicationUser } from './auth/canonical-application-user';
+import { createApplicationJwtMiddleware } from './auth/application-jwt-middleware';
+import type { ApplicationJwtVariables } from './auth/application-jwt-middleware';
+import { signApplicationJwtTestToken } from './auth/application-jwt-middleware.synthetic-test';
 import { runApplicationJwtMiddlewareSyntheticTests } from './auth/application-jwt-middleware.synthetic-test';
 
 interface D1PreparedStatement {
@@ -3726,6 +3729,173 @@ app.post('/db/application-jwt-d1-user-test', async (context) => {
     return context.json({
       status: 'unavailable',
       test: 'application-jwt-d1-user-resolution',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
+  } finally {
+    if (createdIds.length > 0) {
+      await prisma.user.deleteMany({ where: { id: { in: createdIds } } }).catch(() => undefined);
+    }
+    await prisma.$disconnect();
+  }
+});
+
+
+// End-to-end synthetic HS256 middleware test backed by actual local D1 User rows.
+app.post('/db/application-jwt-d1-middleware-test', async (context) => {
+  const prisma = new PrismaClient({
+    adapter: new PrismaD1(context.env.DB as never),
+  });
+  const createdIds: string[] = [];
+  const suffix = crypto.randomUUID();
+  const secret = 'synthetic-d1-middleware-secret-at-least-32-bytes';
+
+  try {
+    const active = await prisma.user.create({
+      data: {
+        fullName: 'JWT Middleware D1 Active',
+        email: `jwt-d1-middleware-active-${suffix}@example.invalid`,
+        passwordHash: 'synthetic-fixture-only',
+        role: 'OWNER',
+      },
+    });
+    createdIds.push(active.id);
+
+    const inactive = await prisma.user.create({
+      data: {
+        fullName: 'JWT Middleware D1 Inactive',
+        email: `jwt-d1-middleware-inactive-${suffix}@example.invalid`,
+        passwordHash: 'synthetic-fixture-only',
+        isActive: false,
+      },
+    });
+    createdIds.push(inactive.id);
+
+    const deleted = await prisma.user.create({
+      data: {
+        fullName: 'JWT Middleware D1 Deleted',
+        email: `jwt-d1-middleware-deleted-${suffix}@example.invalid`,
+        passwordHash: 'synthetic-fixture-only',
+        deletedAt: new Date('2026-12-01T00:00:00.000Z'),
+      },
+    });
+    createdIds.push(deleted.id);
+
+    const probe = new Hono<{
+      Bindings: { JWT_ACCESS_SECRET?: string };
+      Variables: ApplicationJwtVariables;
+    }>();
+    probe.use('/protected', createApplicationJwtMiddleware({
+      resolveUser: (userId) => resolveCanonicalApplicationUser(prisma, userId),
+    }));
+    probe.get('/protected', (inner) => {
+      const user = inner.get('applicationUser');
+      const identity = inner.get('applicationIdentity');
+      return inner.json({
+        status: 'ok',
+        userId: user.id,
+        email: user.email,
+        role: user.role,
+        tokenEmail: identity.email,
+      });
+    });
+
+    const now = Math.floor(Date.now() / 1000);
+    const baseClaims = {
+      email: 'claim-email@example.invalid',
+      role: 'ADMIN',
+      iat: now - 5,
+      exp: now + 300,
+    };
+    const activeToken = await signApplicationJwtTestToken({
+      ...baseClaims,
+      sub: active.id,
+    }, secret);
+    const inactiveToken = await signApplicationJwtTestToken({
+      ...baseClaims,
+      sub: inactive.id,
+    }, secret);
+    const deletedToken = await signApplicationJwtTestToken({
+      ...baseClaims,
+      sub: deleted.id,
+    }, secret);
+    const unknownToken = await signApplicationJwtTestToken({
+      ...baseClaims,
+      sub: `unknown-${suffix}`,
+    }, secret);
+
+    const missingBearer = await probe.request('/protected', {}, { JWT_ACCESS_SECRET: secret });
+    const missingSecret = await probe.request('/protected', {
+      headers: { Authorization: `Bearer ${activeToken}` },
+    }, {});
+    const malformedToken = await probe.request('/protected', {
+      headers: { Authorization: 'Bearer malformed.token.value' },
+    }, { JWT_ACCESS_SECRET: secret });
+    const activeResponse = await probe.request('/protected', {
+      headers: { Authorization: `Bearer ${activeToken}` },
+    }, { JWT_ACCESS_SECRET: secret });
+    const activeBody = await activeResponse.json() as {
+      status?: string; userId?: string; email?: string; role?: string; tokenEmail?: string;
+    };
+    const inactiveResponse = await probe.request('/protected', {
+      headers: { Authorization: `Bearer ${inactiveToken}` },
+    }, { JWT_ACCESS_SECRET: secret });
+    const deletedResponse = await probe.request('/protected', {
+      headers: { Authorization: `Bearer ${deletedToken}` },
+    }, { JWT_ACCESS_SECRET: secret });
+    const unknownResponse = await probe.request('/protected', {
+      headers: { Authorization: `Bearer ${unknownToken}` },
+    }, { JWT_ACCESS_SECRET: secret });
+
+    const valid =
+      missingBearer.status === 401 &&
+      missingSecret.status === 503 &&
+      malformedToken.status === 401 &&
+      activeResponse.status === 200 &&
+      activeBody.status === 'ok' &&
+      activeBody.userId === active.id &&
+      activeBody.email === active.email &&
+      activeBody.role === 'OWNER' &&
+      activeBody.tokenEmail === 'claim-email@example.invalid' &&
+      inactiveResponse.status === 401 &&
+      deletedResponse.status === 401 &&
+      unknownResponse.status === 401;
+
+    if (!valid) {
+      return context.json({
+        status: 'failed',
+        test: 'application-jwt-d1-middleware',
+        statuses: {
+          missingBearer: missingBearer.status,
+          missingSecret: missingSecret.status,
+          malformedToken: malformedToken.status,
+          active: activeResponse.status,
+          inactive: inactiveResponse.status,
+          deleted: deletedResponse.status,
+          unknown: unknownResponse.status,
+        },
+        activeBody,
+      }, 500);
+    }
+
+    return context.json({
+      status: 'ok',
+      test: 'application-jwt-d1-middleware',
+      realHs256SignatureVerification: 'verified',
+      middlewareUsesCanonicalD1User: 'verified',
+      tokenRoleIgnoredInFavorOfD1Role: 'verified',
+      tokenEmailNotUsedAsCanonicalEmail: 'verified',
+      missingBearerRejected: 'verified',
+      missingSecretFailsClosed: 'verified',
+      malformedTokenRejected: 'verified',
+      inactiveUserRejected: 'verified',
+      softDeletedUserRejected: 'verified',
+      unknownUserRejected: 'verified',
+      syntheticRowsAndSecretOnly: true,
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'application-jwt-d1-middleware',
       reason: error instanceof Error ? error.message : String(error),
     }, 503);
   } finally {
