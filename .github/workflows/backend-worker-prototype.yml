@@ -63,6 +63,14 @@ jobs:
           grep -q '"status":"ok"' /tmp/prisma-health.json
           grep -q '"orm":"prisma"' /tmp/prisma-health.json
           grep -q '"probeRows":0' /tmp/prisma-health.json
+          app_download_status=$(curl --silent --show-error --output /tmp/app-download.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-app-download-test)
+          cat /tmp/app-download.json
+          test "$app_download_status" = "200"
+          grep -q '"status":"ok"' /tmp/app-download.json
+          grep -q '"model":"AppDownload"' /tmp/app-download.json
+          grep -q '"create":"verified"' /tmp/app-download.json
+          grep -q '"read":"verified"' /tmp/app-download.json
+          grep -q '"count":1' /tmp/app-download.json
           atomicity_status=$(curl --silent --show-error --output /tmp/atomicity.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/atomicity-test)
           cat /tmp/atomicity.json
           test "$atomicity_status" = "200"
