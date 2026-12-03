@@ -331,3 +331,34 @@ A further pass inspected the non-service application files and controller paths 
 ### Updated remaining static-audit scope
 
 This pass inspected the non-service application TypeScript source and selected full controller bodies. It identified the direct Prisma paths above, but it was not a full semantic review of all 159 non-service files or all controller methods. In particular, module provider graphs, generated Prisma usage, tests, migrations, raw SQL embedded in scripts and every relation-nested write still require a final exhaustive pass. Do not label the migration audit complete yet.
+
+
+## 16. Module dependency graph, nested relation writes and prototype test boundary
+
+This pass followed the application composition and a targeted set of core service implementations. It establishes concrete Worker extraction seams, but is not a claim that every module/provider or every Prisma write has been exhaustively audited.
+
+### Module graph findings
+
+- The current root `AppModule` composes the full Nest application, Firebase, storage, mail, admin, billing, auth, payments, social media and other feature modules. It also mounts `ServeStaticModule` at `join(process.cwd(), 'uploads')`. This is a Node/Express application composition, not a Worker-safe dependency graph.
+- `DatabaseModule` exports `PrismaService`, while a separate `PrismaModule` also exports `PrismaService`. Feature modules do not consistently use one import seam: `MembershipModule` directly registers `PrismaService`; `BookingModule` imports `PrismaModule`; `NotificationsModule` and `PropertiesModule` import `DatabaseModule`; `SocialMediaModule` imports `PrismaModule`. Consolidate persistence behind explicit repository ports for Worker code rather than trying to override all Nest providers globally.
+- `AuthModule` imports Firebase and Storage modules in addition to JWT/passport configuration. `PropertiesModule` imports Auth, Storage and Push Notifications. `PropertyImagesModule` imports Storage. `PushNotificationsModule` imports Firebase and provides the outbox worker. `SocialMediaModule` provides Firebase-backed storage and the process-local campaign scheduler. These are runtime integration boundaries that need separate Worker-compatible implementations or explicit exclusion from the Worker route set.
+- `StorageModule` currently imports `FirebaseModule`; it is not an R2 adapter. The property-media R2 decision therefore remains unimplemented in this module graph. Do not infer that profile photos, chat attachments or social-media assets should move to R2.
+- `MembershipModule` registering `PrismaService` directly rather than importing the shared database module is an additional composition inconsistency to remove or isolate during repository-port extraction.
+
+### Confirmed relation-nested property writes
+
+- `PropertiesService.create` creates a Property with nested `amenities.create` entries, each connecting an existing Amenity by ID. The D1 implementation must preserve all-or-nothing property + amenity-link creation and reject invalid amenity IDs without leaving a partial property.
+- `PropertiesService` amenity replacement uses nested `amenities.deleteMany` followed by nested `amenities.create` with Amenity connects. Prisma treats this as a nested write unit on PostgreSQL; it must not be translated into independent D1 statements. Use one D1 batch with guarded parent ownership/lifecycle predicates and verify the resulting link set, or retain the feature on the PostgreSQL runtime until the atomic contract is tested.
+- Targeted inspection of BookingService, AuthService, MembershipService, PaymentsService, PropertyImagesService, SocialMediaService and AdminService found no additional relation-operation keys in the inspected source text beyond the property amenity writes above. This is a bounded text scan, not AST proof: helper-built data objects, generated types and other services remain in scope.
+
+### Test coverage boundary
+
+- The current `backend/worker/` tree contains no conventionally named `*.test.ts`, `*.spec.ts`, `*.test.js` or `*.spec.js` files. Existing Worker coverage is represented by prototype scripts/probes and workflow checks documented elsewhere in this inventory, not a complete Worker adapter integration-test suite.
+- The current CI run for commit `ed9faf9b0bd9d2a7e19d142cd6a1215fa9d88b6e` completed successfully for Backend CI, Backend Worker Prototype and Flutter Fast Check. These are repository/workflow checks; they do not establish D1 schema parity, production route parity, or Cloudflare runtime compatibility.
+- Before implementing the full Worker API, add executable D1 tests for each repository port: schema/migration bootstrap, FK actions, unique/nullable unique behavior, exact decimal and timestamp round-trips, nested property/amenity atomicity, guarded lifecycle transitions, concurrent claims, webhook replay, refresh-token CAS, outbox leasing, and ambiguous external side-effect recovery. Add Worker-level route tests for auth/App Check/CORS/throttling/error contract and Flutter API compatibility.
+
+### Migration boundary decision
+
+The evidence now supports a separate Worker API composition with explicitly selected repositories and integration adapters. It does not support booting the existing Nest `AppModule` inside Workers, nor swapping only the Prisma provider. Keep the NestJS/Cloud Run path intact while building the Worker in parallel. Prioritize persistence ports and D1 atomicity contracts before broad route migration; keep Node-only media generation, Firebase Admin/SMTP/Razorpay integrations and process-local schedulers outside the Worker until individually replaced and tested.
+
+This pass inspected the listed module files and eight core services, not all modules, controllers, providers or relation-nested writes. The repository-wide audit remains open. No application code, PostgreSQL schema/migrations, remote D1 database, production data, credentials, routes or deployments were changed.
