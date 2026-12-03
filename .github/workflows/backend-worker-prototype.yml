@@ -107,6 +107,20 @@ jobs:
           grep -q '"indexedLookups":"verified"' /tmp/otp-code.json
           grep -q '"updateIsUsed":"verified"' /tmp/otp-code.json
           grep -q '"onDeleteCascade":"verified"' /tmp/otp-code.json
+          user_scalars_status=$(curl --silent --show-error --output /tmp/user-scalars.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-scalars-test)
+          cat /tmp/user-scalars.json
+          test "$user_scalars_status" = "200"
+          grep -q '"status":"ok"' /tmp/user-scalars.json
+          grep -q '"model":"UserScalarProbe"' /tmp/user-scalars.json
+          grep -q '"uuidDefault":"verified"' /tmp/user-scalars.json
+          grep -q '"enumDefaults":"verified"' /tmp/user-scalars.json
+          grep -q '"booleanDefault":"verified"' /tmp/user-scalars.json
+          grep -q '"nullableUniqueFields":"verified"' /tmp/user-scalars.json
+          grep -q '"emailUniqueConstraint":"verified"' /tmp/user-scalars.json
+          grep -q '"timestampDefaults":"verified"' /tmp/user-scalars.json
+          grep -q '"updatedAtOnWrite":"verified"' /tmp/user-scalars.json
+          grep -q '"softDeleteNullable":"verified"' /tmp/user-scalars.json
+          grep -q '"enumUpdateAndIndex":"verified"' /tmp/user-scalars.json
           atomicity_status=$(curl --silent --show-error --output /tmp/atomicity.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/atomicity-test)
           cat /tmp/atomicity.json
           test "$atomicity_status" = "200"
