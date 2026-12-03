@@ -227,3 +227,65 @@ Inspected additional service/controller files not covered in the earlier core wo
 4. Operator path: Node-only migration audit, cleanup, reconciliation and live-provider verification scripts remain separate from the Worker bundle.
 
 No code, database, Firebase, R2, YouTube, or production resources were modified or invoked during this inspection. These are source-level compatibility findings only.
+
+## Nest module registration and Worker request-path dependency graph (2026-12-03)
+
+### Bootstrap boundary
+
+The current `AppModule` imports the full application graph and is paired with `backend/src/main.ts`, which is not a Worker entrypoint. The bootstrap currently depends on:
+
+- `NestFactory.create(AppModule)` and the default Express platform adapter.
+- Express `json` / `urlencoded` middleware, Express request/response types, Express host/proxy properties, and `app.listen()`.
+- Node `process.env`, `process.cwd()`, `path.join()`, `Buffer`, and process shutdown hooks.
+- `helmet`, Express CORS, Nest ServeStatic and an on-disk `uploads` directory.
+- OpenAPI setup through the Express `/api` middleware path.
+- A global Prisma Decimal JSON serializer patch against the generated Prisma client.
+
+The `AppModule` itself registers `ServeStaticModule` with `join(process.cwd(), 'uploads')`. This is incompatible with a Worker bundle/runtime and must not be imported into the Worker composition root. Preserve the existing Node bootstrap for PostgreSQL/Cloud Run while introducing a separate Worker composition root and Hono Fetch handler. Do not try to polyfill `process.cwd()` or emulate local static serving.
+
+### Registered module graph and immediate consequences
+
+All of the following are directly registered by `AppModule`: Auth, OTP, Users, Properties, Amenities, Uploads, PropertyImages, Favorites, PropertyVisits, Notifications, Reviews, Settings, OwnerDashboard, Chat, Lease, Payments, PushNotifications, Admin, Health, Mail, UserDevices, Membership, PremiumListings, Invoices, Booking, AdminBilling, SocialMedia, AppFeedback, Storage, Firebase, Database, and Prisma. The global throttler and App Check guards are also registered.
+
+Important transitive edges found in module declarations:
+
+- `PropertiesModule` imports Database, Auth, Storage and PushNotifications.
+- `AuthModule` imports Firebase, Mail, OTP, Storage, Passport and JWT.
+- `StorageModule` imports Firebase; `FirebaseModule` provides FirebaseService.
+- `BookingModule`, `PaymentsModule`, `ChatModule`, `LeaseModule` and `PropertyVisitsModule` depend on notification and/or push-notification modules.
+- `PushNotificationsModule` registers `NotificationOutboxWorker` as a provider alongside the request-facing service.
+- `AdminModule` imports `SocialMediaModule` and `AdminAuditModule`; therefore the social publishing, scheduler and media-storage providers are pulled into the Admin module graph even when the request only targets an admin endpoint.
+- `SocialMediaModule` registers social controllers, provider publishing services, YouTube, media storage, Remotion, processor and campaign scheduler together. It is not a safe Worker request-path module as currently composed.
+- `UploadsModule` imports Storage and its controller uses Express/Multer multipart handling (see prior upload audit).
+- `AdminBillingModule` registers three controllers, including the previously identified PostgreSQL-specific/schema-drift `AdminPlanConfigController`.
+
+### Prisma provider duplication
+
+Both `DatabaseModule` and `PrismaModule` are marked `@Global()` and each declares its own `PrismaService` provider. In addition, Membership, Invoices, PremiumListings and UserDevices declare `PrismaService` directly in their providers. This means the current Nest graph can instantiate multiple PrismaService providers/pools rather than a single canonical provider. Before a Worker composition is built, consolidate the provider behind one platform-specific database module/token and inject it consistently. Do not carry over Node/PostgreSQL PrismaService into D1 by aliasing alone.
+
+### Provisional module classification
+
+This is a source-level classification, not proof that a module is Worker-compatible. It must be followed by import-closure analysis of every controller/provider and an actual Worker bundle/runtime test.
+
+| Module / area | Initial classification | Reason / action |
+|---|---|---|
+| Amenities, Favorites, Notifications, Reviews, Settings, OwnerDashboard, AppFeedback | Candidate request-path modules | Mostly ordinary request/service + Prisma paths in the prior service audit; validate all transitive imports and D1 query behavior. |
+| Properties, Booking, Lease, PropertyVisits, Chat, Payments, Membership, PremiumListings, Invoices, Users, UserDevices | Conditional request-path modules | Business logic may remain, but database adapter, notification, auth, money, raw SQL and provider dependencies need platform-neutral interfaces and D1 tests. |
+| Auth | Conditional / high-risk | Firebase Admin, Mail, Passport/JWT, OTP and refresh-token concurrency are transitive dependencies; split Firebase identity verification and mail delivery behind adapters. |
+| PushNotifications | Split required | Keep enqueue/request-facing operations only; move outbox polling/dispatch from provider lifecycle to Queues/Scheduled Worker with DB-backed claims. |
+| Admin | Split required | Admin imports SocialMediaModule; separate moderation/audit request services from social publishing/scheduler providers. |
+| AdminBilling | Blocked pending reconciliation | AdminPlanConfigController uses PostgreSQL-only raw SQL and fields absent from final Prisma MembershipPlan model. |
+| Uploads, PropertyImages, Storage | Split required | Express/Multer file types and Firebase Storage currently cross module boundaries; use Fetch multipart/platform-neutral byte streams and private R2 adapter for property media. |
+| SocialMedia | Not in Worker request bundle as a whole | Process-local scheduler, provider APIs, Firebase/GCS media storage, Node DNS/fs and YouTube filesystem streaming. Split read/status endpoints from queued publishing/media jobs. |
+| Firebase, Mail | Adapter boundary required | Firebase Admin and Nodemailer must be proven against Worker runtime or moved behind dedicated service/queue adapters; preserve existing product/email policy. |
+| Health | Small adaptation | HealthService uses process uptime; expose Worker/dependency health without Node process assumptions. |
+| Database, Prisma | Replace for D1 composition | Duplicate global PrismaService providers and PostgreSQL-specific lifecycle/client assumptions. |
+| OTP | Review before inclusion | Determine whether any active endpoint still requires it; do not infer it can be removed solely from product sign-in policy. |
+
+### Dependency and module-registration audit limitations
+
+This pass inspected AppModule, main bootstrap, package manifest, and module declarations for the principal API and integration modules. It establishes direct registration and several transitive edges, but it does not yet prove the full import closure of every provider, identify every orphan module/provider, or prove Worker compatibility of third-party packages. In particular, module declaration files do not reveal all constructor-injected dependencies, dynamic imports, runtime-only requires, or package export conditions.
+
+Next required audit: build a source-level import and DI closure for every AppModule controller/provider, identify modules/providers not reachable from AppModule, then verify the proposed minimal Nest-on-Hono adapter with a Worker bundle and smoke test. Keep application code and production resources unchanged until that evidence exists.
+
+No application code, dependency versions, database, Firebase, R2, DNS, or production resources were modified in this audit.
