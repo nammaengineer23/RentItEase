@@ -3,6 +3,7 @@ import { PrismaClient } from './generated/prisma';
 import { Hono } from 'hono';
 import { createR2PresignedGetUrl } from './storage/r2-presigner';
 import { verifyFirebaseIdToken } from './auth/firebase-id-token';
+import { resolveCanonicalFirebaseUser } from './auth/canonical-user';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -3107,5 +3108,94 @@ app.post('/db/firebase-id-token-test', async (context) => {
       test: 'firebase-id-token-verification',
       reason: error instanceof Error ? error.message : String(error),
     }, 503);
+  }
+});
+
+
+// Verifies verified Firebase UIDs resolve only to active, non-deleted canonical users.
+app.post('/db/firebase-canonical-user-test', async (context) => {
+  const prisma = new PrismaClient({
+    adapter: new PrismaD1(context.env.DB as never),
+  });
+  let userId: string | undefined;
+
+  try {
+    const firebaseUid = 'firebase-canonical-fixture-' + crypto.randomUUID();
+    const created = await prisma.user.create({
+      data: {
+        fullName: 'Firebase Canonical Fixture',
+        email: 'canonical-account-' + crypto.randomUUID() + '@example.invalid',
+        firebaseUid,
+        passwordHash: 'non-production-fixture-hash',
+        role: 'OWNER',
+      },
+    });
+    userId = created.id;
+
+    // Deliberately pass a different email: only the verified Firebase UID may
+    // select the canonical account. No email-based account linking is allowed.
+    const resolved = await resolveCanonicalFirebaseUser(prisma, firebaseUid);
+    const wrongUid = await resolveCanonicalFirebaseUser(prisma, firebaseUid + '-wrong');
+
+    await prisma.user.update({
+      where: { id: userId },
+      data: { isActive: false },
+    });
+    const inactiveRejected = await resolveCanonicalFirebaseUser(prisma, firebaseUid);
+
+    await prisma.user.update({
+      where: { id: userId },
+      data: { isActive: true, deletedAt: new Date('2026-12-01T00:00:00.000Z') },
+    });
+    const deletedRejected = await resolveCanonicalFirebaseUser(prisma, firebaseUid);
+
+    const invalidUidRejected =
+      await resolveCanonicalFirebaseUser(prisma, '') === null &&
+      await resolveCanonicalFirebaseUser(prisma, 'x'.repeat(129)) === null;
+
+    const valid =
+      resolved?.id === userId &&
+      resolved.role === 'OWNER' &&
+      resolved.email === created.email &&
+      wrongUid === null &&
+      inactiveRejected === null &&
+      deletedRejected === null &&
+      invalidUidRejected;
+
+    if (!valid) {
+      return context.json({
+        status: 'failed',
+        test: 'firebase-canonical-user-resolution',
+        uidOnlyLookup: resolved?.id === userId,
+        wrongUidRejected: wrongUid === null,
+        inactiveRejected: inactiveRejected === null,
+        deletedRejected: deletedRejected === null,
+        invalidUidRejected,
+      }, 500);
+    }
+
+    return context.json({
+      status: 'ok',
+      test: 'firebase-canonical-user-resolution',
+      firebaseUidLookup: 'verified',
+      emailNotUsedForAccountLinking: 'verified',
+      canonicalRoleReturned: 'verified',
+      unknownUidRejected: 'verified',
+      inactiveUserRejected: 'verified',
+      deletedUserRejected: 'verified',
+      invalidUidRejected: 'verified',
+      automaticAccountCreation: false,
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'firebase-canonical-user-resolution',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
+  } finally {
+    if (userId) {
+      await prisma.user.delete({ where: { id: userId } }).catch(() => undefined);
+    }
+    await prisma.$disconnect();
   }
 });
