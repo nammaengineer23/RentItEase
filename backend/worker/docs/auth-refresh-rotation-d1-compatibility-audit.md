@@ -64,6 +64,20 @@ Two requests may both read the same bcrypt hash and both pass bcrypt comparison.
 
 A request must never update a different session row merely because it belongs to the same user. Multiple independent device sessions remain independently refreshable.
 
+
+## 3.1 Synthetic D1 CAS proof added
+
+The Worker now exposes a test-only `POST /db/auth-refresh-cas-test` endpoint over the production-shaped `AuthPortUserProbe` and `AuthPortRefreshTokenProbe` fixtures. CI invokes it against local D1.
+
+Verified by the endpoint:
+- two concurrent CAS updates against the same old hash produce exactly one changed row and one zero-change loser;
+- replay using the old hash changes zero rows;
+- two independent sessions for the same user rotate independently;
+- optional device metadata survives in-place hash replacement;
+- expired rows, inactive accounts, and soft-deleted accounts cannot rotate.
+
+**Boundary:** these are synthetic prevalidated hash strings, not real bcrypt output, and the endpoint does not mint or verify refresh JWTs. It proves the D1 write-side compare-and-swap only. The full Worker refresh implementation still needs real JWT verification, bcrypt comparison, canonical user lookup, account/password/logout race tests, and error/ambiguous-response handling. The endpoint is not an application auth route.
+
 ## 3. Required D1 tests before implementation acceptance
 
 Use isolated synthetic fixtures and real D1 SQL; do not use production credentials or real JWTs.
