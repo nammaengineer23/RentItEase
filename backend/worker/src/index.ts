@@ -2,6 +2,7 @@ import { PrismaD1 } from '@prisma/adapter-d1';
 import { PrismaClient } from './generated/prisma';
 import { Hono } from 'hono';
 import { createR2PresignedGetUrl } from './storage/r2-presigner';
+import { verifyFirebaseIdToken } from './auth/firebase-id-token';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -2976,6 +2977,132 @@ app.post('/db/r2-presigner-test', async (context) => {
     return context.json({
       status: 'unavailable',
       test: 'r2-presigner',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
+  }
+});
+
+
+// Verifies Firebase ID token claims/signatures using a synthetic RSA keypair only.
+app.post('/db/firebase-id-token-test', async (context) => {
+  try {
+    const projectId = 'rentitease-worker-fixture';
+    const nowSeconds = 1_800_000_000;
+    const keyPair = await crypto.subtle.generateKey(
+      { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+      true,
+      ['sign', 'verify'],
+    ) as CryptoKeyPair;
+    const publicJwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey);
+    const signingJwk = { ...publicJwk, kid: 'worker-fixture-kid', alg: 'RS256', use: 'sig' };
+
+    const encode = (value: unknown): string => {
+      const bytes = new TextEncoder().encode(JSON.stringify(value));
+      let binary = '';
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      return btoa(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+    };
+    const createToken = async (overrides: Record<string, unknown> = {}): Promise<string> => {
+      const header = encode({ alg: 'RS256', typ: 'JWT', kid: 'worker-fixture-kid' });
+      const payload = encode({
+        iss: 'https://securetoken.google.com/' + projectId,
+        aud: projectId,
+        sub: 'firebase-fixture-user-123',
+        iat: nowSeconds - 120,
+        auth_time: nowSeconds - 300,
+        exp: nowSeconds + 3480,
+        email: 'fixture@example.invalid',
+        email_verified: true,
+        ...overrides,
+      });
+      const unsigned = header + '.' + payload;
+      const signature = await crypto.subtle.sign(
+        'RSASSA-PKCS1-v1_5',
+        keyPair.privateKey,
+        new TextEncoder().encode(unsigned),
+      );
+      let binary = '';
+      for (const byte of new Uint8Array(signature)) binary += String.fromCharCode(byte);
+      const encodedSignature = btoa(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+      return unsigned + '.' + encodedSignature;
+    };
+    const fetcher: typeof fetch = async () => new Response(
+      JSON.stringify({ keys: [signingJwk] }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+
+    const validToken = await createToken();
+    const identity = await verifyFirebaseIdToken(validToken, {
+      projectId,
+      fetcher,
+      nowSeconds,
+    });
+
+    const expectRejected = async (token: string): Promise<boolean> => {
+      try {
+        await verifyFirebaseIdToken(token, { projectId, fetcher, nowSeconds });
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    const wrongAudienceRejected = await expectRejected(
+      await createToken({ aud: 'another-project' }),
+    );
+    const expiredTokenRejected = await expectRejected(
+      await createToken({ exp: nowSeconds - 1 }),
+    );
+    const wrongIssuerRejected = await expectRejected(
+      await createToken({ iss: 'https://securetoken.google.com/another-project' }),
+    );
+    const futureIssuedAtRejected = await expectRejected(
+      await createToken({ iat: nowSeconds + 120 }),
+    );
+    const tampered = validToken.slice(0, -1) + (validToken.endsWith('A') ? 'B' : 'A');
+    const invalidSignatureRejected = await expectRejected(tampered);
+
+    const valid =
+      identity.uid === 'firebase-fixture-user-123' &&
+      identity.email === 'fixture@example.invalid' &&
+      identity.emailVerified === true &&
+      identity.expiresAt === nowSeconds + 3480 &&
+      wrongAudienceRejected &&
+      expiredTokenRejected &&
+      wrongIssuerRejected &&
+      futureIssuedAtRejected &&
+      invalidSignatureRejected;
+
+    if (!valid) {
+      return context.json({
+        status: 'failed',
+        test: 'firebase-id-token-verification',
+        identity,
+        wrongAudienceRejected,
+        expiredTokenRejected,
+        wrongIssuerRejected,
+        futureIssuedAtRejected,
+        invalidSignatureRejected,
+      }, 500);
+    }
+
+    return context.json({
+      status: 'ok',
+      test: 'firebase-id-token-verification',
+      rsaSignature: 'verified',
+      issuerAndAudience: 'verified',
+      expiryAndIssuedAt: 'verified',
+      subjectAndOptionalClaims: 'verified',
+      invalidSignatureRejected: 'verified',
+      wrongAudienceRejected: 'verified',
+      expiredTokenRejected: 'verified',
+      wrongIssuerRejected: 'verified',
+      futureIssuedAtRejected: 'verified',
+      syntheticKeypairOnly: true,
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'firebase-id-token-verification',
       reason: error instanceof Error ? error.message : String(error),
     }, 503);
   }
