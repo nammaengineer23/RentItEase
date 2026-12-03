@@ -835,6 +835,7 @@ app.post('/db/auth-port-reset-revoke-test', async (context) => {
     // Failure injection: all three writes must roll back if a later statement fails.
     const rollbackUserId = `auth-port-rollback-user-${suffix}`;
     const rollbackToken = `auth-port-rollback-token-${suffix}`;
+    const rollbackCollisionToken = `auth-port-rollback-collision-${suffix}`;
     const rollbackRefreshId = `auth-port-rollback-refresh-${suffix}`;
     await db.batch([
       db.prepare(`INSERT INTO AuthPortUserProbe
@@ -842,6 +843,8 @@ app.post('/db/auth-port-reset-revoke-test', async (context) => {
         VALUES (?, ?, ?, ?, ?, 1)`).bind(rollbackUserId, 'Rollback Fixture', `rollback-${suffix}@fixture.invalid`, nowIso, oldPasswordHash),
       db.prepare(`INSERT INTO AuthPortPasswordResetTokenProbe
         (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)`).bind(`auth-port-rollback-id-${suffix}`, rollbackToken, rollbackUserId, expiresAt),
+      db.prepare(`INSERT INTO AuthPortPasswordResetTokenProbe
+        (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)`).bind(`auth-port-rollback-collision-id-${suffix}`, rollbackCollisionToken, rollbackUserId, expiresAt),
       db.prepare(`INSERT INTO AuthPortRefreshTokenProbe
         (id, expiresAt, userId, hashedToken) VALUES (?, ?, ?, ?)`).bind(rollbackRefreshId, expiresAt, rollbackUserId, 'rollback-refresh-hash'),
     ]);
@@ -858,7 +861,7 @@ app.post('/db/auth-port-reset-revoke-test', async (context) => {
         db.prepare('DELETE FROM AuthPortPasswordResetTokenProbe WHERE token = ? AND userId = ? AND expiresAt > ?')
           .bind(rollbackToken, rollbackUserId, nowIso),
         db.prepare('INSERT INTO AuthPortPasswordResetTokenProbe (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)')
-          .bind(`auth-port-duplicate-${suffix}`, rollbackToken, rollbackUserId, expiresAt),
+          .bind(`auth-port-duplicate-${suffix}`, rollbackCollisionToken, rollbackUserId, expiresAt),
       ]);
     } catch {
       rollbackRejected = true;
@@ -872,7 +875,7 @@ app.post('/db/auth-port-reset-revoke-test', async (context) => {
     const rollbackResetCount = (rollbackState[1].results?.[0] as { count: number } | undefined)?.count;
     const rollbackRefreshCount = (rollbackState[2].results?.[0] as { count: number } | undefined)?.count;
     if (!rollbackRejected || rollbackPassword?.passwordHash !== oldPasswordHash ||
-      rollbackResetCount !== 1 || rollbackRefreshCount !== 1) {
+      rollbackResetCount !== 2 || rollbackRefreshCount !== 1) {
       return context.json({
         status: 'failed', test: 'auth-port-reset-revoke-rollback',
         rollbackRejected, passwordHash: rollbackPassword?.passwordHash,
