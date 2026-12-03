@@ -333,38 +333,43 @@ export class PropertyImagesService {
       throw new ForbiddenException('Access denied.');
     }
 
-    // IMPORTANT:
-    // Verify the image belongs to this property.
-    const image = await this.prisma.propertyImage.findFirst({
-      where: {
-        id: imageId,
-        propertyId,
-      },
-    });
+    // Revalidate the target and change the primary flag in one serializable
+    // transaction. A concurrent delete or primary change must not leave a
+    // stale image selected or clear another request's committed selection.
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const image = await tx.propertyImage.findFirst({
+          where: { id: imageId, propertyId },
+          select: { id: true },
+        });
+        if (!image) {
+          throw new NotFoundException('Image not found for this property.');
+        }
 
-    if (!image) {
-      throw new NotFoundException('Image not found for this property.');
+        await tx.propertyImage.updateMany({
+          where: { propertyId, isPrimary: true },
+          data: { isPrimary: false },
+        });
+        const selected = await tx.propertyImage.updateMany({
+          where: { id: imageId, propertyId },
+          data: { isPrimary: true },
+        });
+        if (selected.count !== 1) {
+          throw new ConflictException(
+            'The selected image changed during this request. Please refresh and try again.',
+          );
+        }
+      }, {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      });
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'P2034') {
+        throw new ConflictException(
+          'Images changed during this request. Please refresh and try again.',
+        );
+      }
+      throw error;
     }
-
-    await this.prisma.$transaction([
-      this.prisma.propertyImage.updateMany({
-        where: {
-          propertyId,
-        },
-        data: {
-          isPrimary: false,
-        },
-      }),
-
-      this.prisma.propertyImage.update({
-        where: {
-          id: imageId,
-        },
-        data: {
-          isPrimary: true,
-        },
-      }),
-    ]);
 
     return {
       success: true,
@@ -444,47 +449,69 @@ export class PropertyImagesService {
       throw new ForbiddenException('Access denied.');
     }
 
-    const image = await this.prisma.propertyImage.findFirst({
-      where: {
-        id: imageId,
-        propertyId,
-      },
-    });
-
-    if (!image) {
-      throw new NotFoundException('Image not found for this property.');
-    }
-    if (image.storageProvider === 'R2') {
-      throw new ConflictException('This image is stored in R2. R2 deletion support is not enabled yet.');
-    }
-
-    // Delete the row and promote a replacement primary in one transaction.
-    // If the transaction fails, keep the object and its metadata intact.
-    await this.prisma.$transaction(async (tx) => {
-      await tx.propertyImage.delete({
-        where: { id: imageId },
-      });
-
-      if (image.isPrimary) {
-        const nextImage = await tx.propertyImage.findFirst({
-          where: { propertyId },
-          orderBy: { displayOrder: 'asc' },
+    // Re-read the image inside the serializable transaction. This makes the
+    // provider check, row deletion, and primary promotion one atomic decision.
+    // The object key is captured only from the row actually deleted.
+    let deletedPublicId: string | null = null;
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const image = await tx.propertyImage.findFirst({
+          where: { id: imageId, propertyId },
+          select: {
+            id: true,
+            publicId: true,
+            storageProvider: true,
+            isPrimary: true,
+          },
         });
-
-        if (nextImage) {
-          await tx.propertyImage.update({
-            where: { id: nextImage.id },
-            data: { isPrimary: true },
-          });
+        if (!image) {
+          throw new NotFoundException('Image not found for this property.');
         }
-      }
-    });
+        if (image.storageProvider === 'R2') {
+          throw new ConflictException(
+            'This image is stored in R2. R2 deletion support is not enabled yet.',
+          );
+        }
 
-    // Storage cleanup happens only after the DB transaction commits. A failed
-    // delete leaves an unreferenced object for guarded reconciliation rather
-    // than a database row pointing at an object that no longer exists.
-    if (image.publicId) {
-      await this.storageService.deleteImage(image.publicId).catch(() => {
+        const deleted = await tx.propertyImage.deleteMany({
+          where: { id: imageId, propertyId },
+        });
+        if (deleted.count !== 1) {
+          throw new ConflictException(
+            'The image changed during deletion. Please refresh and try again.',
+          );
+        }
+        deletedPublicId = image.publicId;
+
+        if (image.isPrimary) {
+          const nextImage = await tx.propertyImage.findFirst({
+            where: { propertyId },
+            orderBy: { displayOrder: 'asc' },
+            select: { id: true },
+          });
+          if (nextImage) {
+            await tx.propertyImage.updateMany({
+              where: { id: nextImage.id, propertyId },
+              data: { isPrimary: true },
+            });
+          }
+        }
+      }, {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      });
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'P2034') {
+        throw new ConflictException(
+          'Images changed during this request. Please refresh and try again.',
+        );
+      }
+      throw error;
+    }
+
+    // Never delete an object based on a stale pre-transaction read. Cleanup
+    // follows only a committed row deletion; failures remain reconcilable.
+    if (deletedPublicId) {
+      await this.storageService.deleteImage(deletedPublicId).catch(() => {
         // Orphan cleanup is handled by the guarded storage reconciliation job.
       });
     }
