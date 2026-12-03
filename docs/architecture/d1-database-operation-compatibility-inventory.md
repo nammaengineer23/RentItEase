@@ -453,3 +453,35 @@ The table is a candidate ordering, not a claim that any candidate module is alre
 5. D1 local migration and read/write tests for each included repository method.
 
 No application code, dependency manifest, database, Firebase, R2, payment provider, DNS or deployment resource was changed. This is documentation-only boundary analysis; no Worker bundle or runtime test has yet been executed.
+
+
+## Hono/Nest reuse feasibility: first service/controller slice (2026-12-03)
+
+A source inspection of Amenities, Favorites, Notifications, their DTOs, PrismaService and JwtAuthGuard refines the proposed Worker composition strategy.
+
+### Reuse boundaries confirmed
+
+- Nest controller decorators describe routes for the Nest HTTP adapter; Hono will not discover or execute those routes. The Worker must register Hono routes explicitly and map route parameters, query values, bodies, authenticated principal, status codes and exception responses.
+- Existing controller methods are ordinary class methods and can in principle be called directly after explicit construction. This does not require bootstrapping the Nest Express HTTP adapter. It does require preserving the service/controller dependency graph and applying equivalent validation/authorization at the Hono boundary.
+- A Nest standalone application context is a possible DI experiment, but it is not yet selected: it may still pull Nest lifecycle behavior and runtime dependencies into the Worker, and cold-start/instance lifecycle must be tested. Prefer a small manual/factory composition proof before committing to full Nest DI.
+- Current `PrismaService` extends generated `PrismaClient`, calls `$connect()` in `onModuleInit`, logs PostgreSQL, and uses `process.on('beforeExit')` for shutdown. It cannot be reused unchanged as a D1 Worker provider. A D1-specific Prisma client/provider and explicit lifecycle strategy are required.
+- `JwtAuthGuard` extends `@nestjs/passport` `AuthGuard('jwt')`; it is not a Hono middleware. The Worker must verify tokens in a Fetch-compatible adapter and attach a normalized principal. Existing JWT claim/issuer/expiry semantics must be preserved.
+- DTO validation currently relies on class-validator/class-transformer and Nest's global ValidationPipe (configured in the Node bootstrap). Hono does not apply this automatically. The Worker must explicitly transform and validate DTOs, including notification pagination defaults/ranges and amenity name constraints.
+- Existing Prisma response serialization imports `Prisma.Decimal` from `@prisma/client`; confirm the generated D1 client's Decimal/runtime behavior before sharing this utility.
+
+### Candidate-specific blockers
+
+- Amenities `findAll()` performs a lazy default-row seed when the table is empty. A Worker GET may therefore perform writes; the D1 path needs a concurrency-safe, idempotent seed strategy or a migration/seed-time initialization. Existing create also performs a find-then-create duplicate check, which races under concurrent requests; preserve a unique constraint and map its violation.
+- Favorites uses `process.env.PROPERTY_MARKETPLACE_ENABLED`, Prisma property/favorite queries and a unique composite key. Inject Worker bindings/configuration instead of process.env. The service requires verified JWT principal data and property visibility semantics.
+- Notifications list performs Prisma array-form `$transaction` for list/count/unread count; create performs callback-form `$transaction` to atomically create notification and outbox record. The D1 adapter does not provide ordinary callback transaction semantics, so this service is not a first-slice candidate until its consistency model is redesigned and tested. The notification outbox worker must remain outside the request graph.
+- Notifications controller uses an Express Request type to access `req.user`. This type import is erased at runtime, but the controller contract remains coupled to Express. Change to a platform-neutral principal/request context before sharing that controller, or use an explicit Worker route adapter.
+
+### Composition options and current recommendation
+
+1. **Do not boot the current AppModule or Nest Express application inside Workers.**
+2. **First prototype:** Hono Worker entrypoint with an explicit route registry and a minimal platform-neutral service composition factory. Reuse domain services only where their constructor dependencies can be supplied by a D1 repository/provider; manually call controller methods only after validation and principal mapping are explicit.
+3. **Avoid forcing the existing concrete PrismaService into D1.** Introduce a platform-neutral database/repository boundary in a later approved implementation step, while preserving the PostgreSQL provider and current Node bootstrap.
+4. **Do not add Hono/D1 dependencies or create runtime code in this audit step.** The current package manifest does not declare Hono or `@prisma/adapter-d1`; dependency/version compatibility and generated-client configuration must be established before a build proof.
+5. **First endpoint proof should be a genuinely read-only, no-auth endpoint with a direct repository method**, not Amenities list (which may seed), Favorites (JWT + env), or Notifications (transactions). Inspect Health and/or a purpose-built minimal probe endpoint, then prove bundling and D1 access.
+
+No application code or package dependencies were changed. No Worker build/runtime proof has yet been run.
