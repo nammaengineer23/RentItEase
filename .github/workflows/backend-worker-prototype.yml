@@ -141,6 +141,7 @@ jobs:
           grep -q '"refreshRotation":{"concurrentAttempts":2,"winners":1,"losers":1,"oneReplacementToken":true}' /tmp/auth-token-atomicity.json
           grep -q '"failureRollback":{"passwordReset":"verified","refreshRotation":"verified"}' /tmp/auth-token-atomicity.json
           grep -q '"forgotPasswordReplacement":{"concurrentRequests":2,"activeTokensAfter":1,"verified":true}' /tmp/auth-token-atomicity.json
+          grep -q '"repeatedForgotPasswordReplacement":{"rounds":10,"successfulRounds":10}' /tmp/auth-token-atomicity.json
           grep -q '"semantics":"D1 atomic batches; refresh hash candidate assumed prevalidated by application layer"' /tmp/auth-token-atomicity.json
           auth_port_status=$(curl --silent --show-error --output /tmp/auth-port-reset-revoke.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-port-reset-revoke-test)
           cat /tmp/auth-port-reset-revoke.json
