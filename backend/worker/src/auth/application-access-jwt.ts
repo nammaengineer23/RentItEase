@@ -18,7 +18,7 @@ function decodeBase64Url(value: string): Uint8Array {
   if (!/^[A-Za-z0-9_-]+$/.test(value)) {
     throw new Error('Malformed application access token encoding');
   }
-  const base64 = value.replace(/-/g, '+').replace(/_/g, '/')
+  const base64 = value.replaceAll('-', '+').replaceAll('_', '/')
     .padEnd(Math.ceil(value.length / 4) * 4, '=');
   const binary = atob(base64);
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
