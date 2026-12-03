@@ -1,0 +1,16 @@
+{
+  "name": "@rentitease/backend-worker-prototype",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local",
+    "check": "wrangler deploy --dry-run --outdir=dist"
+  },
+  "dependencies": {
+    "hono": "4.13.23"
+  },
+  "devDependencies": {
+    "wrangler": "4.169.1"
+  }
+}

@@ -1,0 +1,60 @@
+name: Backend Worker Prototype
+
+on:
+  push:
+    branches:
+      - migration/cloudflare-workers-d1-prototype
+    paths:
+      - "backend/worker/**"
+      - ".github/workflows/backend-worker-prototype.yml"
+  pull_request:
+    branches:
+      - migration/cloudflare-workers-d1-prototype
+    paths:
+      - "backend/worker/**"
+      - ".github/workflows/backend-worker-prototype.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  worker-runtime:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend/worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: backend/worker/package-lock.json
+      - name: Install isolated Worker dependencies
+        run: npm install --no-audit --no-fund
+      - name: Bundle Worker without deploying
+        run: npm run check
+      - name: Start local Worker and verify health route
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx wrangler dev --local --ip 127.0.0.1 --port 8787 > /tmp/rentitease-worker.log 2>&1 &
+          worker_pid=$!
+          trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:8787/health > /tmp/health.json; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat /tmp/rentitease-worker.log
+            exit 1
+          fi
+          grep -q '"status":"ok"' /tmp/health.json
+          grep -q '"service":"rentitease-backend-worker-prototype"' /tmp/health.json
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8787/not-a-route)" = "404"
+          cat /tmp/health.json
