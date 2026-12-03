@@ -586,7 +586,21 @@ app.post('/db/prisma-auth-token-models-test', async (context) => {
       boundaryLessThanOrEqualCount !== 1 ||
       !timestampPrecisionVerified
     ) {
-      return context.json({ status: 'failed', test: 'auth-token-model-semantics' }, 500);
+      return context.json({
+        status: 'failed',
+        test: 'auth-token-model-semantics',
+        diagnostics: {
+          refreshExpiryCount,
+          resetExpiryCount,
+          boundaryGreaterThanCount,
+          boundaryLessThanOrEqualCount,
+          precisionPrismaRoundTrip: precisionRead?.expiresAt.toISOString() ?? null,
+          precisionRawD1RoundTrip: precisionStored?.expiresAt ?? null,
+          precisionGreaterThanBeforeCount,
+          precisionGreaterThanAfterCount,
+          timestampPrecisionVerified,
+        },
+      }, 500);
     }
 
     await prisma.tokenUserProbe.delete({ where: { id: userIds[0] } });
