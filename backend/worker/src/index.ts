@@ -2292,6 +2292,27 @@ app.post('/db/prisma-admin-audit-log-test', async (context) => {
     const jsonVerified = JSON.stringify(reread?.before) === JSON.stringify(before)
       && JSON.stringify(reread?.after) === JSON.stringify(after);
 
+    // Measure the actual D1 engine and database-generated timestamp precision.
+    // The millisecond strftime value is a comparison only; it does not alter defaults.
+    const timestampProbe = await context.env.DB.prepare(
+      "SELECT sqlite_version() AS sqliteVersion, CURRENT_TIMESTAMP AS currentTimestamp, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AS millisecondUtc",
+    ).first<{ sqliteVersion: string; currentTimestamp: string; millisecondUtc: string }>();
+    const rawCreatedAt = await context.env.DB.prepare(
+      'SELECT "createdAt" AS createdAt FROM "AdminAuditLog" WHERE "id" = ?',
+    ).bind(auditId).first<{ createdAt: string }>();
+    const defaultTimestampIsSecondResolution =
+      typeof rawCreatedAt?.createdAt === 'string'
+      && /^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$/.test(rawCreatedAt.createdAt)
+      && !rawCreatedAt.createdAt.includes('.');
+    const millisecondClockAvailable =
+      typeof timestampProbe?.millisecondUtc === 'string'
+      && /\\.\\d{3}Z$/.test(timestampProbe.millisecondUtc);
+    const timestampProbeVerified =
+      typeof timestampProbe?.sqliteVersion === 'string'
+      && typeof timestampProbe.currentTimestamp === 'string'
+      && defaultTimestampIsSecondResolution
+      && millisecondClockAvailable;
+
     // Characterize raw SQLite JSONB behavior before adding a validity CHECK.
     // This fixture is isolated to local synthetic Worker tests and is always removed.
     malformedJsonProbeId = `audit-json-invalid-${crypto.randomUUID()}`;
@@ -2322,8 +2343,8 @@ app.post('/db/prisma-admin-audit-log-test', async (context) => {
       && anonymous.device === null
       && anonymous.reason === null;
     if (byAdmin !== 1 || byResource !== 1 || byAction !== 1 || createdAtRange < 1
-      || !jsonVerified || !nullableVerified || !created.id) {
-      return context.json({ status: 'failed', test: 'admin-audit-log', byAdmin, byResource, byAction, createdAtRange, jsonVerified, nullableVerified }, 500);
+      || !jsonVerified || !nullableVerified || !created.id || !timestampProbeVerified) {
+      return context.json({ status: 'failed', test: 'admin-audit-log', byAdmin, byResource, byAction, createdAtRange, jsonVerified, nullableVerified, timestampProbe, rawCreatedAt: rawCreatedAt?.createdAt ?? null, timestampProbeVerified }, 500);
     }
     await prisma.user.delete({ where: { id: adminId } });
     adminId = undefined;
@@ -2337,6 +2358,15 @@ app.post('/db/prisma-admin-audit-log-test', async (context) => {
       userDeleteSetNull: 'verified', auditPreserved: true,
       jsonValidFunction: 'verified',
       invalidJsonAcceptedByCurrentSchema: true,
+      timestampPrecision: {
+        sqliteVersion: timestampProbe?.sqliteVersion,
+        rawDefault: rawCreatedAt?.createdAt,
+        currentTimestamp: timestampProbe?.currentTimestamp,
+        millisecondUtcClock: timestampProbe?.millisecondUtc,
+        databaseDefaultIsSecondResolution: defaultTimestampIsSecondResolution,
+        millisecondClockAvailable,
+        verified: timestampProbeVerified,
+      },
     });
   } catch (error) {
     return context.json({ status: 'unavailable', test: 'admin-audit-log', reason: error instanceof Error ? error.message : String(error) }, 503);
