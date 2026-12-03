@@ -33,6 +33,10 @@ function decodeJsonSegment<T>(value: string): T {
   return JSON.parse(new TextDecoder().decode(bytes)) as T;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /**
  * Verifies Firebase Authentication ID tokens using Google's published Secure Token JWKS.
  * No user-supplied key URL, algorithm negotiation, or unsigned-token fallback is allowed.
@@ -45,6 +49,9 @@ export async function verifyFirebaseIdToken(
   const fetcher = options.fetcher ?? fetch;
   const now = options.nowSeconds ?? Math.floor(Date.now() / 1000);
 
+  if (!Number.isInteger(now) || now < 0) {
+    throw new Error('Firebase token verification clock is invalid');
+  }
   if (!/^[a-z0-9][a-z0-9-]{3,62}$/.test(projectId)) {
     throw new Error('Firebase project ID is missing or invalid');
   }
@@ -55,8 +62,13 @@ export async function verifyFirebaseIdToken(
   const segments = token.split('.');
   if (segments.length !== 3) throw new Error('Malformed Firebase ID token');
 
-  const header = decodeJsonSegment<Record<string, unknown>>(segments[0]);
-  const claims = decodeJsonSegment<Record<string, unknown>>(segments[1]);
+  const headerValue = decodeJsonSegment<unknown>(segments[0]);
+  const claimsValue = decodeJsonSegment<unknown>(segments[1]);
+  if (!isRecord(headerValue) || !isRecord(claimsValue)) {
+    throw new Error('Firebase ID token header or claims are malformed');
+  }
+  const header = headerValue;
+  const claims = claimsValue;
   if (
     header.alg !== 'RS256' ||
     typeof header.kid !== 'string' ||
@@ -123,8 +135,8 @@ export async function verifyFirebaseIdToken(
     throw new Error('Firebase ID token is expired or has invalid time claims');
   }
   if (
-    claims.email !== undefined && typeof claims.email !== 'string' ||
-    claims.email_verified !== undefined && typeof claims.email_verified !== 'boolean'
+    (claims.email !== undefined && typeof claims.email !== 'string') ||
+    (claims.email_verified !== undefined && typeof claims.email_verified !== 'boolean')
   ) {
     throw new Error('Firebase ID token optional claims are invalid');
   }
