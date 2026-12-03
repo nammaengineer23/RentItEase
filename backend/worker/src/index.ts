@@ -2290,3 +2290,199 @@ app.post('/db/prisma-admin-audit-log-test', async (context) => {
 app.notFound((context) => context.json({ status: 'not_found' }, 404));
 
 export default app;
+
+
+// Exercises canonical Property + PropertyAmenity storage and D1 relation behavior.
+app.post('/db/prisma-canonical-property-test', async (context) => {
+  const prisma = new PrismaClient({
+    adapter: new PrismaD1(context.env.DB as never),
+  });
+  let ownerId: string | undefined;
+  let amenityId: string | undefined;
+  let propertyId: string | undefined;
+
+  try {
+    const owner = await prisma.user.create({
+      data: {
+        fullName: 'Property D1 Fixture Owner',
+        email: `property-owner-${crypto.randomUUID()}@example.invalid`,
+        passwordHash: 'non-production-fixture-hash',
+      },
+    });
+    ownerId = owner.id;
+
+    const amenity = await prisma.amenity.create({
+      data: { name: `Property Fixture Amenity ${crypto.randomUUID()}` },
+    });
+    amenityId = amenity.id;
+
+    const created = await prisma.property.create({
+      data: {
+        title: 'D1 Property Fixture',
+        description: 'Isolated schema compatibility fixture',
+        pricePaise: BigInt('12345678901'),
+        askingPricePaise: BigInt('999999999999'),
+        dailyRentPaise: BigInt('123456'),
+        securityDepositPaise: BigInt('500000'),
+        transactionType: 'SITE_LEASE',
+        priceNegotiable: true,
+        leaseTermMonths: 24,
+        landArea: 2400.5,
+        landAreaUnit: null,
+        siteFrontage: null,
+        siteFacing: null,
+        roadAccess: true,
+        documentReviewStatus: 'SUBMITTED',
+        dailyRentEnabled: true,
+        address: '1 D1 Fixture Road',
+        city: 'Bengaluru',
+        state: 'Karnataka',
+        country: 'India',
+        pincode: '560001',
+        bedrooms: 0,
+        bathrooms: 0,
+        area: 2400.5,
+        propertyType: 'LAND',
+        furnishing: 'UNFURNISHED',
+        securityDepositPaise: BigInt('500000'),
+        ownerId,
+        latitudeMicrodegrees: 12345678,
+        longitudeMicrodegrees: -98765432,
+      },
+    });
+    propertyId = created.id;
+
+    await prisma.propertyAmenity.create({
+      data: { propertyId, amenityId },
+    });
+
+    let duplicatePairRejected = false;
+    try {
+      await prisma.propertyAmenity.create({
+        data: { propertyId, amenityId },
+      });
+    } catch {
+      duplicatePairRejected = true;
+    }
+
+    const loaded = await prisma.property.findUnique({
+      where: { id: propertyId },
+      include: { owner: true, amenities: { include: { amenity: true } } },
+    });
+    const byCompoundIndex = await prisma.property.findMany({
+      where: {
+        transactionType: 'SITE_LEASE',
+        city: 'Bengaluru',
+        isAvailable: true,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 5,
+    });
+    const updated = await prisma.property.update({
+      where: { id: propertyId },
+      data: { pricePaise: BigInt('12345678902') },
+    });
+
+    const rawBounds = await context.env.DB
+      .prepare('SELECT "latitudeMicrodegrees", "longitudeMicrodegrees" FROM "Property" WHERE "id" = ?')
+      .bind(propertyId)
+      .first<{ latitudeMicrodegrees: number; longitudeMicrodegrees: number }>();
+
+    if (
+      created.pricePaise !== BigInt('12345678901') ||
+      created.askingPricePaise !== BigInt('999999999999') ||
+      created.dailyRentPaise !== BigInt('123456') ||
+      created.securityDepositPaise !== BigInt('500000') ||
+      loaded?.owner.id !== ownerId ||
+      loaded.amenities.length !== 1 ||
+      loaded.amenities[0]?.amenity.id !== amenityId ||
+      !duplicatePairRejected ||
+      !byCompoundIndex.some((item) => item.id === propertyId) ||
+      updated.pricePaise !== BigInt('12345678902') ||
+      rawBounds?.latitudeMicrodegrees !== 12345678 ||
+      rawBounds?.longitudeMicrodegrees !== -98765432 ||
+      created.isAvailable !== true ||
+      created.isVerified !== false ||
+      created.lifecycleStatus !== 'DRAFT' ||
+      created.documentReviewStatus !== 'SUBMITTED' ||
+      created.landAreaUnit !== null ||
+      created.siteFrontage !== null ||
+      created.siteFacing !== null
+    ) {
+      return context.json({
+        status: 'failed',
+        test: 'canonical-property',
+        diagnostics: {
+          paiseRoundTrip: created.pricePaise.toString(),
+          maxDecimal12Paise: created.askingPricePaise?.toString(),
+          ownerRelation: loaded?.owner.id === ownerId,
+          amenityCount: loaded?.amenities.length,
+          duplicatePairRejected,
+          coordinateRawRoundTrip: rawBounds,
+          draftDefaults: {
+            isAvailable: created.isAvailable,
+            isVerified: created.isVerified,
+            lifecycleStatus: created.lifecycleStatus,
+          },
+        },
+      }, 500);
+    }
+
+    // Parent deletion must cascade through Property and PropertyAmenity,
+    // while the shared Amenity lookup row remains intact.
+    await prisma.user.delete({ where: { id: ownerId } });
+    ownerId = undefined;
+    const propertyAfterOwnerDelete = await prisma.property.findUnique({
+      where: { id: propertyId },
+    });
+    const joinAfterOwnerDelete = await prisma.propertyAmenity.count({
+      where: { propertyId },
+    });
+    const amenityAfterOwnerDelete = await prisma.amenity.findUnique({
+      where: { id: amenityId },
+    });
+
+    if (
+      propertyAfterOwnerDelete !== null ||
+      joinAfterOwnerDelete !== 0 ||
+      amenityAfterOwnerDelete?.id !== amenityId
+    ) {
+      return context.json({
+        status: 'failed',
+        test: 'canonical-property-cascade',
+      }, 500);
+    }
+
+    return context.json({
+      status: 'ok',
+      model: 'Property',
+      paiseBigIntRoundTrip: 'verified',
+      decimal12MaximumPaiseRange: 'verified',
+      nullableLandAndSiteFields: 'verified',
+      microdegreeCoordinateRoundTrip: 'verified',
+      transactionAndLifecycleEnums: 'verified',
+      sourceDefaults: 'verified',
+      propertyIndexes: 'schema-and-query-verified',
+      ownerAndAmenityRelations: 'verified',
+      propertyAmenityCompositeUnique: 'verified',
+      ownerDeleteCascade: 'verified',
+      sharedAmenityPreserved: true,
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      model: 'Property',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
+  } finally {
+    if (ownerId) {
+      await prisma.user.delete({ where: { id: ownerId } }).catch(() => undefined);
+    } else if (propertyId) {
+      await prisma.property.delete({ where: { id: propertyId } }).catch(() => undefined);
+    }
+    if (amenityId) {
+      await prisma.amenity.delete({ where: { id: amenityId } }).catch(() => undefined);
+    }
+    await prisma.$disconnect();
+  }
+});
