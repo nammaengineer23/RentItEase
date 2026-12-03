@@ -418,3 +418,65 @@ Do not accept arbitrary Prisma `data` objects or client-supplied owner/lifecycle
 - Add a Worker repository test harness and route contract tests before exposing a property endpoint. Keep the existing NestJS/Cloud Run endpoint authoritative until D1 schema, atomicity, authorization and Flutter response compatibility all pass staging acceptance.
 
 No production application code or PostgreSQL schema was changed. No D1 database was provisioned or mutated; this section records the implementation contract and its acceptance tests only.
+
+
+## 18. User–Property–Amenity schema dependency and SQLite migration design
+
+### Dependency graph
+
+The first property-write slice has this minimum relational graph:
+
+User (1) -> Property (many)
+Property (1) -> PropertyAmenity (many)
+Amenity (1) -> PropertyAmenity (many)
+
+- Property.ownerId references User.id with ON DELETE CASCADE.
+- PropertyAmenity.propertyId references Property.id with ON DELETE CASCADE.
+- PropertyAmenity.amenityId references Amenity.id with ON DELETE CASCADE.
+- PropertyAmenity primary key is the ordered composite (propertyId, amenityId); no surrogate ID exists.
+- Amenity.name is unique.
+- User's relation fields in the full PostgreSQL model also include many other domains. The current Worker Prisma schema has a minimal User used by the OTP probe and separate UserScalarProbe / AuthPortUserProbe fixtures. It is not safe to add a second model named User or to treat any probe as the complete production User model.
+
+### Required User schema consolidation
+
+Before creating the real D1 Property table:
+1. Define one canonical Worker User model with the complete scalar fields required by auth, ownership, authorization and existing user-facing routes.
+2. Resolve and replace the current minimal OTP User probe without losing its isolated test purpose (rename it to an explicitly probe-scoped model and update its relation).
+3. Decide whether UserScalarProbe and AuthPortUserProbe remain isolated fixtures or are replaced by tests against the canonical User model. Avoid three competing representations of User semantics.
+4. Preserve production User unique constraints on email, nullable firebaseUid and nullable phone; preserve role and owner-request enum values, timestamps, soft-delete and active-state fields. Do not infer that the full User table is only the fields in the auth port.
+5. Keep all existing User domain relations in the eventual full graph. This initial property migration must not silently remove or rename fields needed by notifications, bookings, payments, leases, reviews, settings or social modules.
+
+### Property SQLite representation decisions
+
+- String IDs remain TEXT; generate cuid-compatible IDs in application code or use a tested UUID strategy consistently. Do not depend on SQLite random IDs that differ from current service expectations.
+- Enums are TEXT with explicit CHECK constraints for exact PostgreSQL enum values. At minimum Property requires PropertyTransactionType, PropertyDocumentReviewStatus, PropertyType, FurnishingType and PropertyLifecycleStatus. Do not confuse the separate PropertyStatus enum with lifecycle status.
+- Currency Decimal fields (price, askingPrice, dailyRent, securityDeposit) must use the selected exact representation, not REAL. For this slice the repository contract should use canonical decimal strings; a later integer-paise conversion would require explicit domain/API and rounding review.
+- Coordinate Decimal(9,6) values require a lossless representation and scale/range checks; do not coerce through binary floating-point. The DTO currently accepts numeric latitude/longitude, so service conversion and response serialization need parity tests.
+- area, optional landArea and siteFrontage are Float in PostgreSQL. Validate finite values and preserve their existing units/ranges.
+- Booleans use SQLite integer 0/1 with CHECK constraints. Defaults must match the PostgreSQL schema.
+- DateTime values need one canonical UTC storage/serialization format. createdAt default and explicit updatedAt behavior must be tested; Prisma's @updatedAt is application behavior, not a SQLite database trigger.
+- Required scalar fields, optional fields, defaults, indexes and delete/update actions must match the source schema. Property indexes include dailyRentEnabled; transactionType+availability+createdAt; transactionType+city+availability; verified+availability+createdAt; verified+availability+city+createdAt; ownerId+createdAt; and latitude+longitude+verified+availability.
+
+### SQLite migration ordering and integrity checks
+
+The eventual clean D1 migration sequence must create:
+1. Canonical User table and its required scalar unique/index constraints (with full schema decisions, not a probe fixture).
+2. Amenity table and unique name index.
+3. Property table with enum CHECKs, exact numeric/time representation, owner FK and all required indexes.
+4. PropertyAmenity join table with composite PK, both FKs and cascade actions.
+
+Before use, verify in local D1 (not merely a static SQL parser):
+- PRAGMA foreign_keys / D1 connection behavior is enabled and FK violations fail.
+- PRAGMA foreign_key_check returns no rows after fixture setup and after test operations.
+- SQLite permits multiple NULL values for nullable unique User fields, while rejecting duplicate non-NULL values.
+- Deleting User cascades to owned Property; deleting Property or Amenity cascades to join rows.
+- Duplicate (propertyId, amenityId) pairs fail; the same Amenity may link to different Properties.
+- Enum CHECK constraints reject unknown labels and accept every current PostgreSQL enum label.
+- Numeric strings, coordinates and timestamps round-trip exactly through the chosen Prisma D1 adapter and direct SQL.
+- A failure after the Property insert but during a later join insert rolls back all statements in the D1 batch.
+
+### Explicit blocker: do not create migration 0011 yet
+
+The current Worker schema is a stack of isolated compatibility probes, including multiple partial User representations. A migration that adds Property and Amenity against a probe-only User would validate the wrong FK contract and create a misleading schema baseline. First reconcile the User models and complete the User dependency contract, then author the clean SQLite migration and Prisma schema together, generate the client, and execute the atomicity/FK tests against local D1.
+
+No migration file, Prisma model, application code, PostgreSQL schema, remote D1 database or production resource was changed in this step. This is a dependency and migration design record only.
