@@ -6,6 +6,7 @@ import { verifyFirebaseIdToken } from './auth/firebase-id-token';
 import { resolveCanonicalFirebaseUser } from './auth/canonical-user';
 import { createFirebaseAuthMiddleware } from './auth/firebase-auth-middleware';
 import type { FirebaseAuthVariables } from './auth/firebase-auth-middleware';
+import { checkFirebaseAccountStatus, FirebaseAccountStatusUnavailableError } from './auth/firebase-account-status';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -3262,6 +3263,88 @@ app.post('/db/firebase-canonical-user-test', async (context) => {
   }
 });
 
+
+
+// Exercises Firebase REST account-status parsing with synthetic responses only.
+app.post('/db/firebase-account-status-test', async (context) => {
+  const idToken = 'synthetic.firebase.id-token';
+  const uid = 'synthetic-firebase-uid';
+  const authTime = 1_800_000_000;
+  const options = { apiKey: 'synthetic-api-key' };
+  const responseFor = (user: Record<string, unknown>): typeof fetch => async (input, init) => {
+    const url = String(input);
+    const body = JSON.parse(String(init?.body ?? '{}')) as { idToken?: string };
+    if (!url.startsWith('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=synthetic-api-key')
+      || init?.method !== 'POST' || body.idToken !== idToken) {
+      throw new Error('Unexpected synthetic Firebase account lookup request');
+    }
+    return new Response(JSON.stringify({ users: [user] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const active = await checkFirebaseAccountStatus(idToken, uid, authTime, {
+    ...options,
+    fetcher: responseFor({ localId: uid, disabled: false, validSince: String(authTime - 1) }),
+  });
+  const disabled = await checkFirebaseAccountStatus(idToken, uid, authTime, {
+    ...options,
+    fetcher: responseFor({ localId: uid, disabled: true, validSince: String(authTime - 1) }),
+  });
+  const revoked = await checkFirebaseAccountStatus(idToken, uid, authTime, {
+    ...options,
+    fetcher: responseFor({ localId: uid, disabled: false, validSince: String(authTime + 1) }),
+  });
+  const mismatchedUid = await checkFirebaseAccountStatus(idToken, uid, authTime, {
+    ...options,
+    fetcher: responseFor({ localId: 'another-user', disabled: false, validSince: '0' }),
+  });
+  const invalidToken = await checkFirebaseAccountStatus(idToken, uid, authTime, {
+    ...options,
+    fetcher: async () => new Response(JSON.stringify({ error: { message: 'INVALID_ID_TOKEN' } }), { status: 400 }),
+  });
+  let malformedRejected = false;
+  try {
+    await checkFirebaseAccountStatus(idToken, uid, authTime, {
+      ...options,
+      fetcher: async () => new Response(JSON.stringify({ users: [{ localId: uid, disabled: false, validSince: 'not-a-time' }] }), { status: 200 }),
+    });
+  } catch (error) {
+    malformedRejected = error instanceof FirebaseAccountStatusUnavailableError;
+  }
+  let outageRejected = false;
+  try {
+    await checkFirebaseAccountStatus(idToken, uid, authTime, {
+      ...options,
+      fetcher: async () => new Response('unavailable', { status: 503 }),
+    });
+  } catch (error) {
+    outageRejected = error instanceof FirebaseAccountStatusUnavailableError;
+  }
+
+  const valid = active && !disabled && !revoked && !mismatchedUid
+    && !invalidToken && malformedRejected && outageRejected;
+  if (!valid) {
+    return context.json({
+      status: 'failed',
+      test: 'firebase-account-status',
+      active, disabled, revoked, mismatchedUid, invalidToken,
+      malformedRejected, outageRejected,
+    }, 500);
+  }
+  return context.json({
+    status: 'ok',
+    test: 'firebase-account-status',
+    activeAccountAccepted: 'verified',
+    disabledAccountRejected: 'verified',
+    revokedSessionRejectedByValidSince: 'verified',
+    mismatchedUidRejected: 'verified',
+    invalidTokenRejected: 'verified',
+    malformedResponseFailsClosed: 'verified',
+    FirebaseLookupOutageFailsClosed: 'verified',
+    syntheticResponsesOnly: true,
+  });
+});
 
 // Exercises strict Bearer parsing and middleware identity handoff with synthetic dependencies.
 app.post('/db/firebase-auth-middleware-test', async (context) => {
