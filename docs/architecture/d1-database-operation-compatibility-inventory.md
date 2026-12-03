@@ -289,3 +289,40 @@ This pass inspected AppModule, main bootstrap, package manifest, and module decl
 Next required audit: build a source-level import and DI closure for every AppModule controller/provider, identify modules/providers not reachable from AppModule, then verify the proposed minimal Nest-on-Hono adapter with a Worker bundle and smoke test. Keep application code and production resources unchanged until that evidence exists.
 
 No application code, dependency versions, database, Firebase, R2, DNS, or production resources were modified in this audit.
+
+
+## Controller/provider import-closure spot audit (2026-12-03)
+
+### Candidate request modules: deeper source inspection
+
+A targeted pass inspected controller/provider imports and constructors for Amenities, Favorites, Notifications, Reviews, Settings, OwnerDashboard, Users, AppFeedback and Health. This confirms that the earlier “candidate” classification is only provisional:
+
+- Amenities, Notifications, Reviews and AppFeedback services have relatively small direct dependency surfaces (Prisma + DTO/serialization code). Their controllers use Nest decorators/guards. These are good first candidates for a minimal Worker composition after PrismaService is replaced with a D1-compatible provider and guards/request context are adapted.
+- FavoritesService reads `process.env.PROPERTY_MARKETPLACE_ENABLED` at runtime. Replace ambient process configuration with injected typed configuration/Worker env binding; do not leave a Node process global assumption.
+- NotificationsController imports Express `Request` as a type. A type-only import is erased from runtime output, but its request/user typing is still coupled to Express. Replace with a platform-neutral authenticated request principal/context type shared by Express and Fetch adapters.
+- SettingsService imports `bcrypt`, Node `crypto.randomUUID`, and StorageService. `bcrypt` relies on native Node bindings and must not be assumed Worker-compatible; validate password-hash compatibility before choosing a Web Crypto/WASM implementation. The Node crypto UUID import should be replaced by the Web Crypto global `crypto.randomUUID()` where supported or a small injected ID provider. StorageService is currently Firebase-backed, so Settings is not a pure Worker module until that dependency is abstracted.
+- UsersService depends on AdminAuditService. The audit service's transaction-client typing and transaction semantics must be reviewed against D1 before Users can be considered portable.
+- HealthService reads `process.env` and `process.uptime()`. Replace environment reads with Worker bindings and uptime with Worker/dependency health semantics; process uptime is not a stable Worker concept.
+- OwnerDashboardService has a narrow direct Prisma dependency in the inspected files; still subject to D1 query compatibility and shared auth/guard adaptation.
+
+### DI and shared cross-cutting closure
+
+The candidate controllers commonly use `JwtAuthGuard`, `RolesGuard`, `CurrentUser`, throttling decorators, and global App Check / throttling guards. These are part of the request-path closure, not optional infrastructure. Worker work must explicitly port/validate:
+
+- JWT verification and request principal population without relying on Express request objects or Passport's default Express integration.
+- Firebase App Check verification through a Worker-compatible verifier/adapter (or a trusted upstream verification boundary), preserving enforcement mode and failure behavior.
+- Throttling with a distributed store/Cloudflare-native policy; process-local in-memory throttling is not sufficient across isolates.
+- ValidationPipe/class-validator behavior, exception mapping, serialization and request ID/logging interceptors in a Fetch-compatible adapter.
+- CORS, host/origin allowlists, raw request body preservation for Razorpay webhook signature verification, and body-size limits.
+
+### Additional portability blockers confirmed
+
+- `bcrypt` is present in SettingsService and is a native Node dependency; password hash generation/verification needs a proven Worker-compatible implementation and backward-compatibility test vectors before changing algorithms.
+- Several modules directly provide `PrismaService` instead of importing one shared database module. This makes it easy to accidentally create duplicate clients and prevents clean runtime substitution. Introduce one explicit database token/interface and platform-specific providers.
+- A module may be free of Node imports itself but still be blocked by a global guard, shared decorator/strategy, database provider, or imported module. Compatibility must be decided on the full Nest DI closure, not just the leaf service.
+
+### Scope and confidence
+
+This was a focused import/constructor inspection of a subset of registered modules, not a repository-wide static dependency scan. It does not establish that the candidate modules can boot in Workers, and it does not classify every provider in the remaining modules. No package was bundled, no Worker runtime was invoked, and no production service was changed.
+
+Next audit: inspect the remaining registered modules (especially Auth/JWT/App Check, Properties/Storage/Uploads, Booking/Payments/Lease/Chat, Admin/AdminAudit, Membership/Invoices/UserDevices and push outbox) at controller/provider constructor level; then build a reproducible import-closure report and minimal Worker bundling spike.
