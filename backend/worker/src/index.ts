@@ -4473,3 +4473,89 @@ app.post('/db/foreign-key-rebuild-semantics-test', async (context) => {
     await db.prepare(`DROP TABLE IF EXISTS "${backup}"`).run().catch(() => undefined);
   }
 });
+
+// Characterizes a shadow dependency-graph rebuild without renaming the live parent first.
+app.post('/db/foreign-key-shadow-rebuild-test', async (context) => {
+  const db = context.env.DB;
+  const suffix = crypto.randomUUID().replace(/-/g, '');
+  const parent = `rt_shadow_parent_${suffix}`;
+  const shadowParent = `rt_shadow_parent_new_${suffix}`;
+  const external = `rt_shadow_external_${suffix}`;
+  const childA = `rt_shadow_child_a_${suffix}`;
+  const childB = `rt_shadow_child_b_${suffix}`;
+  const shadowA = `rt_shadow_child_a_new_${suffix}`;
+  const shadowB = `rt_shadow_child_b_new_${suffix}`;
+  const parentId = `parent-${suffix}`;
+  const externalId = `external-${suffix}`;
+  let verified = false;
+  try {
+    const fkState = await db.prepare('PRAGMA foreign_keys').first<{ foreign_keys: number }>();
+    if (fkState?.foreign_keys !== 1) throw new Error('Foreign-key enforcement is not enabled');
+    await db.prepare(`CREATE TABLE "${external}" ("id" TEXT PRIMARY KEY NOT NULL, "label" TEXT NOT NULL)`).run();
+    await db.prepare(`CREATE TABLE "${parent}" ("id" TEXT PRIMARY KEY NOT NULL, "label" TEXT NOT NULL, "externalId" TEXT NOT NULL, FOREIGN KEY ("externalId") REFERENCES "${external}"("id") ON DELETE CASCADE ON UPDATE CASCADE)`).run();
+    await db.prepare(`CREATE TABLE "${childA}" ("id" TEXT PRIMARY KEY NOT NULL, "parentId" TEXT NOT NULL, "value" TEXT NOT NULL, FOREIGN KEY ("parentId") REFERENCES "${parent}"("id") ON DELETE CASCADE ON UPDATE CASCADE, FOREIGN KEY ("value") REFERENCES "${external}"("label") ON DELETE CASCADE ON UPDATE CASCADE)`).run();
+    await db.prepare(`CREATE TABLE "${childB}" ("id" TEXT PRIMARY KEY NOT NULL, "parentId" TEXT NOT NULL, "value" TEXT NOT NULL, FOREIGN KEY ("parentId") REFERENCES "${parent}"("id") ON DELETE CASCADE ON UPDATE CASCADE)`).run();
+    await db.prepare(`INSERT INTO "${external}" VALUES (?, ?)`).bind(externalId, 'external-value').run();
+    await db.prepare(`INSERT INTO "${parent}" VALUES (?, ?, ?)`).bind(parentId, 'parent-value', externalId).run();
+    await db.prepare(`INSERT INTO "${childA}" VALUES (?, ?, ?)`).bind(`a-${suffix}`, parentId, 'external-value').run();
+    await db.prepare(`INSERT INTO "${childB}" VALUES (?, ?, ?)`).bind(`b-${suffix}`, parentId, 'child-b-value').run();
+
+    // Build the complete replacement graph while the original graph remains intact.
+    await db.prepare(`CREATE TABLE "${shadowParent}" ("id" TEXT PRIMARY KEY NOT NULL, "label" TEXT NOT NULL, "externalId" TEXT NOT NULL, "newField" TEXT, FOREIGN KEY ("externalId") REFERENCES "${external}"("id") ON DELETE CASCADE ON UPDATE CASCADE)`).run();
+    await db.prepare(`INSERT INTO "${shadowParent}" ("id", "label", "externalId", "newField") SELECT "id", "label", "externalId", NULL FROM "${parent}"`).run();
+    await db.prepare(`CREATE TABLE "${shadowA}" ("id" TEXT PRIMARY KEY NOT NULL, "parentId" TEXT NOT NULL, "value" TEXT NOT NULL, FOREIGN KEY ("parentId") REFERENCES "${shadowParent}"("id") ON DELETE CASCADE ON UPDATE CASCADE, FOREIGN KEY ("value") REFERENCES "${external}"("label") ON DELETE CASCADE ON UPDATE CASCADE)`).run();
+    await db.prepare(`INSERT INTO "${shadowA}" SELECT * FROM "${childA}"`).run();
+    await db.prepare(`CREATE TABLE "${shadowB}" ("id" TEXT PRIMARY KEY NOT NULL, "parentId" TEXT NOT NULL, "value" TEXT NOT NULL, FOREIGN KEY ("parentId") REFERENCES "${shadowParent}"("id") ON DELETE CASCADE ON UPDATE CASCADE)`).run();
+    await db.prepare(`INSERT INTO "${shadowB}" SELECT * FROM "${childB}"`).run();
+
+    const shadowCounts = await Promise.all([
+      db.prepare(`SELECT COUNT(*) AS count FROM "${shadowParent}"`).first<{ count: number }>(),
+      db.prepare(`SELECT COUNT(*) AS count FROM "${shadowA}"`).first<{ count: number }>(),
+      db.prepare(`SELECT COUNT(*) AS count FROM "${shadowB}"`).first<{ count: number }>(),
+    ]);
+    // Remove referencing children before dropping the old parent, avoiding cascades.
+    await db.prepare(`DROP TABLE "${childA}"`).run();
+    await db.prepare(`DROP TABLE "${childB}"`).run();
+    await db.prepare(`DROP TABLE "${parent}"`).run();
+    await db.prepare(`ALTER TABLE "${shadowParent}" RENAME TO "${parent}"`).run();
+    await db.prepare(`ALTER TABLE "${shadowA}" RENAME TO "${childA}"`).run();
+    await db.prepare(`ALTER TABLE "${shadowB}" RENAME TO "${childB}"`).run();
+
+    const parentRow = await db.prepare(`SELECT "label", "externalId", "newField" FROM "${parent}" WHERE "id" = ?`).bind(parentId).first<{ label: string; externalId: string; newField: string | null }>();
+    const childARow = await db.prepare(`SELECT "parentId", "value" FROM "${childA}" WHERE "id" = ?`).bind(`a-${suffix}`).first<{ parentId: string; value: string }>();
+    const childBRow = await db.prepare(`SELECT "parentId", "value" FROM "${childB}" WHERE "id" = ?`).bind(`b-${suffix}`).first<{ parentId: string; value: string }>();
+    const fkA = await db.prepare(`PRAGMA foreign_key_list("${childA}")`).all<{ table: string; on_delete: string }>();
+    const fkB = await db.prepare(`PRAGMA foreign_key_list("${childB}")`).all<{ table: string; on_delete: string }>();
+    const fkParent = await db.prepare(`PRAGMA foreign_key_list("${parent}")`).all<{ table: string; on_delete: string }>();
+    const fkCheck = await db.prepare('PRAGMA foreign_key_check').all<Record<string, unknown>>();
+    const graphReferencesCorrect =
+      fkA.results?.some((row) => row.table === parent && row.on_delete.toUpperCase() === 'CASCADE') === true &&
+      fkA.results?.some((row) => row.table === external && row.on_delete.toUpperCase() === 'CASCADE') === true &&
+      fkB.results?.some((row) => row.table === parent && row.on_delete.toUpperCase() === 'CASCADE') === true &&
+      fkParent.results?.some((row) => row.table === external && row.on_delete.toUpperCase() === 'CASCADE') === true;
+    verified = shadowCounts.every((row) => row?.count === 1) &&
+      parentRow?.label === 'parent-value' && parentRow.externalId === externalId && parentRow.newField === null &&
+      childARow?.parentId === parentId && childARow.value === 'external-value' &&
+      childBRow?.parentId === parentId && childBRow.value === 'child-b-value' &&
+      graphReferencesCorrect && (fkCheck.results?.length ?? 0) === 0;
+    return context.json({
+      status: verified ? 'ok' : 'failed',
+      test: 'd1-foreign-key-shadow-graph-rebuild',
+      foreignKeysEnabled: 'verified',
+      shadowRowsCopied: shadowCounts.every((row) => row?.count === 1),
+      originalChildrenDroppedBeforeParent: true,
+      parentAndChildRowsPreserved: parentRow !== null && childARow !== null && childBRow !== null,
+      externalAndParentForeignKeysPreserved: graphReferencesCorrect,
+      foreignKeyCheckClean: (fkCheck.results?.length ?? 0) === 0,
+      sharedExternalParentPreserved: (await db.prepare(`SELECT COUNT(*) AS count FROM "${external}" WHERE "id" = ?`).bind(externalId).first<{ count: number }>())?.count === 1,
+      syntheticTablesOnly: true,
+      verified,
+    }, verified ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'unavailable', test: 'd1-foreign-key-shadow-graph-rebuild', reason: error instanceof Error ? error.message : String(error), syntheticTablesOnly: true }, 503);
+  } finally {
+    for (const table of [childA, childB, shadowA, shadowB, parent, shadowParent, external]) {
+      await db.prepare(`DROP TABLE IF EXISTS "${table}"`).run().catch(() => undefined);
+    }
+  }
+});
