@@ -535,6 +535,16 @@ jobs:
           grep -q '"loserCount":1' /tmp/atomicity.json
           grep -q '"rounds":20' /tmp/atomicity.json
           grep -q '"successfulRounds":20' /tmp/atomicity.json
+
+          foreign_key_rebuild_status=$(curl --silent --show-error --output /tmp/foreign-key-rebuild.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/foreign-key-rebuild-semantics-test)
+          cat /tmp/foreign-key-rebuild.json
+          test "$foreign_key_rebuild_status" = "200"
+          grep -q '"status":"ok"' /tmp/foreign-key-rebuild.json
+          grep -q '"test":"d1-foreign-key-parent-rebuild-semantics"' /tmp/foreign-key-rebuild.json
+          grep -q '"foreignKeysEnabled":"verified"' /tmp/foreign-key-rebuild.json
+          grep -q '"renameRewritesChildForeignKeyToBackup":true' /tmp/foreign-key-rebuild.json
+          grep -q '"renameThenDropBackupCausesCascadeLoss":true' /tmp/foreign-key-rebuild.json
+          grep -q '"syntheticTablesOnly":true' /tmp/foreign-key-rebuild.json
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8787/not-a-route)" = "404"
 
           # A normal Worker start must not expose diagnostics or synthetic test routes.
