@@ -695,6 +695,41 @@ app.post('/db/auth-token-atomicity-test', async (context) => {
       }, 500);
     }
 
+    // Repeat the issuance race across independent users to catch timing-sensitive
+    // regressions rather than relying on a single concurrent pair.
+    const repeatedForgotRounds = 10;
+    const repeatedForgotIds = Array.from(
+      { length: repeatedForgotRounds },
+      (_, index) => `auth-forgot-repeat-${index}-${crypto.randomUUID()}`,
+    );
+    await db.batch(repeatedForgotIds.map((userId, index) =>
+      db.prepare('INSERT INTO TokenUserProbe (id, passwordHash) VALUES (?, ?)')
+        .bind(userId, `forgot-repeat-hash-${index}`)
+    ));
+    const repeatedForgotResults = await Promise.all(repeatedForgotIds.map(async (userId, index) => {
+      await db.prepare('INSERT INTO PasswordResetTokenProbe (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)')
+        .bind(`forgot-repeat-old-${index}`, `forgot-repeat-old-digest-${index}`, userId, expiresAt).run();
+      await Promise.all([`a-${index}`, `b-${index}`].map((suffix) =>
+        db.batch([
+          db.prepare('DELETE FROM PasswordResetTokenProbe WHERE userId = ?').bind(userId),
+          db.prepare('INSERT INTO PasswordResetTokenProbe (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)')
+            .bind(`forgot-repeat-${suffix}-${index}`, `forgot-repeat-${suffix}-digest-${index}`, userId, expiresAt),
+        ])
+      ));
+      const count = await db.prepare(
+        'SELECT COUNT(*) AS count FROM PasswordResetTokenProbe WHERE userId = ? AND expiresAt > ?'
+      ).bind(userId, nowIso).first<{ count: number }>();
+      return count?.count ?? -1;
+    }));
+    const successfulForgotRounds = repeatedForgotResults.filter((count) => count === 1).length;
+    if (successfulForgotRounds !== repeatedForgotRounds) {
+      return context.json({
+        status: 'failed',
+        test: 'repeated-forgot-password-token-replacement',
+        repeatedForgotResults,
+      }, 500);
+    }
+
     const resetAttempts = await Promise.all(['new-password-hash-a', 'new-password-hash-b'].map((newHash) =>
       db.batch([
         db.prepare(`UPDATE TokenUserProbe
