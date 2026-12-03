@@ -26,6 +26,8 @@ interface D1Database {
 
 interface WorkerEnv {
   DB: D1Database;
+  FIREBASE_PROJECT_ID?: string;
+  FIREBASE_WEB_API_KEY?: string;
 }
 
 const app = new Hono<{ Bindings: WorkerEnv }>();
@@ -3269,14 +3271,19 @@ app.post('/db/firebase-auth-middleware-test', async (context) => {
   }>();
   authProbe.use('*', createFirebaseAuthMiddleware<WorkerEnv>({
     verifyToken: async (token, options) => {
-      if ((token !== 'synthetic-valid-token' && token !== 'synthetic-unknown-user-token') || options.projectId !== 'rentitease-worker-fixture') {
+      if (!['synthetic-valid-token', 'synthetic-unknown-user-token', 'synthetic-disabled-token', 'synthetic-revoked-token', 'synthetic-account-service-error-token'].includes(token) || options.projectId !== 'rentitease-worker-fixture') {
         throw new Error('Synthetic token rejected');
       }
       return {
         uid: token === 'synthetic-valid-token' ? 'synthetic-firebase-uid' : 'unknown-firebase-uid',
         issuedAt: 1_800_000_000,
+        authTime: 1_799_999_700,
         expiresAt: 1_800_003_600,
       };
+    },
+    checkAccountStatus: async (token) => {
+      if (token === 'synthetic-account-service-error-token') throw new Error('synthetic service unavailable');
+      return token !== 'synthetic-disabled-token' && token !== 'synthetic-revoked-token';
     },
     resolveUser: async (uid) => uid === 'synthetic-firebase-uid'
       ? {
@@ -3297,6 +3304,7 @@ app.post('/db/firebase-auth-middleware-test', async (context) => {
   const env: WorkerEnv = {
     DB: context.env.DB,
     FIREBASE_PROJECT_ID: 'rentitease-worker-fixture',
+    FIREBASE_WEB_API_KEY: 'synthetic-web-api-key',
   };
   const missing = await authProbe.request('/protected', {}, env);
   const malformed = await authProbe.request('/protected', {
@@ -3314,6 +3322,18 @@ app.post('/db/firebase-auth-middleware-test', async (context) => {
   const missingProjectConfig = await authProbe.request('/protected', {
     headers: { Authorization: 'Bearer synthetic-valid-token' },
   }, { DB: context.env.DB } as WorkerEnv);
+  const missingApiKeyConfig = await authProbe.request('/protected', {
+    headers: { Authorization: 'Bearer synthetic-valid-token' },
+  }, { DB: context.env.DB, FIREBASE_PROJECT_ID: 'rentitease-worker-fixture' } as WorkerEnv);
+  const disabledAccount = await authProbe.request('/protected', {
+    headers: { Authorization: 'Bearer synthetic-disabled-token' },
+  }, env);
+  const revokedAccount = await authProbe.request('/protected', {
+    headers: { Authorization: 'Bearer synthetic-revoked-token' },
+  }, env);
+  const accountStatusUnavailable = await authProbe.request('/protected', {
+    headers: { Authorization: 'Bearer synthetic-account-service-error-token' },
+  }, env);
   const success = await authProbe.request('/protected', {
     headers: { Authorization: 'Bearer synthetic-valid-token' },
   }, env);
@@ -3331,6 +3351,10 @@ app.post('/db/firebase-auth-middleware-test', async (context) => {
     invalid.status === 401 &&
     unknownUser.status === 401 &&
     missingProjectConfig.status === 503 &&
+    missingApiKeyConfig.status === 503 &&
+    disabledAccount.status === 401 &&
+    revokedAccount.status === 401 &&
+    accountStatusUnavailable.status === 503 &&
     success.status === 200 &&
     successBody.status === 'ok' &&
     successBody.userId === 'canonical-user-fixture-id' &&
@@ -3348,6 +3372,10 @@ app.post('/db/firebase-auth-middleware-test', async (context) => {
         invalid: invalid.status,
         unknownUser: unknownUser.status,
         missingProjectConfig: missingProjectConfig.status,
+        missingApiKeyConfig: missingApiKeyConfig.status,
+        disabledAccount: disabledAccount.status,
+        revokedAccount: revokedAccount.status,
+        accountStatusUnavailable: accountStatusUnavailable.status,
         success: success.status,
       },
       successBody,
@@ -3363,6 +3391,10 @@ app.post('/db/firebase-auth-middleware-test', async (context) => {
     invalidTokenRejected: 'verified',
     unknownCanonicalUserRejected: 'verified',
     missingProjectConfigurationUnavailable: 'verified',
+    missingWebApiKeyUnavailable: 'verified',
+    disabledFirebaseAccountRejected: 'verified',
+    revokedFirebaseSessionRejected: 'verified',
+    accountStatusOutageFailsClosed: 'verified',
     canonicalIdentityAttached: 'verified',
     canonicalRoleAttached: 'verified',
     syntheticVerifierOnly: true,
