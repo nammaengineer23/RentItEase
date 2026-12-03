@@ -150,7 +150,7 @@ The enum values above are copied from the reviewed PostgreSQL schema. D1 CHECK c
 
 The user approved this representation for the first D1 Property slice:
 
-- `price`, `dailyRent`, and `securityDeposit` are stored as signed 64-bit integer paise (`pricePaise`, `dailyRentPaise`, `securityDepositPaise`) with source Decimal(10,2) precision bounds enforced in SQL.
+- `price`, `dailyRent`, and `securityDeposit` are stored as signed 64-bit integer paise (`pricePaise`, `dailyRentPaise`, `securityDepositPaise`) with source Decimal(10,2) precision bounds (maximum 9,999,999,999 paise) enforced in SQL.
 - `askingPrice` is stored as signed 64-bit integer paise (`askingPricePaise`) with the source Decimal(12,2) precision bound enforced in SQL.
 - `latitude` and `longitude` are stored as signed integer microdegrees (`latitudeMicrodegrees`, `longitudeMicrodegrees`) with valid geographic range checks. API/repository mapping must divide by 1,000,000 when exposing decimal-degree values.
 - `area`, `landArea`, and `siteFrontage` remain SQLite REAL with finite-number checks. Optional source fields remain nullable.
