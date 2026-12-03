@@ -214,6 +214,93 @@ app.post('/db/prisma-landing-visit-test', async (context) => {
   }
 });
 
+
+// Exercises the isolated AuthOtpChallenge schema shape and query/update semantics.
+app.post('/db/prisma-auth-otp-challenge-test', async (context) => {
+  const prisma = new PrismaClient({
+    adapter: new PrismaD1(context.env.DB as never),
+  });
+  const createdIds: string[] = [];
+
+  try {
+    const expiresAt = new Date('2027-01-01T00:00:00.000Z');
+    const created = await prisma.authOtpChallenge.create({
+      data: {
+        target: 'worker-prototype@example.invalid',
+        purpose: 'PASSWORD_RESET',
+        otpHash: 'non-production-test-hash',
+        expiresAt,
+      },
+    });
+    createdIds.push(created.id);
+
+    const second = await prisma.authOtpChallenge.create({
+      data: {
+        target: 'worker-prototype@example.invalid',
+        purpose: 'EMAIL_VERIFICATION',
+        otpHash: 'another-non-production-test-hash',
+        expiresAt,
+      },
+    });
+    createdIds.push(second.id);
+
+    const found = await prisma.authOtpChallenge.findFirst({
+      where: {
+        target: 'worker-prototype@example.invalid',
+        purpose: 'PASSWORD_RESET',
+      },
+    });
+    const updated = await prisma.authOtpChallenge.update({
+      where: { id: created.id },
+      data: { attempts: { increment: 1 } },
+    });
+    const expiryMatches = await prisma.authOtpChallenge.count({
+      where: { expiresAt: { lte: expiresAt } },
+    });
+
+    if (
+      created.attempts !== 0 ||
+      !(created.createdAt instanceof Date) ||
+      !(created.expiresAt instanceof Date) ||
+      found?.id !== created.id ||
+      updated.attempts !== 1 ||
+      expiryMatches !== 2
+    ) {
+      return context.json(
+        { status: 'failed', test: 'auth-otp-challenge-semantics' },
+        500,
+      );
+    }
+
+    return context.json({
+      status: 'ok',
+      model: 'AuthOtpChallenge',
+      requiredFields: 'verified',
+      attemptsDefault: 'verified',
+      compoundLookup: 'verified',
+      attemptsIncrement: 'verified',
+      expiryDateFilter: 'verified',
+      createdAtDefault: 'verified',
+    });
+  } catch (error) {
+    return context.json(
+      {
+        status: 'unavailable',
+        model: 'AuthOtpChallenge',
+        reason: error instanceof Error ? error.message : String(error),
+      },
+      503,
+    );
+  } finally {
+    if (createdIds.length > 0) {
+      await prisma.authOtpChallenge.deleteMany({
+        where: { id: { in: createdIds } },
+      });
+    }
+    await prisma.$disconnect();
+  }
+});
+
 // Verifies D1 batch rollback and an idempotent conditional state transition.
 app.post('/db/atomicity-test', async (context) => {
   const db = context.env.DB;
