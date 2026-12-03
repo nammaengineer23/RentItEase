@@ -178,3 +178,16 @@ Migration `0018_create_property_terms_acceptance.sql` and the Worker Prisma mode
 - Worker local-D1 test creates two acceptance records for successive terms versions, verifies both histories and owner/property relations, checks indexes and timestamps, then verifies the source cascade behavior.
 
 This is a schema and compatibility-test slice only. It does not yet expose a public submission API or enforce terms acceptance in a Worker property submission handler. Before that handler is implemented, its D1 write sequence must atomically validate the owner and DRAFT lifecycle, insert the acceptance row, transition the property to SUBMITTED while keeping it unavailable/unverified, and enqueue the admin push notification. Never accept a Flutter checkbox as sufficient evidence; require explicit terms version and affirmative acceptance at the backend on every submission/resubmission.
+
+
+## Private PropertyImage metadata slice (migration 0019)
+
+Migration `0019_create_property_image.sql` adds the canonical image metadata relation while applying the approved private R2 storage design:
+
+- Persist `objectKey` only; do not persist public `imageUrl` or legacy `publicId` columns.
+- Preserve `isPrimary`, `displayOrder`, `propertyId`, `createdAt`, and the exact `PropertyImageSection` enum values/default.
+- Enforce unique object keys and preserve the `(propertyId, displayOrder)` lookup index.
+- Property deletion cascades to image metadata. The R2 object itself requires separate lifecycle cleanup; a D1 row cascade does not delete an R2 object.
+- The local-D1 probe verifies private object-key storage, absence of public URL columns, enum validation, primary/order metadata, unique key enforcement, relation loading, index presence, and metadata cascade.
+
+This is a metadata/schema slice, not an upload or delivery implementation. No R2 binding, bucket, credentials, upload endpoint, delete operation, or signed-URL issuer is configured here. Before enabling upload/delivery, implement authenticated owner-scoped writes, validate content bytes and size, ensure object keys cannot be supplied to another owner's property, and issue short-lived signed URLs only after existing listing visibility/owner/admin authorization checks. R2 deletion must be coordinated with database updates and must not orphan a listing's media. Keep the Flutter/API response shape separate from the persisted object key.
