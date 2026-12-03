@@ -788,6 +788,7 @@ app.post('/db/auth-token-atomicity-test', async (context) => {
       refreshRotation: { concurrentAttempts: 2, winners: refreshWinners, losers: refreshLosers, oneReplacementToken: true },
       failureRollback: { passwordReset: 'verified', refreshRotation: 'verified' },
       forgotPasswordReplacement: { concurrentRequests: 2, activeTokensAfter: activeForgotTokens?.count, verified: true },
+      repeatedForgotPasswordReplacement: { rounds: repeatedForgotRounds, successfulRounds: successfulForgotRounds },
       semantics: 'D1 atomic batches; refresh hash candidate assumed prevalidated by application layer',
     });
   } catch (error) {
