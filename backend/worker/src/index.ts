@@ -2,10 +2,20 @@ import { PrismaD1 } from '@prisma/adapter-d1';
 import { PrismaClient } from './generated/prisma';
 import { Hono } from 'hono';
 
+interface D1PreparedStatement {
+  bind(...values: unknown[]): D1PreparedStatement;
+}
+
+interface D1QueryStatement extends D1PreparedStatement {
+  first<T>(): Promise<T | null>;
+  run(): Promise<{ success: boolean; meta: { changes: number } }>;
+}
+
 interface D1Database {
-  prepare(query: string): {
-    first<T>(): Promise<T | null>;
-  };
+  prepare(query: string): D1QueryStatement;
+  batch(
+    statements: D1PreparedStatement[],
+  ): Promise<Array<{ success: boolean; meta: { changes: number } }>>;
 }
 
 interface WorkerEnv {
@@ -48,6 +58,78 @@ app.get('/db/prisma-health', async (context) => {
     return context.json({ status: 'ok', orm: 'prisma', probeRows: rows });
   } catch {
     return context.json({ status: 'unavailable', orm: 'prisma' }, 503);
+  }
+});
+
+// Verifies D1 batch rollback and an idempotent conditional state transition.
+app.post('/db/atomicity-test', async (context) => {
+  const db = context.env.DB;
+
+  try {
+    let batchRejected = false;
+
+    try {
+      await db.batch([
+        db
+          .prepare(
+            "UPDATE WorkerAtomicProbe SET status = 'processed' WHERE id = 1 AND status = 'pending'",
+          )
+          .bind(),
+        db
+          .prepare(
+            "INSERT INTO WorkerAtomicProbeEvents (probe_id, event_key) VALUES (1, 'already-used')",
+          )
+          .bind(),
+      ]);
+    } catch {
+      batchRejected = true;
+    }
+
+    const afterRollback = await db
+      .prepare('SELECT status FROM WorkerAtomicProbe WHERE id = 1')
+      .first<{ status: string }>();
+
+    if (!batchRejected || afterRollback?.status !== 'pending') {
+      return context.json(
+        { status: 'failed', test: 'batch-rollback' },
+        500,
+      );
+    }
+
+    const firstClaim = await db
+      .prepare(
+        "UPDATE WorkerAtomicProbe SET status = 'processed' WHERE id = 1 AND status = 'pending'",
+      )
+      .bind()
+      .run();
+
+    const duplicateClaim = await db
+      .prepare(
+        "UPDATE WorkerAtomicProbe SET status = 'processed' WHERE id = 1 AND status = 'pending'",
+      )
+      .bind()
+      .run();
+
+    if (
+      firstClaim.meta.changes !== 1 ||
+      duplicateClaim.meta.changes !== 0
+    ) {
+      return context.json(
+        { status: 'failed', test: 'conditional-claim' },
+        500,
+      );
+    }
+
+    return context.json({
+      status: 'ok',
+      batchRollback: 'verified',
+      conditionalClaim: {
+        firstAttemptChanges: firstClaim.meta.changes,
+        duplicateAttemptChanges: duplicateClaim.meta.changes,
+      },
+    });
+  } catch {
+    return context.json({ status: 'unavailable', test: 'atomicity' }, 503);
   }
 });
 
