@@ -58,6 +58,18 @@ Recommended D1 flow:
 
 Updating the existing row in place is a deliberate D1 implementation choice. It preserves the logical one-session-to-one-refresh-token behavior while making the old hash replacement a single-statement CAS. It keeps that row's optional device metadata; current NestJS refresh creates a new row with null metadata. No current caller-visible session ID is returned, but confirm no future API contract depends on row identity before implementation. An alternative delete-plus-insert batch is acceptable only if the insert is guarded by the exact successful consume operation and failure rollback is proven.
 
+## 2.1 Worker bcrypt compatibility proof
+
+The Worker uses the pure-JavaScript `bcryptjs` implementation at cost 10 to avoid native Node addons in the Workers runtime. Its adapter rejects malformed hashes and oversized inputs before comparison.
+
+The Worker CI now installs the backend's pinned dependency tree and uses the same native `bcrypt` package declared by NestJS to generate a cost-10 hash for a fixed synthetic token. CI submits that token/hash fixture to the local Worker endpoint `POST /db/auth-refresh-bcrypt-test`. The Worker must:
+- verify the native NestJS-generated hash using `bcryptjs`;
+- reject a different token against that hash;
+- independently prove its own cost-10 hash/compare round trip;
+- reject malformed hash and empty-token inputs.
+
+This is a cross-runtime encoding/verification compatibility test using synthetic data only. It does not use user refresh tokens, secrets, production D1, or a live refresh endpoint. It does not prove JWT verification or rotation correctness.
+
 ### Why the CAS is safe
 
 Two requests may both read the same bcrypt hash and both pass bcrypt comparison. Only the first conditional update can match the old hash. After it changes the hash, the second update's old-hash predicate matches zero rows. The update also checks strict expiry and canonical account eligibility at the write boundary, so stale preflight reads do not authorize rotation.
