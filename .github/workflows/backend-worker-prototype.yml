@@ -85,6 +85,17 @@ jobs:
           grep -q '"uniqueLookup":"verified"' /tmp/landing-visit.json
           grep -q '"dateDefaults":"verified"' /tmp/landing-visit.json
           grep -q '"dateUpdate":"verified"' /tmp/landing-visit.json
+          auth_otp_status=$(curl --silent --show-error --output /tmp/auth-otp-challenge.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-auth-otp-challenge-test)
+          cat /tmp/auth-otp-challenge.json
+          test "$auth_otp_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-otp-challenge.json
+          grep -q '"model":"AuthOtpChallenge"' /tmp/auth-otp-challenge.json
+          grep -q '"requiredFields":"verified"' /tmp/auth-otp-challenge.json
+          grep -q '"attemptsDefault":"verified"' /tmp/auth-otp-challenge.json
+          grep -q '"compoundLookup":"verified"' /tmp/auth-otp-challenge.json
+          grep -q '"attemptsIncrement":"verified"' /tmp/auth-otp-challenge.json
+          grep -q '"expiryDateFilter":"verified"' /tmp/auth-otp-challenge.json
+          grep -q '"createdAtDefault":"verified"' /tmp/auth-otp-challenge.json
           atomicity_status=$(curl --silent --show-error --output /tmp/atomicity.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/atomicity-test)
           cat /tmp/atomicity.json
           test "$atomicity_status" = "200"
