@@ -494,7 +494,8 @@ jobs:
           grep -q '"replayRejected":true' /tmp/auth-refresh-cas.json
           grep -q '"independentSessions":{"firstRotated":true,"secondRotated":true,"deviceMetadataPreserved":true}' /tmp/auth-refresh-cas.json
           grep -q '"expiryAndEligibility":{"expiredRejected":true,"inactiveRejected":true,"softDeletedRejected":true}' /tmp/auth-refresh-cas.json
-          grep -q '"execution":"single guarded D1 UPDATE compare-and-swap; synthetic prevalidated hash fixtures only"' /tmp/auth-refresh-cas.json
+          grep -q '"logoutOrdering":{"casThenLogoutRevoked":true,"logoutThenCasRejected":true}' /tmp/auth-refresh-cas.json
+          grep -q '"passwordRevocationOrdering":{"casThenPasswordResetRevoked":true,"passwordResetThenCasRejected":true,"passwordUpdateAndSessionDeleteSameBatch":true}' /tmp/auth-refresh-cas.json
           atomicity_status=$(curl --silent --show-error --output /tmp/atomicity.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/atomicity-test)
           cat /tmp/atomicity.json
           test "$atomicity_status" = "200"
