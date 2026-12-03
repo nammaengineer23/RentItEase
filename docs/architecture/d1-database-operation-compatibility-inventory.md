@@ -485,3 +485,22 @@ A source inspection of Amenities, Favorites, Notifications, their DTOs, PrismaSe
 5. **First endpoint proof should be a genuinely read-only, no-auth endpoint with a direct repository method**, not Amenities list (which may seed), Favorites (JWT + env), or Notifications (transactions). Inspect Health and/or a purpose-built minimal probe endpoint, then prove bundling and D1 access.
 
 No application code or package dependencies were changed. No Worker build/runtime proof has yet been run.
+
+
+## Health endpoint suitability for the first Worker probe (2026-12-03)
+
+Inspected `backend/src/modules/health/health.controller.ts`, `health.service.ts`, `health.module.ts`, the root `AppController`/`AppService`, and the current `AppModule`.
+
+### Findings
+
+- Existing Nest `GET /health` is a simple no-auth controller/service pair and does not query Prisma, Firebase, storage, or external providers.
+- `HealthService.getHealth()` returns `status`, `service`, `version`, `environment`, `timestamp`, and `uptime`. It reads `process.env.APP_ENV`/`NODE_ENV` and calls `process.uptime()`; these Node process APIs should not be copied into a Worker implementation.
+- The root `AppController` is not an appropriate first Worker reuse target. It imports Express `Response` and uses `response.type(...).send(...)` for legal HTML routes. `AppService.getHello()` is trivial, but the root controller also owns privacy, terms, and account-deletion pages.
+- `AppModule` confirms the root dependency graph is unsuitable for the first Worker probe: it registers ServeStatic using `process.cwd()/uploads`, Express/Nest feature modules, both database modules, global throttling and App Check guards, plus the broad SocialMediaModule and integration graph.
+
+### Recommendation
+
+- Keep the existing Cloud Run/Nest `GET /health` behavior unchanged during the migration.
+- For the initial Worker runtime proof, add a separate small Hono `GET /health` route in the Worker-specific entrypoint, independent of AppModule and Nest DI. Preserve stable response fields where useful; source environment from Worker bindings and omit or explicitly redefine process uptime rather than fabricating an equivalent.
+- Follow with a separate D1 binding smoke check (for example, a read-only `SELECT 1`) so runtime health and database connectivity are independently observable. Do not make the liveness route depend on D1 unless the intended health contract is explicitly readiness rather than liveness.
+- This is a recommendation only. No Hono code, dependency, route, or deployment was added, and no Worker bundle/runtime test has yet been executed.
