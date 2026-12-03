@@ -2387,6 +2387,23 @@ app.post('/db/prisma-canonical-property-test', async (context) => {
       .bind(propertyId)
       .first<{ latitudeMicrodegrees: number; longitudeMicrodegrees: number }>();
 
+    let invalidLatitudeRejected = false;
+    try {
+      await context.env.DB.prepare(
+        'UPDATE "Property" SET "latitudeMicrodegrees" = 90000001 WHERE "id" = ?',
+      ).bind(propertyId).run();
+    } catch {
+      invalidLatitudeRejected = true;
+    }
+    let invalidTransactionTypeRejected = false;
+    try {
+      await context.env.DB.prepare(
+        'UPDATE "Property" SET "transactionType" = ? WHERE "id" = ?',
+      ).bind('NOT_A_TRANSACTION', propertyId).run();
+    } catch {
+      invalidTransactionTypeRejected = true;
+    }
+
     if (
       created.pricePaise !== BigInt('12345678901') ||
       created.askingPricePaise !== BigInt('999999999999') ||
@@ -2400,6 +2417,8 @@ app.post('/db/prisma-canonical-property-test', async (context) => {
       updated.pricePaise !== BigInt('12345678902') ||
       rawBounds?.latitudeMicrodegrees !== 12345678 ||
       rawBounds?.longitudeMicrodegrees !== -98765432 ||
+      !invalidLatitudeRejected ||
+      !invalidTransactionTypeRejected ||
       created.isAvailable !== true ||
       created.isVerified !== false ||
       created.lifecycleStatus !== 'DRAFT' ||
@@ -2459,6 +2478,7 @@ app.post('/db/prisma-canonical-property-test', async (context) => {
       decimal12MaximumPaiseRange: 'verified',
       nullableLandAndSiteFields: 'verified',
       microdegreeCoordinateRoundTrip: 'verified',
+      coordinateRangeAndEnumChecks: 'verified',
       transactionAndLifecycleEnums: 'verified',
       sourceDefaults: 'verified',
       propertyIndexes: 'schema-and-query-verified',
