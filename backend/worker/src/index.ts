@@ -2617,7 +2617,7 @@ app.post('/db/auth-refresh-bcrypt-test', async (context) => {
     const wrongTokenRejected = !(await compareStoredRefreshToken(otherToken, hash));
     const malformedHashRejected = !(await compareStoredRefreshToken(fixtureToken, 'not-a-bcrypt-hash'));
     const malformedTokenRejected = !(await compareStoredRefreshToken('', hash));
-    const costTenHash = /^\\$2[aby]\\$10\\$/.test(hash);
+    const costTenHash = /^\$2[aby]\$10\$/.test(hash);
     const nestHashAccepted = await compareStoredRefreshToken(nestToken, nestHash);
     const nestWrongTokenRejected = !(await compareStoredRefreshToken(`${nestToken}.wrong`, nestHash));
     if (
