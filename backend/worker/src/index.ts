@@ -503,7 +503,15 @@ app.post('/db/prisma-auth-token-models-test', async (context) => {
         expiresAt: expiry,
       },
     });
-    resetIds.push(reset.id);
+    const precisionExpiry = new Date('2027-01-01T00:00:00.123Z');
+    const precisionReset = await prisma.passwordResetTokenProbe.create({
+      data: {
+        userId: userIds[0],
+        token: 'sha256-millisecond-precision-digest',
+        expiresAt: precisionExpiry,
+      },
+    });
+    resetIds.push(reset.id, boundaryReset.id, precisionReset.id);
 
     let duplicateResetTokenRejected = false;
     try {
@@ -536,6 +544,25 @@ app.post('/db/prisma-auth-token-models-test', async (context) => {
     const boundaryLessThanOrEqualCount = await prisma.passwordResetTokenProbe.count({
       where: { id: boundaryReset.id, expiresAt: { lte: expiry } },
     });
+    const precisionRead = await prisma.passwordResetTokenProbe.findUnique({
+      where: { id: precisionReset.id },
+    });
+    const precisionStored = await context.env.DB
+      .prepare('SELECT expiresAt FROM PasswordResetTokenProbe WHERE id = ?')
+      .bind(precisionReset.id)
+      .first<{ expiresAt: string }>();
+    const precisionGreaterThanBeforeCount = await prisma.passwordResetTokenProbe.count({
+      where: { id: precisionReset.id, expiresAt: { gt: new Date('2027-01-01T00:00:00.122Z') } },
+    });
+    const precisionGreaterThanAfterCount = await prisma.passwordResetTokenProbe.count({
+      where: { id: precisionReset.id, expiresAt: { gt: new Date('2027-01-01T00:00:00.124Z') } },
+    });
+    const timestampPrecisionVerified =
+      precisionRead?.expiresAt.toISOString() === precisionExpiry.toISOString() &&
+      typeof precisionStored?.expiresAt === 'string' &&
+      Date.parse(precisionStored.expiresAt) === precisionExpiry.getTime() &&
+      precisionGreaterThanBeforeCount === 1 &&
+      precisionGreaterThanAfterCount === 0;
 
     const refreshNullableFields =
       refreshRead?.browser === null &&
@@ -556,7 +583,8 @@ app.post('/db/prisma-auth-token-models-test', async (context) => {
       refreshExpiryCount !== 1 ||
       resetExpiryCount !== 2 ||
       boundaryGreaterThanCount !== 0 ||
-      boundaryLessThanOrEqualCount !== 1
+      boundaryLessThanOrEqualCount !== 1 ||
+      !timestampPrecisionVerified
     ) {
       return context.json({ status: 'failed', test: 'auth-token-model-semantics' }, 500);
     }
@@ -585,6 +613,13 @@ app.post('/db/prisma-auth-token-models-test', async (context) => {
         greaterThanMatches: boundaryGreaterThanCount,
         lessThanOrEqualMatches: boundaryLessThanOrEqualCount,
         verified: boundaryGreaterThanCount === 0 && boundaryLessThanOrEqualCount === 1,
+      },
+      timestampPrecision: {
+        prismaRoundTrip: precisionRead?.expiresAt.toISOString(),
+        rawD1RoundTrip: precisionStored?.expiresAt,
+        greaterThanOneMillisecondBefore: precisionGreaterThanBeforeCount,
+        greaterThanOneMillisecondAfter: precisionGreaterThanAfterCount,
+        verified: timestampPrecisionVerified,
       },
       userCascadeDelete: 'verified',
       userIdIndexes: 'schema-and-query-verified',
