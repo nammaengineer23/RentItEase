@@ -71,6 +71,7 @@ jobs:
           grep -q '"create":"verified"' /tmp/app-download.json
           grep -q '"read":"verified"' /tmp/app-download.json
           grep -q '"update":"verified"' /tmp/app-download.json
+          grep -q '"nullableField":"verified"' /tmp/app-download.json
           grep -q '"delete":"verified"' /tmp/app-download.json
           grep -q '"countBeforeDelete":1' /tmp/app-download.json
           grep -q '"countAfterDelete":0' /tmp/app-download.json
