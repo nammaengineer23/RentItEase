@@ -467,6 +467,7 @@ export class AuthService {
       sub?: string;
     }>(refreshToken, {
       secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
+      algorithms: ['HS256'],
     });
 
     if (typeof payload.sub !== 'string' || !payload.sub.trim()) {
@@ -589,6 +590,7 @@ export class AuthService {
 
     const refreshToken = await this.jwtService.signAsync(payload, {
       secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
+      algorithm: 'HS256',
       expiresIn: '7d',
     });
 
