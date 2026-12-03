@@ -2403,6 +2403,22 @@ app.post('/db/prisma-canonical-property-test', async (context) => {
     } catch {
       invalidTransactionTypeRejected = true;
     }
+    let invalidMoneyPrecisionRejected = false;
+    try {
+      await context.env.DB.prepare(
+        'UPDATE "Property" SET "pricePaise" = 100000000000 WHERE "id" = ?',
+      ).bind(propertyId).run();
+    } catch {
+      invalidMoneyPrecisionRejected = true;
+    }
+    let infiniteAreaRejected = false;
+    try {
+      await context.env.DB.prepare(
+        'UPDATE "Property" SET "area" = 1e999 WHERE "id" = ?',
+      ).bind(propertyId).run();
+    } catch {
+      infiniteAreaRejected = true;
+    }
 
     if (
       created.pricePaise !== BigInt('12345678901') ||
@@ -2419,6 +2435,8 @@ app.post('/db/prisma-canonical-property-test', async (context) => {
       rawBounds?.longitudeMicrodegrees !== -98765432 ||
       !invalidLatitudeRejected ||
       !invalidTransactionTypeRejected ||
+      !invalidMoneyPrecisionRejected ||
+      !infiniteAreaRejected ||
       created.isAvailable !== true ||
       created.isVerified !== false ||
       created.lifecycleStatus !== 'DRAFT' ||
@@ -2479,6 +2497,7 @@ app.post('/db/prisma-canonical-property-test', async (context) => {
       nullableLandAndSiteFields: 'verified',
       microdegreeCoordinateRoundTrip: 'verified',
       coordinateRangeAndEnumChecks: 'verified',
+      moneyPrecisionAndFiniteAreaChecks: 'verified',
       transactionAndLifecycleEnums: 'verified',
       sourceDefaults: 'verified',
       propertyIndexes: 'schema-and-query-verified',
