@@ -204,6 +204,19 @@ jobs:
           grep -q '"ownerAndPropertyRelations":"verified"' /tmp/property-terms-acceptance.json
           grep -q '"ownerAndPropertyIndexes":"verified"' /tmp/property-terms-acceptance.json
           grep -q '"sourceCascadeBehavior":"verified"' /tmp/property-terms-acceptance.json
+
+          property_image_status=$(curl --silent --show-error --output /tmp/property-image.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-property-image-test)
+          cat /tmp/property-image.json
+          test "$property_image_status" = "200"
+          grep -q '"status":"ok"' /tmp/property-image.json
+          grep -q '"model":"PropertyImage"' /tmp/property-image.json
+          grep -q '"privateR2ObjectKeyStored":"verified"' /tmp/property-image.json
+          grep -q '"publicUrlColumnsAbsent":"verified"' /tmp/property-image.json
+          grep -q '"sourceImageSections":"verified"' /tmp/property-image.json
+          grep -q '"primaryAndDisplayOrder":"verified"' /tmp/property-image.json
+          grep -q '"uniqueObjectKey":"verified"' /tmp/property-image.json
+          grep -q '"propertyDisplayOrderIndex":"verified"' /tmp/property-image.json
+          grep -q '"ownerPropertyRelationAndCascade":"verified"' /tmp/property-image.json
           user_scalars_status=$(curl --silent --show-error --output /tmp/user-scalars.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-scalars-test)
           cat /tmp/user-scalars.json
           test "$user_scalars_status" = "200"
