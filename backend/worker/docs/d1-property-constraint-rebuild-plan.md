@@ -100,6 +100,30 @@ PostgreSQL column and every writer's accepted range. The current API DTO does
 not define this field, so a nonnegative restriction would be a new domain rule
 unless confirmed elsewhere.
 
+### Canonical PropertyImage writer behavior (source inspection)
+
+The existing NestJS image reorder DTO validates `displayOrder` with
+`@IsNumber()` only; it does not declare `@IsInt()`, `@Min()`, or
+`@Max()`. The reorder service passes that number directly to the Prisma
+`PropertyImage.update` call. The upload path assigns sequential values from the
+current image count. Therefore:
+
+- Do not add a nonnegative or product-specific maximum to D1 without first
+  deciding whether to tighten the existing API contract.
+- Test fractional and signed-32-bit boundary values against the canonical
+  PostgreSQL/Prisma path to establish the actual accepted/rejected behavior.
+  The underlying PostgreSQL column is Prisma `Int` / SQL `INTEGER`, so D1
+  must not silently retain REAL values or values outside signed 32-bit range.
+- A matching D1 constraint should enforce the scalar storage contract
+  (integer storage class and signed 32-bit bounds) without inventing a new
+  ordering policy. Preserve the nullable semantics only where the schema says
+  nullable; `displayOrder` is required and defaults to zero.
+
+The upload service accepts an `isPrimary` boolean and persists it to the
+Prisma Boolean field. The Worker migration must retain Boolean semantics at
+its database boundary too: only integer 0/1 values, not arbitrary integer or
+REAL values, even if normal API/Prisma writes already validate the type.
+
 ## Required SQLite/D1 behavior experiments before implementation
 
 Run all experiments against disposable local D1 databases and synthetic rows;
