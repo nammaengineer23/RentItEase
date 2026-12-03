@@ -152,7 +152,7 @@ jobs:
           grep -q '"concurrentConsumption":{"attempts":2,"winners":1,"losers":1,"passwordUpdatedOnce":true}' /tmp/auth-port-reset-revoke.json
           grep -q '"refreshRevocation":{"priorRefreshTokens":2,"remaining":0,"sameBatchAsPasswordReset":true}' /tmp/auth-port-reset-revoke.json
           grep -q '"failureRollback":{"rejected":true,"passwordUnchanged":true,"resetTokenRetained":true,"refreshTokenRetained":true}' /tmp/auth-port-reset-revoke.json
-          grep -q '"accountEligibility":"active and not soft-deleted predicates enforced"' /tmp/auth-port-reset-revoke.json
+          grep -q '"probeOnlyAccountEligibility":"active and not soft-deleted predicates enforced in this fixture; production policy remains undecided"' /tmp/auth-port-reset-revoke.json
           auth_eligibility_status=$(curl --silent --show-error --output /tmp/auth-eligibility.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-port-reset-eligibility-test)
           cat /tmp/auth-eligibility.json
           test "$auth_eligibility_status" = "200"
