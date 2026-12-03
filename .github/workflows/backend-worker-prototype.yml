@@ -162,8 +162,8 @@ jobs:
           grep -q '"softDeletedUnexpired":"rejected"' /tmp/auth-eligibility.json
           grep -q '"activeExpired":"rejected"' /tmp/auth-eligibility.json
           grep -q '"exactExpiryBoundary":"rejected"' /tmp/auth-eligibility.json
-          grep -q '"refreshTokensRetainedForRejectedCases":true' /tmp/auth-eligibility.json
-          grep -q '"refreshTokensRevokedForAcceptedCase":true' /tmp/auth-eligibility.json
+          grep -q '"rejectedCasesPreservePasswordResetAndRefreshState":true' /tmp/auth-eligibility.json
+          grep -q '"acceptedCaseUpdatesPasswordAndConsumesToken":true' /tmp/auth-eligibility.json
           grep -q 'stricter than current NestJS resetPassword' /tmp/auth-eligibility.json
           forgot_password_eligibility_status=$(curl --silent --show-error --output /tmp/forgot-password-eligibility.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-port-forgot-password-eligibility-test)
           cat /tmp/forgot-password-eligibility.json
