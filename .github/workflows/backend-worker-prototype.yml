@@ -159,6 +159,7 @@ jobs:
           grep -q '"inactiveUnexpired":"rejected"' /tmp/auth-eligibility.json
           grep -q '"softDeletedUnexpired":"rejected"' /tmp/auth-eligibility.json
           grep -q '"activeExpired":"rejected"' /tmp/auth-eligibility.json
+          grep -q '"exactExpiryBoundary":"rejected"' /tmp/auth-eligibility.json
           grep -q '"refreshTokensRetainedForRejectedCases":true' /tmp/auth-eligibility.json
           grep -q '"refreshTokensRevokedForAcceptedCase":true' /tmp/auth-eligibility.json
           grep -q 'stricter than current NestJS resetPassword' /tmp/auth-eligibility.json
