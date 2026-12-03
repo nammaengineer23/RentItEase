@@ -466,6 +466,25 @@ jobs:
           grep -q '"invalidSubjectRejected":true' /tmp/application-refresh-user.json
           grep -q '"databaseFailurePropagated":true' /tmp/application-refresh-user.json
           grep -q '"syntheticOnly":true' /tmp/application-refresh-user.json
+
+          refresh_session_status=$(curl --silent --show-error --output /tmp/application-refresh-session.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/application-refresh-session-test)
+          cat /tmp/application-refresh-session.json
+          test "$refresh_session_status" = "200"
+          grep -q '"status":"ok"' /tmp/application-refresh-session.json
+          grep -q '"test":"application-refresh-session"' /tmp/application-refresh-session.json
+          grep -q '"matchingBcryptSessionFound":true' /tmp/application-refresh-session.json
+          grep -q '"canonicalDatabaseEmailReturned":true' /tmp/application-refresh-session.json
+          grep -q '"wrongTokenRejected":true' /tmp/application-refresh-session.json
+          grep -q '"exactExpiryBoundaryRejected":true' /tmp/application-refresh-session.json
+          grep -q '"inactiveUserRejected":true' /tmp/application-refresh-session.json
+          grep -q '"softDeletedUserRejected":true' /tmp/application-refresh-session.json
+          grep -q '"duplicateMatchingSessionsRejected":true' /tmp/application-refresh-session.json
+          grep -q '"malformedPresentedTokenRejected":true' /tmp/application-refresh-session.json
+          grep -q '"malformedStoredHashIgnored":true' /tmp/application-refresh-session.json
+          grep -q '"userDatabaseFailurePropagated":true' /tmp/application-refresh-session.json
+          grep -q '"sessionDatabaseFailurePropagated":true' /tmp/application-refresh-session.json
+          grep -q '"readOnlyLookup":true' /tmp/application-refresh-session.json
+          grep -q '"syntheticOnly":true' /tmp/application-refresh-session.json
           auth_refresh_cas_status=$(curl --silent --show-error --output /tmp/auth-refresh-cas.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-refresh-cas-test)
           cat /tmp/auth-refresh-cas.json
           test "$auth_refresh_cas_status" = "200"
