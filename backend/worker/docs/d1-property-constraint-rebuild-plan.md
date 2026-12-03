@@ -212,3 +212,51 @@ Only after the experiments and product/API decisions above are complete:
 
 This document is a migration design gate, not evidence that a rebuild has been
 executed or that a live D1 database has been modified.
+
+
+## Empirical local D1 parent-rename result (2026-12-03)
+
+The Wrangler 4.169.1 local-D1 Worker CI probe
+`d1-foreign-key-parent-rebuild-semantics` completed successfully with
+`PRAGMA foreign_keys = 1`:
+
+- One synthetic parent and one synthetic child were created with
+  `ON DELETE CASCADE ON UPDATE CASCADE`; the child initially existed.
+- Renaming the parent to a backup name rewrote the child's FK target to that
+  backup table. `PRAGMA foreign_key_list(child)` reported the backup name
+  and retained the CASCADE delete action.
+- A replacement parent was created and populated with the same parent ID.
+- Dropping the renamed backup parent deleted the child row through the
+  rewritten FK cascade, even though the replacement parent row remained.
+- The probe's `finally` block drops all four uniquely named synthetic tables.
+
+CI observed:
+`childRowsBeforeRename=1`,
+`renameRewritesChildForeignKeyToBackup=true`,
+`childRowsAfterDroppingBackupParent=0`,
+`replacementParentPreserved=true`, and
+`renameThenDropBackupCausesCascadeLoss=true`.
+
+This is direct evidence that the naïve sequence “rename old parent to backup,
+create replacement under original name, drop backup” is unsafe when child
+tables reference the parent and FK enforcement is enabled. It must not be used
+for Property. The experiment does not prove that every possible rebuild
+sequence is unsafe, nor does it establish D1 migration-runner atomicity.
+
+### Candidate algorithm for the next disposable experiment (not yet validated)
+
+Test a shadow dependency-graph rebuild rather than renaming the old parent
+first: create a replacement parent under a temporary name; create replacement
+children referencing that temporary parent; copy and compare all parent and
+child rows; drop the original child tables first so no child references the
+old parent; drop the original parent; rename the replacement parent to its
+canonical name; then rename replacement children to canonical names and
+inspect every FK target/action with `PRAGMA foreign_key_list`. Include the
+Property-to-User FK and the PropertyAmenity-to-Amenity FK so external/shared
+parents are not accidentally rebuilt or removed.
+
+This is only a hypothesis. It must be tested for SQLite FK rewrite behavior,
+D1 batch semantics, unique/index preservation, and injected failures before
+any migration file is authored. A test must compare every synthetic row and
+run `PRAGMA foreign_key_check` after the operation. The production Property
+tables and migrations remain untouched.
