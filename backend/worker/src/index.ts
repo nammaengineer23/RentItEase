@@ -996,13 +996,15 @@ app.post('/db/auth-port-reset-revoke-test', async (context) => {
     let rollbackRejected = false;
     try {
       await db.batch([
-        db.prepare(`DELETE FROM AuthPortRefreshTokenProbe
-          WHERE userId = ? AND EXISTS (SELECT 1 FROM AuthPortPasswordResetTokenProbe WHERE token = ? AND userId = ? AND expiresAt > ?)`)
-          .bind(rollbackUserId, rollbackToken, rollbackUserId, nowIso),
         db.prepare(`UPDATE AuthPortUserProbe SET passwordHash = ?, updatedAt = ?
           WHERE id = ? AND isActive = 1 AND deletedAt IS NULL
           AND EXISTS (SELECT 1 FROM AuthPortPasswordResetTokenProbe WHERE token = ? AND userId = ? AND expiresAt > ?)`)
           .bind(newPasswordHashA, nowIso, rollbackUserId, rollbackToken, rollbackUserId, nowIso),
+        db.prepare(`DELETE FROM AuthPortRefreshTokenProbe
+          WHERE userId = ?
+            AND EXISTS (SELECT 1 FROM AuthPortPasswordResetTokenProbe WHERE token = ? AND userId = ? AND expiresAt > ?)
+            AND EXISTS (SELECT 1 FROM AuthPortUserProbe WHERE id = ? AND isActive = 1 AND deletedAt IS NULL)`)
+          .bind(rollbackUserId, rollbackToken, rollbackUserId, nowIso, rollbackUserId),
         db.prepare(`DELETE FROM AuthPortPasswordResetTokenProbe WHERE token = ? AND userId = ? AND expiresAt > ?
           AND EXISTS (SELECT 1 FROM AuthPortUserProbe WHERE id = ? AND isActive = 1 AND deletedAt IS NULL)`)
           .bind(rollbackToken, rollbackUserId, nowIso, rollbackUserId),
