@@ -225,3 +225,45 @@ No implementation or schema change is authorized by this inventory.
 6. OTP challenge replacement and external Razorpay order creation need explicit failure/reconciliation semantics.
 
 These findings are source inspections, not a complete audit of every method in each file.
+
+## 13. Additional targeted inspection: leases, premium listings, invoices and social publishing
+
+The following complete service paths were inspected after the previous update. These findings are source-level observations; no service implementation was changed.
+
+### Lease lifecycle
+
+- Lease creation reads a PAID booking, checks for an existing active lease on the property, creates the lease, and then marks the property unavailable in a separate Prisma call. The lease create and property update are not in one transaction.
+- Complete, terminate and cancel each read the lease and validate ACTIVE status, update the lease status, then separately mark the property available. These are also split writes.
+- The active-lease preflight is race-prone: two requests for different paid bookings on the same property can both pass the read before either creates an ACTIVE lease. Preserve the unique booking-to-lease relationship and add a database-enforced at-most-one-active-lease-per-property strategy (for example, a partial unique index if supported by the chosen D1 schema strategy, or a guarded property occupancy claim).
+- Notifications are emitted after lease persistence and are best-effort in some paths. Where delivery must be durable, enqueue the notification/outbox event atomically with the lease/property state transition; do not call FCM inside a D1 batch.
+- D1 requirement: each lease transition and its corresponding property availability/occupancy mutation must be one guarded atomic unit. Conditional status predicates must ensure only one competing terminal transition wins. Test create-vs-create and complete/terminate/cancel races.
+
+### Premium listings
+
+- promoteIncluded and create read membership/property/active-listing state before inserting a listing. activate reads status and membership, checks for another active listing, then updates the listing. These preflight checks do not prevent concurrent activations.
+- expireDueListings is a bulk conditional update of ACTIVE listings whose endDate is due; this is naturally retryable if the status and time predicates are preserved.
+- D1 requirement: enforce at-most-one ACTIVE listing per property at the database/write boundary, and guard activation against both listing's expected prior status and current membership eligibility. Preserve cancellation/expiry state rules and exact Decimal amount representation. Add concurrent activate/promote tests and idempotent expiry tests.
+
+### Invoices
+
+- Invoice create checks for an existing invoice by paymentId and then inserts separately. A concurrent request can pass the preflight check; preserve/enforce the unique paymentId constraint (including nullable semantics) and handle the unique-conflict result as an idempotent duplicate.
+- Invoice numbers are generated from current time plus a small random suffix. Keep the unique invoiceNumber constraint and handle collisions; do not treat randomness as a uniqueness guarantee.
+- findByMembership lazily creates a missing paid invoice using an upsert keyed by invoiceNumber. Preserve the stable membership-derived identity and ensure a concurrent read/create returns the same invoice.
+- markPaid and cancel are single-row updates after a read. Convert status transitions to guarded updates so stale callers cannot overwrite a terminal status. Amount/tax/total must remain exact decimal values, never SQLite REAL arithmetic.
+
+### Social publishing and media
+
+- CampaignSchedulerService uses process-local setInterval timers and an in-memory processing flag. Those do not survive Worker isolates/restarts and do not coordinate multiple instances. Replace with Cloudflare scheduled events/Queues or another durable scheduler, with database-backed leases/claims; do not port Node timers.
+- publishPost claims a post with a conditional updateMany and processing token, calls Instagram/Facebook/YouTube externally, then writes PUBLISHED/FAILED and an audit event in separate calls. Preserve token-guarded claims, retry/backoff and ambiguous-provider-outcome reconciliation. A provider may publish successfully while the response or subsequent D1 write is lost; mark such outcomes for reconciliation rather than blindly retrying and creating duplicate posts.
+- SocialMediaProcessor generates/imports a video, deletes the previous stored video, updates consent, then upserts posts in subsequent operations. The current delete-before-database-replacement order can leave consent referencing a deleted object if the update fails. For the R2 property-media architecture, use staged upload -> guarded DB reference swap -> durable old-object cleanup; do not delete the prior object before the new reference commits.
+- The inspected SocialMediaStorageService is currently Firebase Admin / Node-oriented (Firebase Storage SDK, node:fs, node:os, node:dns/promises). It is not Worker-compatible as written. Keep social-video storage scope distinct from the approved property photo/original property-video R2 migration decision; do not silently move social-media assets or profile/chat media as part of this audit.
+
+### Updated priority blockers
+
+1. Lease create/complete/terminate/cancel currently split lease and property writes; make each transition atomic and concurrency-safe before D1 port.
+2. Enforce one active lease and one active premium listing per property at the database boundary, not through preflight SELECT checks.
+3. Invoice payment identity and invoice number uniqueness must handle concurrent create attempts; status changes need guarded predicates.
+4. Replace process-local social scheduler with durable scheduled/queue execution and persistent claims.
+5. Add social provider reconciliation for provider-success/database-failure ambiguity; do not promise exactly-once publishing.
+6. Reorder media replacement to commit the new object reference before deleting the old object, with durable cleanup/reconciliation.
+
