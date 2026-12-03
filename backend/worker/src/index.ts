@@ -3058,7 +3058,9 @@ app.post('/db/firebase-id-token-test', async (context) => {
     const futureIssuedAtRejected = await expectRejected(
       await createToken({ iat: nowSeconds + 120 }),
     );
-    const tampered = validToken.slice(0, -1) + (validToken.endsWith('A') ? 'B' : 'A');
+    const validSegments = validToken.split('.');
+    const changedSignatureFirstChar = validSegments[2][0] === 'A' ? 'B' : 'A';
+    const tampered = validSegments[0] + '.' + validSegments[1] + '.' + changedSignatureFirstChar + validSegments[2].slice(1);
     const invalidSignatureRejected = await expectRejected(tampered);
 
     const valid =
