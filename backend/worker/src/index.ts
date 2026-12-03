@@ -18,6 +18,7 @@ import { signApplicationJwtTestToken } from './auth/application-jwt-middleware.s
 import { runApplicationJwtMiddlewareSyntheticTests } from './auth/application-jwt-middleware.synthetic-test';
 import { compareStoredRefreshToken, hashRefreshTokenForStorage } from './auth/bcrypt-refresh-hash';
 import { consumeCanonicalRefreshSessionCas } from './auth/application-refresh-session-cas';
+import { runApplicationRefreshRotationSyntheticTests } from './auth/application-refresh-rotation.synthetic-test';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -2512,6 +2513,25 @@ app.post('/db/application-refresh-session-test', async (context) => {
     return context.json({
       status: 'unavailable',
       test: 'application-refresh-session',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 500);
+  }
+});
+
+// Verifies that replacement tokens are released only after confirmed CAS success.
+app.post('/db/application-refresh-rotation-safety-test', async (context) => {
+  try {
+    const checks = await runApplicationRefreshRotationSyntheticTests();
+    return context.json({
+      status: 'ok',
+      test: 'application-refresh-token-release-safety',
+      ...checks,
+      syntheticTokensOnly: true,
+    });
+  } catch (error) {
+    return context.json({
+      status: 'failed',
+      test: 'application-refresh-token-release-safety',
       reason: error instanceof Error ? error.message : String(error),
     }, 500);
   }
