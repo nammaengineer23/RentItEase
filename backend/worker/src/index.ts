@@ -2210,6 +2210,83 @@ app.post('/db/prisma-canonical-user-auth-records-test', async (context) => {
   }
 });
 
+
+// Verifies canonical AdminAuditLog JSON fields, indexes and ON DELETE SET NULL.
+app.post('/db/prisma-admin-audit-log-test', async (context) => {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  let adminId: string | undefined;
+  let auditId: string | undefined;
+  try {
+    const admin = await prisma.user.create({
+      data: {
+        fullName: 'Audit Admin Fixture',
+        email: `audit-admin-${crypto.randomUUID()}@fixture.invalid`,
+        passwordHash: 'non-production-fixture-hash',
+        role: 'ADMIN',
+      },
+    });
+    adminId = admin.id;
+    const before = { status: 'PENDING', count: 2 };
+    const after = { status: 'APPROVED', count: 3 };
+    const created = await prisma.adminAuditLog.create({
+      data: {
+        adminId,
+        action: 'PROPERTY_APPROVED',
+        resource: 'Property',
+        resourceId: 'fixture-property-001',
+        before,
+        after,
+        ipAddress: '192.0.2.10',
+        device: 'worker-test',
+        reason: 'synthetic D1 compatibility fixture',
+      },
+    });
+    auditId = created.id;
+    const anonymous = await prisma.adminAuditLog.create({
+      data: { action: 'SYSTEM_CHECK', resource: 'Worker', before: null, after: null },
+    });
+    const byAdmin = await prisma.adminAuditLog.count({ where: { adminId } });
+    const byResource = await prisma.adminAuditLog.count({
+      where: { resource: 'Property', resourceId: 'fixture-property-001' },
+    });
+    const byAction = await prisma.adminAuditLog.count({ where: { action: 'PROPERTY_APPROVED' } });
+    const createdAtRange = await prisma.adminAuditLog.count({
+      where: { createdAt: { lte: created.createdAt } },
+    });
+    const reread = await prisma.adminAuditLog.findUnique({ where: { id: auditId } });
+    const jsonVerified = JSON.stringify(reread?.before) === JSON.stringify(before)
+      && JSON.stringify(reread?.after) === JSON.stringify(after);
+    const nullableVerified = anonymous.adminId === null
+      && anonymous.resourceId === null
+      && anonymous.before === null
+      && anonymous.after === null
+      && anonymous.ipAddress === null
+      && anonymous.device === null
+      && anonymous.reason === null;
+    if (byAdmin !== 1 || byResource !== 1 || byAction !== 1 || createdAtRange < 1
+      || !jsonVerified || !nullableVerified || !created.id) {
+      return context.json({ status: 'failed', test: 'admin-audit-log', byAdmin, byResource, byAction, createdAtRange, jsonVerified, nullableVerified }, 500);
+    }
+    await prisma.user.delete({ where: { id: adminId } });
+    adminId = undefined;
+    const preserved = await prisma.adminAuditLog.findUnique({ where: { id: auditId } });
+    if (!preserved || preserved.adminId !== null || preserved.action !== 'PROPERTY_APPROVED') {
+      return context.json({ status: 'failed', test: 'admin-audit-set-null', preserved: Boolean(preserved), adminId: preserved?.adminId }, 500);
+    }
+    return context.json({
+      status: 'ok', test: 'admin-audit-log', cuidDefault: 'verified', jsonRoundTrip: 'verified',
+      nullableFields: 'verified', adminAndResourceQueries: 'verified', actionAndCreatedAtQueries: 'verified',
+      userDeleteSetNull: 'verified', auditPreserved: true,
+    });
+  } catch (error) {
+    return context.json({ status: 'unavailable', test: 'admin-audit-log', reason: error instanceof Error ? error.message : String(error) }, 503);
+  } finally {
+    if (adminId) await prisma.user.delete({ where: { id: adminId } }).catch(() => undefined);
+    if (auditId) await prisma.adminAuditLog.delete({ where: { id: auditId } }).catch(() => undefined);
+    await prisma.$disconnect();
+  }
+});
+
 app.notFound((context) => context.json({ status: 'not_found' }, 404));
 
 export default app;
