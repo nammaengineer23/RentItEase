@@ -116,3 +116,39 @@ model UserScalarProbe {
 
   @@index([ownerRequestStatus])
 }
+
+
+// Isolated auth-token compatibility fixtures; these are not production auth models.
+model TokenUserProbe {
+  id                   String                 @id
+  refreshTokens        RefreshTokenProbe[]
+  passwordResetTokens  PasswordResetTokenProbe[]
+}
+
+model RefreshTokenProbe {
+  id          String   @id @default(uuid())
+  expiresAt   DateTime
+  userId      String
+  createdAt   DateTime @default(now())
+  hashedToken String
+  browser     String?
+  deviceId    String?
+  deviceName  String?
+  ipAddress   String?
+  lastUsedAt  DateTime?
+  platform    String?
+  user        TokenUserProbe @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model PasswordResetTokenProbe {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      TokenUserProbe @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
