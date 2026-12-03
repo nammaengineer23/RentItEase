@@ -17,6 +17,7 @@ import type { ApplicationJwtVariables } from './auth/application-jwt-middleware'
 import { signApplicationJwtTestToken } from './auth/application-jwt-middleware.synthetic-test';
 import { runApplicationJwtMiddlewareSyntheticTests } from './auth/application-jwt-middleware.synthetic-test';
 import { compareStoredRefreshToken, hashRefreshTokenForStorage } from './auth/bcrypt-refresh-hash';
+import { consumeCanonicalRefreshSessionCas } from './auth/application-refresh-session-cas';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -2541,6 +2542,18 @@ app.post('/db/auth-refresh-cas-test', async (context) => {
     inactive: `refresh-cas-inactive-session-${suffix}`,
     deleted: `refresh-cas-deleted-session-${suffix}`,
   };
+  const oldPrimaryHash = await hashRefreshTokenForStorage('synthetic-old-primary-refresh-token');
+  const oldSecondaryHash = await hashRefreshTokenForStorage('synthetic-old-secondary-refresh-token');
+  const oldExpiredHash = await hashRefreshTokenForStorage('synthetic-old-expired-refresh-token');
+  const oldInactiveHash = await hashRefreshTokenForStorage('synthetic-old-inactive-refresh-token');
+  const oldDeletedHash = await hashRefreshTokenForStorage('synthetic-old-deleted-refresh-token');
+  const replacementA = await hashRefreshTokenForStorage('synthetic-replacement-refresh-token-a');
+  const replacementB = await hashRefreshTokenForStorage('synthetic-replacement-refresh-token-b');
+  const replacementSecondary = await hashRefreshTokenForStorage('synthetic-replacement-secondary-refresh-token');
+  const replacementReplay = await hashRefreshTokenForStorage('synthetic-replay-refresh-token');
+  const replacementExpired = await hashRefreshTokenForStorage('synthetic-expired-refresh-token');
+  const replacementInactive = await hashRefreshTokenForStorage('synthetic-inactive-refresh-token');
+  const replacementDeleted = await hashRefreshTokenForStorage('synthetic-deleted-refresh-token');
   const insertUser = (id: string, active: number, deletedAt: string | null) =>
     db.prepare(`INSERT INTO AuthPortUserProbe
       (id, fullName, email, updatedAt, passwordHash, isActive, deletedAt)
@@ -2551,60 +2564,72 @@ app.post('/db/auth-refresh-cas-test', async (context) => {
       (id, expiresAt, userId, hashedToken, deviceName)
       VALUES (?, ?, ?, ?, ?)`).bind(id, expiresAt, userId, hash, deviceName);
 
-  // The SQL update is the intended D1 CAS after JWT verification and bcrypt
-  // comparison have happened in application code.
-  const rotate = (id: string, userId: string, previousHash: string, replacementHash: string) =>
-    db.prepare(`UPDATE AuthPortRefreshTokenProbe
-      SET hashedToken = ?, expiresAt = ?
-      WHERE id = ? AND userId = ? AND hashedToken = ? AND expiresAt > ?
-        AND EXISTS (
-          SELECT 1 FROM AuthPortUserProbe
-          WHERE id = ? AND isActive = 1 AND deletedAt IS NULL
-        )`)
-      .bind(replacementHash, futureIso, id, userId, previousHash, nowIso, userId).run();
+  const fixtureUser = (id: string) => ({
+    id,
+    fullName: 'Refresh CAS Fixture',
+    email: `${id}@fixture.invalid`,
+    role: 'USER' as const,
+  });
+  const rotate = async (
+    id: string,
+    userId: string,
+    previousHash: string,
+    replacementHash: string,
+    expiresAt: string,
+  ) => consumeCanonicalRefreshSessionCas(
+    db,
+    {
+      user: fixtureUser(userId),
+      session: { id, expiresAt: new Date(expiresAt), hashedToken: previousHash },
+    },
+    replacementHash,
+    new Date(futureIso),
+    now,
+    'probe',
+  );
 
   try {
     await db.batch([
       insertUser(userIds.active, 1, null),
       insertUser(userIds.inactive, 0, null),
       insertUser(userIds.deleted, 1, nowIso),
-      insertSession(sessionIds.primary, userIds.active, 'old-primary-bcrypt-hash', futureIso, 'primary-device'),
-      insertSession(sessionIds.secondary, userIds.active, 'old-secondary-bcrypt-hash', futureIso, 'secondary-device'),
-      insertSession(sessionIds.expired, userIds.active, 'expired-bcrypt-hash', pastIso, 'expired-device'),
-      insertSession(sessionIds.inactive, userIds.inactive, 'inactive-bcrypt-hash', futureIso, 'inactive-device'),
-      insertSession(sessionIds.deleted, userIds.deleted, 'deleted-bcrypt-hash', futureIso, 'deleted-device'),
+      insertSession(sessionIds.primary, userIds.active, oldPrimaryHash, futureIso, 'primary-device'),
+      insertSession(sessionIds.secondary, userIds.active, oldSecondaryHash, futureIso, 'secondary-device'),
+      insertSession(sessionIds.expired, userIds.active, oldExpiredHash, pastIso, 'expired-device'),
+      insertSession(sessionIds.inactive, userIds.inactive, oldInactiveHash, futureIso, 'inactive-device'),
+      insertSession(sessionIds.deleted, userIds.deleted, oldDeletedHash, futureIso, 'deleted-device'),
     ]);
 
     // Both callers have already verified the same presented JWT and bcrypt
     // hash. Only one can replace the exact old hash.
     const concurrent = await Promise.all([
-      rotate(sessionIds.primary, userIds.active, 'old-primary-bcrypt-hash', 'replacement-hash-a'),
-      rotate(sessionIds.primary, userIds.active, 'old-primary-bcrypt-hash', 'replacement-hash-b'),
+      rotate(sessionIds.primary, userIds.active, oldPrimaryHash, replacementA),
+      rotate(sessionIds.primary, userIds.active, oldPrimaryHash, replacementB),
     ]);
-    const winnerCount = concurrent.filter((result) => result.meta.changes === 1).length;
-    const loserCount = concurrent.filter((result) => result.meta.changes === 0).length;
+    const winnerCount = concurrent.filter(Boolean).length;
+    const loserCount = concurrent.filter((result) => !result).length;
     const primary = await db.prepare('SELECT hashedToken, expiresAt, deviceName FROM AuthPortRefreshTokenProbe WHERE id = ?')
       .bind(sessionIds.primary).first<{ hashedToken: string; expiresAt: string; deviceName: string }>();
 
     // The independent device session must still be usable and retain its
     // own token hash after the first session rotates.
     const independent = await rotate(
-      sessionIds.secondary, userIds.active, 'old-secondary-bcrypt-hash', 'replacement-secondary-hash',
+      sessionIds.secondary, userIds.active, oldSecondaryHash, replacementSecondary,
     );
     const secondary = await db.prepare('SELECT hashedToken, deviceName FROM AuthPortRefreshTokenProbe WHERE id = ?')
       .bind(sessionIds.secondary).first<{ hashedToken: string; deviceName: string }>();
 
     const replay = await rotate(
-      sessionIds.primary, userIds.active, 'old-primary-bcrypt-hash', 'replay-replacement-hash',
+      sessionIds.primary, userIds.active, oldPrimaryHash, replacementReplay,
     );
     const expired = await rotate(
-      sessionIds.expired, userIds.active, 'expired-bcrypt-hash', 'expired-replacement-hash',
+      sessionIds.expired, userIds.active, oldExpiredHash, replacementExpired,
     );
     const inactive = await rotate(
-      sessionIds.inactive, userIds.inactive, 'inactive-bcrypt-hash', 'inactive-replacement-hash',
+      sessionIds.inactive, userIds.inactive, oldInactiveHash, replacementInactive,
     );
     const deleted = await rotate(
-      sessionIds.deleted, userIds.deleted, 'deleted-bcrypt-hash', 'deleted-replacement-hash',
+      sessionIds.deleted, userIds.deleted, oldDeletedHash, replacementDeleted,
     );
 
     const counts = await db.prepare(`SELECT
@@ -2615,28 +2640,28 @@ app.post('/db/auth-refresh-cas-test', async (context) => {
 
     const passed =
       winnerCount === 1 && loserCount === 1 &&
-      ['replacement-hash-a', 'replacement-hash-b'].includes(primary?.hashedToken ?? '') &&
+      [replacementA, replacementB].includes(primary?.hashedToken ?? '') &&
       primary?.deviceName === 'primary-device' &&
-      independent.meta.changes === 1 &&
-      secondary?.hashedToken === 'replacement-secondary-hash' &&
+      independent === true &&
+      secondary?.hashedToken === replacementSecondary &&
       secondary?.deviceName === 'secondary-device' &&
-      replay.meta.changes === 0 &&
-      expired.meta.changes === 0 &&
-      inactive.meta.changes === 0 &&
-      deleted.meta.changes === 0 &&
+      replay === false &&
+      expired === false &&
+      inactive === false &&
+      deleted === false &&
       counts?.primaryCount === 1 && counts.secondaryCount === 1;
 
     if (!passed) {
       return context.json({
         status: 'failed',
         test: 'auth-refresh-token-d1-cas',
-        concurrent: { winnerCount, loserCount, changes: concurrent.map((item) => item.meta.changes), primaryHash: primary?.hashedToken },
-        independentSessionChanges: independent.meta.changes,
+        concurrent: { winnerCount, loserCount, changes: concurrent.map((item) => Number(item)), primaryHash: primary?.hashedToken },
+        independentSessionChanges: Number(independent),
         secondaryHash: secondary?.hashedToken,
-        replayChanges: replay.meta.changes,
-        expiredChanges: expired.meta.changes,
-        inactiveChanges: inactive.meta.changes,
-        deletedChanges: deleted.meta.changes,
+        replayChanges: Number(replay),
+        expiredChanges: Number(expired),
+        inactiveChanges: Number(inactive),
+        deletedChanges: Number(deleted),
         counts,
       }, 500);
     }
@@ -2645,9 +2670,9 @@ app.post('/db/auth-refresh-cas-test', async (context) => {
       status: 'ok',
       test: 'auth-refresh-token-d1-cas',
       sameTokenRace: { attempts: 2, winners: winnerCount, losers: loserCount, singleReplacement: true },
-      replayRejected: replay.meta.changes === 0,
-      independentSessions: { firstRotated: true, secondRotated: independent.meta.changes === 1, deviceMetadataPreserved: true },
-      expiryAndEligibility: { expiredRejected: expired.meta.changes === 0, inactiveRejected: inactive.meta.changes === 0, softDeletedRejected: deleted.meta.changes === 0 },
+      replayRejected: Number(replay) === 0,
+      independentSessions: { firstRotated: true, secondRotated: Number(independent) === 1, deviceMetadataPreserved: true },
+      expiryAndEligibility: { expiredRejected: Number(expired) === 0, inactiveRejected: Number(inactive) === 0, softDeletedRejected: Number(deleted) === 0 },
       execution: 'single guarded D1 UPDATE compare-and-swap; synthetic prevalidated hash fixtures only',
     });
   } catch (error) {
