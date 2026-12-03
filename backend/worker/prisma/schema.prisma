@@ -52,3 +52,31 @@ model AuthOtpChallenge {
   @@index([target, purpose])
   @@index([expiresAt])
 }
+
+
+// Fourth real RentItEase model compatibility probe.
+// Uses a minimal User fixture to isolate OtpCode's relation and cascade semantics.
+enum OtpPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+model User {
+  id       String    @id
+  otpCodes OtpCode[]
+}
+
+model OtpCode {
+  id        String     @id @default(cuid())
+  userId    String
+  email     String
+  otpHash   String
+  purpose   OtpPurpose
+  expiresAt DateTime
+  isUsed    Boolean    @default(false)
+  createdAt DateTime   @default(now())
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([email])
+}
