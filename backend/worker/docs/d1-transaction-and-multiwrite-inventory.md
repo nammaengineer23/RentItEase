@@ -552,3 +552,7 @@ D1 stores a unique private R2 `objectKey`, never a public media URL. A PropertyI
 
 ### R2 signed URL primitive boundary
 The isolated Worker now has a pure SigV4 GET presigner (HTTPS endpoint, `properties/` key namespace, 1–900 second expiry, no path traversal). It is a signing primitive only: no request handler calls it for user-supplied objects yet. Authorization must be performed against the parent Property before signing; never trust a client-provided object key or property ID without checking ownership/visibility. R2 uploads remain a separate saga: server-generated key, byte-level type/size validation, R2 put, D1 metadata insert, and compensating R2 delete if D1 fails. A committed DB reference swap must precede deletion of the old object.
+
+### Firebase identity verification boundary
+
+The new Worker verifier checks the cryptographic Firebase ID token and core claims, but does not establish RentItEase account authorization. Application middleware still needs to resolve the verified uid to the canonical User and enforce active/deleted account policy. Property access must independently check owner/admin status or public verified-and-available visibility before issuing any R2 URL. Never infer ownership from token email, request body, or an object key. Revocation checking, rate limiting, and Firebase project ID configuration are preconditions before production route exposure.
