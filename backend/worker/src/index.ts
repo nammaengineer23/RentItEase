@@ -4406,3 +4406,70 @@ app.post('/db/application-jwt-d1-middleware-test', async (context) => {
     await prisma.$disconnect();
   }
 });
+
+
+// Characterizes SQLite/D1 parent-table rename and drop behavior using disposable
+// synthetic tables. This is not a production migration or a Property rebuild.
+app.post('/db/foreign-key-rebuild-semantics-test', async (context) => {
+  const db = context.env.DB;
+  const suffix = crypto.randomUUID().replace(/-/g, '');
+  const parent = `rt_fk_parent_${suffix}`;
+  const backup = `rt_fk_parent_backup_${suffix}`;
+  const replacement = `rt_fk_parent_new_${suffix}`;
+  const child = `rt_fk_child_${suffix}`;
+  const parentId = `parent-${suffix}`;
+  const childId = `child-${suffix}`;
+  let verified = false;
+  try {
+    const fkState = await db.prepare('PRAGMA foreign_keys').first<{ foreign_keys: number }>();
+    if (fkState?.foreign_keys !== 1) {
+      throw new Error(`Expected foreign-key enforcement enabled; got ${JSON.stringify(fkState)}`);
+    }
+    await db.prepare(`CREATE TABLE "${parent}" ("id" TEXT PRIMARY KEY NOT NULL, "label" TEXT NOT NULL)`).run();
+    await db.prepare(`CREATE TABLE "${child}" ("id" TEXT PRIMARY KEY NOT NULL, "parentId" TEXT NOT NULL, FOREIGN KEY ("parentId") REFERENCES "${parent}"("id") ON DELETE CASCADE ON UPDATE CASCADE)`).run();
+    await db.prepare(`INSERT INTO "${parent}" ("id", "label") VALUES (?, ?)`).bind(parentId, 'before-rebuild').run();
+    await db.prepare(`INSERT INTO "${child}" ("id", "parentId") VALUES (?, ?)`).bind(childId, parentId).run();
+
+    const before = await db.prepare(`SELECT COUNT(*) AS count FROM "${child}"`).first<{ count: number }>();
+    await db.prepare(`ALTER TABLE "${parent}" RENAME TO "${backup}"`).run();
+    const fkAfterRename = await db.prepare(`PRAGMA foreign_key_list("${child}")`).all<{ table: string; on_delete: string }>();
+    const renamedReference = fkAfterRename.results?.some((row) => row.table === backup && row.on_delete.toUpperCase() === 'CASCADE') ?? false;
+
+    await db.prepare(`CREATE TABLE "${replacement}" ("id" TEXT PRIMARY KEY NOT NULL, "label" TEXT NOT NULL, "newField" TEXT)`).run();
+    await db.prepare(`INSERT INTO "${replacement}" ("id", "label") SELECT "id", "label" FROM "${backup}"`).run();
+    await db.prepare(`CREATE TABLE "${parent}" ("id" TEXT PRIMARY KEY NOT NULL, "label" TEXT NOT NULL, "newField" TEXT)`).run();
+    await db.prepare(`INSERT INTO "${parent}" ("id", "label", "newField") SELECT "id", "label", NULL FROM "${replacement}"`).run();
+
+    // Dropping the renamed parent is expected to cascade to its child because
+    // SQLite rewrote the child's FK target during ALTER TABLE RENAME.
+    await db.prepare(`DROP TABLE "${backup}"`).run();
+    const afterDropBackup = await db.prepare(`SELECT COUNT(*) AS count FROM "${child}"`).first<{ count: number }>();
+    const replacementParent = await db.prepare(`SELECT COUNT(*) AS count FROM "${parent}" WHERE "id" = ?`).bind(parentId).first<{ count: number }>();
+    verified = before?.count === 1 && renamedReference && afterDropBackup?.count === 0 && replacementParent?.count === 1;
+
+    return context.json({
+      status: verified ? 'ok' : 'failed',
+      test: 'd1-foreign-key-parent-rebuild-semantics',
+      foreignKeysEnabled: 'verified',
+      childRowsBeforeRename: before?.count ?? null,
+      renameRewritesChildForeignKeyToBackup: renamedReference,
+      childRowsAfterDroppingBackupParent: afterDropBackup?.count ?? null,
+      replacementParentPreserved: replacementParent?.count === 1,
+      renameThenDropBackupCausesCascadeLoss: afterDropBackup?.count === 0,
+      syntheticTablesOnly: true,
+      verified,
+    }, verified ? 200 : 500);
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'd1-foreign-key-parent-rebuild-semantics',
+      reason: error instanceof Error ? error.message : String(error),
+      syntheticTablesOnly: true,
+    }, 503);
+  } finally {
+    await db.prepare(`DROP TABLE IF EXISTS "${child}"`).run().catch(() => undefined);
+    await db.prepare(`DROP TABLE IF EXISTS "${replacement}"`).run().catch(() => undefined);
+    await db.prepare(`DROP TABLE IF EXISTS "${parent}"`).run().catch(() => undefined);
+    await db.prepare(`DROP TABLE IF EXISTS "${backup}"`).run().catch(() => undefined);
+  }
+});
