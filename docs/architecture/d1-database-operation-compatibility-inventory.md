@@ -504,3 +504,30 @@ Inspected `backend/src/modules/health/health.controller.ts`, `health.service.ts`
 - For the initial Worker runtime proof, add a separate small Hono `GET /health` route in the Worker-specific entrypoint, independent of AppModule and Nest DI. Preserve stable response fields where useful; source environment from Worker bindings and omit or explicitly redefine process uptime rather than fabricating an equivalent.
 - Follow with a separate D1 binding smoke check (for example, a read-only `SELECT 1`) so runtime health and database connectivity are independently observable. Do not make the liveness route depend on D1 unless the intended health contract is explicitly readiness rather than liveness.
 - This is a recommendation only. No Hono code, dependency, route, or deployment was added, and no Worker bundle/runtime test has yet been executed.
+
+
+## Existing Wrangler/Cloudflare Worker configuration audit (2026-12-03)
+
+Inspected the complete Git tree for Wrangler/Worker/deployment files, then read `wrangler.jsonc`, `worker.js`, `.github/workflows/cloudflare-web-deploy.yml`, `.github/workflows/deploy_web.yml`, and `backend/package.json`.
+
+### Confirmed current deployment boundary
+
+- The repository already has a Cloudflare Worker, but it is the **website delivery/SEO Worker**, not the NestJS backend API.
+- Root `wrangler.jsonc` names the Worker `rentitease`, sets `main: worker.js`, and binds static assets from `./mobile_app/build/web` using `ASSETS` with SPA fallback. It currently declares no D1 database binding, R2 binding, Hono entrypoint, or API-specific environment.
+- Root `worker.js` handles the public landing page, legal/download/SEO routes, static Flutter/admin assets, sitemap/property rendering, and server-side requests to the existing production API at `https://api.rentitease.com/api/v1`. It is not an API Worker composition root.
+- `.github/workflows/cloudflare-web-deploy.yml` builds Flutter web and deploys the root Wrangler Worker. Its push/PR triggers are restricted to `main` and website-related paths; workflow_dispatch can deploy the same website Worker.
+- `.github/workflows/deploy_web.yml` also deploys the root Wrangler Worker as a production web deployment, with explicit production confirmation for manual dispatch. It is coupled to the release workflow on `main`.
+- `backend/package.json` currently has NestJS/Prisma/PostgreSQL dependencies and does not declare Hono or `@prisma/adapter-d1`. No separate backend Worker package/config was found in the repository tree scan.
+- The repository contains a number of Cloudflare references and SEO test scripts, but the tree scan did not identify a separate backend Worker Wrangler config or D1 migration directory. This is a tree-level observation; it is not a guarantee that no external dashboard-side resources exist.
+
+### Recommendation
+
+1. Do not repurpose or alter root `worker.js`, `wrangler.jsonc`, or either production website deployment workflow for the API prototype.
+2. Create an isolated backend Worker project/configuration on the migration branch (for example, under `backend/worker/` with its own Wrangler config and entrypoint), with a distinct Worker name and no production route/custom-domain binding.
+3. Keep the first proof minimal: Hono `GET /health`, then a separately tested D1 binding smoke route or internal test. Do not bind the production site assets or proxy production API traffic from this prototype.
+4. Keep D1 database IDs and bindings scoped to a newly created staging/prototype database. Do not add real database IDs, secrets, or production resource references to this documentation-only audit.
+5. Add a separate manual/branch-scoped CI lane for Worker typecheck/bundle/local D1 migration tests. Do not connect it to existing website deployment or production deploy workflows. A deploy workflow should be added only after the local proof and staging safety plan are approved.
+
+### State
+
+This pass only inspected repository files and updated this architecture inventory. No Wrangler config, Worker code, package manifest, workflow, D1 database, R2 bucket, route, secret, DNS record, or deployment was changed.
