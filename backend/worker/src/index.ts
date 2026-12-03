@@ -2293,7 +2293,7 @@ app.post('/db/prisma-admin-audit-log-test', async (context) => {
     const jsonVerified = JSON.stringify(reread?.before) === JSON.stringify(before)
       && JSON.stringify(reread?.after) === JSON.stringify(after);
 
-    // Measure the actual D1 engine and database-generated timestamp precision.
+    // Measure D1's database-generated timestamp precision independently of Prisma.
     // The millisecond strftime value is a comparison only; it does not alter defaults.
     const timestampProbe = await context.env.DB.prepare(
       "SELECT CURRENT_TIMESTAMP AS currentTimestamp, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AS millisecondUtc",
