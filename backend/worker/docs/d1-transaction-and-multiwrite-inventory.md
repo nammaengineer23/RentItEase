@@ -539,3 +539,12 @@ Every initial property submission and every resubmission after an owner edit mus
 5. Enqueue the admin `PROPERTY_SUBMITTED` push event in the same atomic unit or through a documented idempotent outbox protocol.
 
 D1 batch semantics and rollback behavior must be tested for all statements. A partial acceptance row without a successful lifecycle transition, or a submitted property without its acceptance evidence, is unacceptable. Rejected submissions must not create acceptance evidence. No operational email is sent; use in-app/push notification.
+
+
+### PropertyImage metadata and private R2 object lifecycle
+
+D1 stores a unique private R2 `objectKey`, never a public media URL. A PropertyImage row is authorized through its parent Property and the existing listing visibility rules. Upload, signed-URL delivery, and object deletion are separate future Worker capabilities and must not be inferred from this metadata migration.
+
+- Upload: authenticate the owner, verify ownership and editable lifecycle, validate image magic bytes/MIME/size, generate the key server-side, then write R2 and metadata with compensating cleanup if the D1 write fails.
+- Delivery: authorize the listing request first; only then mint a short-lived R2 signed URL. Do not expose permanent public bucket URLs or let clients choose arbitrary object keys.
+- Delete/replace: coordinate R2 deletion with metadata replacement. Never delete an existing object before the replacement is safely stored and its metadata committed. Parent row cascades do not delete R2 objects; explicit cleanup/reconciliation is required.
