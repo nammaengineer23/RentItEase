@@ -1345,6 +1345,101 @@ app.post('/db/auth-port-forgot-password-mail-failure-test', async (context) => {
   }
 });
 
+
+// Compares the current split delete/create issuance sequence with an atomic D1 batch.
+// The duplicate-token collision simulates replacement persistence failing.
+app.post('/db/auth-port-forgot-password-replacement-failure-test', async (context) => {
+  const db = context.env.DB;
+  const suffix = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const splitUserId = `forgot-split-failure-${suffix}`;
+  const atomicUserId = `forgot-atomic-failure-${suffix}`;
+  const collisionUserId = `forgot-collision-${suffix}`;
+  const collisionToken = `forgot-existing-collision-${suffix}`;
+  const splitOldToken = `forgot-split-old-${suffix}`;
+  const atomicOldToken = `forgot-atomic-old-${suffix}`;
+
+  try {
+    await db.batch([
+      ...[splitUserId, atomicUserId, collisionUserId].map((id) =>
+        db.prepare(`INSERT INTO AuthPortUserProbe
+          (id, fullName, email, updatedAt, passwordHash, isActive)
+          VALUES (?, 'Failure Fixture', ?, ?, 'bcrypt-fixture-hash', 1)`)
+          .bind(id, `${id}@fixture.invalid`, now)
+      ),
+      db.prepare(`INSERT INTO AuthPortPasswordResetTokenProbe
+        (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)`)
+        .bind(`split-old-id-${suffix}`, splitOldToken, splitUserId, new Date(Date.now() + 3600000).toISOString()),
+      db.prepare(`INSERT INTO AuthPortPasswordResetTokenProbe
+        (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)`)
+        .bind(`atomic-old-id-${suffix}`, atomicOldToken, atomicUserId, new Date(Date.now() + 3600000).toISOString()),
+      db.prepare(`INSERT INTO AuthPortPasswordResetTokenProbe
+        (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)`)
+        .bind(`collision-id-${suffix}`, collisionToken, collisionUserId, new Date(Date.now() + 3600000).toISOString()),
+    ]);
+
+    // Current NestJS behavior: delete commits before the replacement insert fails.
+    await db.prepare('DELETE FROM AuthPortPasswordResetTokenProbe WHERE userId = ?')
+      .bind(splitUserId).run();
+    let splitInsertRejected = false;
+    try {
+      await db.prepare(`INSERT INTO AuthPortPasswordResetTokenProbe
+        (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)`)
+        .bind(`split-new-id-${suffix}`, collisionToken, splitUserId, new Date(Date.now() + 3600000).toISOString()).run();
+    } catch {
+      splitInsertRejected = true;
+    }
+
+    // D1 atomic batch: same failure rolls the preceding delete back.
+    let atomicBatchRejected = false;
+    try {
+      await db.batch([
+        db.prepare('DELETE FROM AuthPortPasswordResetTokenProbe WHERE userId = ?')
+          .bind(atomicUserId),
+        db.prepare(`INSERT INTO AuthPortPasswordResetTokenProbe
+          (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)`)
+          .bind(`atomic-new-id-${suffix}`, collisionToken, atomicUserId, new Date(Date.now() + 3600000).toISOString()),
+      ]);
+    } catch {
+      atomicBatchRejected = true;
+    }
+
+    const counts = await db.batch([
+      db.prepare('SELECT COUNT(*) AS count FROM AuthPortPasswordResetTokenProbe WHERE userId = ?')
+        .bind(splitUserId),
+      db.prepare('SELECT COUNT(*) AS count FROM AuthPortPasswordResetTokenProbe WHERE userId = ? AND token = ?')
+        .bind(atomicUserId, atomicOldToken),
+    ]);
+    const splitRemaining = (counts[0].results?.[0] as { count: number } | undefined)?.count ?? -1;
+    const atomicOldRemaining = (counts[1].results?.[0] as { count: number } | undefined)?.count ?? -1;
+
+    if (!splitInsertRejected || !atomicBatchRejected || splitRemaining !== 0 || atomicOldRemaining !== 1) {
+      return context.json({
+        status: 'failed',
+        test: 'auth-port-forgot-password-replacement-failure',
+        splitInsertRejected, splitRemaining, atomicBatchRejected, atomicOldRemaining,
+      }, 500);
+    }
+
+    return context.json({
+      status: 'ok',
+      test: 'auth-port-forgot-password-replacement-failure',
+      currentSplitSequence: { replacementInsertRejected: true, previousTokenLost: true },
+      atomicBatchAlternative: { replacementInsertRejected: true, previousTokenPreserved: true },
+      policyNote: 'characterization only; atomic D1 batch behavior must be validated with the production repository adapter before adoption',
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'auth-port-forgot-password-replacement-failure',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
+  } finally {
+    await db.prepare('DELETE FROM AuthPortUserProbe WHERE id IN (?, ?, ?)')
+      .bind(splitUserId, atomicUserId, collisionUserId).run().catch(() => undefined);
+  }
+});
+
 app.notFound((context) => context.json({ status: 'not_found' }, 404));
 
 export default app;
