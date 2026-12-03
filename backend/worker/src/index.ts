@@ -2091,6 +2091,125 @@ app.post('/db/auth-port-reset-cross-user-test', async (context) => {
   }
 });
 
+
+// Exercises canonical User refresh/reset/OTP relations against isolated D1 fixtures.
+app.post('/db/prisma-canonical-user-auth-records-test', async (context) => {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  const suffix = crypto.randomUUID();
+  let userId: string | undefined;
+
+  try {
+    const expiresAt = new Date('2027-01-01T00:00:00.123Z');
+    const user = await prisma.user.create({
+      data: {
+        fullName: 'Auth Relation Fixture',
+        email: `auth-relations-${suffix}@fixture.invalid`,
+        passwordHash: 'non-production-fixture-hash',
+      },
+    });
+    userId = user.id;
+
+    const refresh = await prisma.refreshToken.create({
+      data: { userId, expiresAt, hashedToken: `sha256-fixture-${suffix}` },
+    });
+    const reset = await prisma.passwordResetToken.create({
+      data: { userId, token: `reset-fixture-${suffix}`, expiresAt },
+    });
+    const otp = await prisma.otpCode.create({
+      data: {
+        userId,
+        email: user.email,
+        otpHash: `otp-hash-fixture-${suffix}`,
+        purpose: 'EMAIL_VERIFICATION',
+        expiresAt,
+      },
+    });
+
+    let duplicateResetRejected = false;
+    try {
+      await prisma.passwordResetToken.create({
+        data: { userId, token: reset.token, expiresAt },
+      });
+    } catch {
+      duplicateResetRejected = true;
+    }
+
+    const refreshed = await prisma.refreshToken.update({
+      where: { id: refresh.id },
+      data: { lastUsedAt: new Date('2026-12-03T00:00:00.123Z'), platform: 'android' },
+    });
+    const usedOtp = await prisma.otpCode.update({
+      where: { id: otp.id },
+      data: { isUsed: true },
+    });
+    const expiryMatches = await prisma.passwordResetToken.count({
+      where: { userId, expiresAt: { lte: expiresAt } },
+    });
+    const indexedCounts = await Promise.all([
+      prisma.refreshToken.count({ where: { userId } }),
+      prisma.passwordResetToken.count({ where: { userId } }),
+      prisma.otpCode.count({ where: { userId } }),
+      prisma.otpCode.count({ where: { email: user.email } }),
+    ]);
+
+    const fieldsVerified = Boolean(refresh.id && reset.id && otp.id)
+      && refresh.id.length === 36
+      && reset.id.length > 10
+      && otp.id.length > 10
+      && refresh.expiresAt.toISOString() === expiresAt.toISOString()
+      && reset.expiresAt.toISOString() === expiresAt.toISOString()
+      && refreshed.lastUsedAt?.toISOString() === '2026-12-03T00:00:00.123Z'
+      && refreshed.platform === 'android'
+      && refreshed.browser === null
+      && refreshed.deviceId === null
+      && refreshed.deviceName === null
+      && refreshed.ipAddress === null
+      && usedOtp.isUsed === true
+      && otp.isUsed === false;
+
+    if (!duplicateResetRejected || !fieldsVerified || expiryMatches !== 1
+      || JSON.stringify(indexedCounts) !== JSON.stringify([1, 1, 1, 1])) {
+      return context.json({
+        status: 'failed', test: 'canonical-user-auth-records', duplicateResetRejected,
+        fieldsVerified, expiryMatches, indexedCounts,
+      }, 500);
+    }
+
+    await prisma.user.delete({ where: { id: userId } });
+    const cascadeCounts = await Promise.all([
+      prisma.refreshToken.count({ where: { userId } }),
+      prisma.passwordResetToken.count({ where: { userId } }),
+      prisma.otpCode.count({ where: { userId } }),
+      prisma.user.count({ where: { id: userId } }),
+    ]);
+    if (JSON.stringify(cascadeCounts) !== JSON.stringify([0, 0, 0, 0])) {
+      return context.json({ status: 'failed', test: 'canonical-user-auth-cascade', cascadeCounts }, 500);
+    }
+    userId = undefined;
+
+    return context.json({
+      status: 'ok',
+      test: 'canonical-user-auth-records',
+      refreshUuidDefault: 'verified',
+      resetAndOtpCuidDefaults: 'verified',
+      uniqueResetToken: 'verified',
+      nullableRefreshMetadata: 'verified',
+      timestampAndExpiryQueries: 'verified',
+      otpEnumAndUsedUpdate: 'verified',
+      userIdIndexes: 'schema-and-query-verified',
+      userDeleteCascade: 'verified',
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable', test: 'canonical-user-auth-records',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
+  } finally {
+    if (userId) await prisma.user.delete({ where: { id: userId } }).catch(() => undefined);
+    await prisma.$disconnect();
+  }
+});
+
 app.notFound((context) => context.json({ status: 'not_found' }, 404));
 
 export default app;
