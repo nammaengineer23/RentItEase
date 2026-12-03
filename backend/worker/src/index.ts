@@ -581,7 +581,7 @@ app.post('/db/prisma-auth-token-models-test', async (context) => {
       !refreshNullableFields ||
       !duplicateResetTokenRejected ||
       refreshExpiryCount !== 1 ||
-      resetExpiryCount !== 2 ||
+      resetExpiryCount !== 3 ||
       boundaryGreaterThanCount !== 0 ||
       boundaryLessThanOrEqualCount !== 1 ||
       !timestampPrecisionVerified
