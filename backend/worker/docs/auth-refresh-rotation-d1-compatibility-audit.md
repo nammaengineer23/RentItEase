@@ -72,6 +72,18 @@ The synthetic probe `POST /db/application-refresh-jwt-test` covers:
 
 The probe signs synthetic fixtures with separate test-only access and refresh secrets. No production secret is read or returned. The Worker environment interface reserves `JWT_REFRESH_SECRET` for future secret-store wiring; this verifier is not mounted as a refresh endpoint and does not query D1, compare stored refresh hashes, or rotate sessions. Database eligibility and CAS rotation remain separate required steps.
 
+## 2.3 Canonical refresh-user eligibility resolver
+
+The Worker now exposes `resolveCanonicalRefreshUser`, which delegates the refresh JWT subject to the existing canonical application-user lookup by D1 user ID. It deliberately ignores the refresh JWT's email claim. The canonical database email and role are returned for downstream token issuance and authorization; the old token's email must never be copied into replacement tokens.
+
+The isolated `POST /db/application-refresh-user-test` probe and CI assertions cover:
+- active canonical user resolution and canonical email/role return;
+- stale or attacker-controlled token email being ignored;
+- missing, inactive, soft-deleted, invalid-role, and malformed-subject rejection;
+- database lookup errors propagating so the caller can fail closed rather than treating an outage as an unknown user.
+
+The tests use synthetic in-memory records only. They do not access D1 rows, read secrets, compare refresh hashes, rotate sessions, or expose a live auth route. The existing application-JWT D1 user probe separately exercises the shared canonical lookup against synthetic D1 User rows.
+
 ## 2.1 Worker bcrypt compatibility proof
 
 The Worker uses the pure-JavaScript `bcryptjs` implementation at cost 10 to avoid native Node addons in the Workers runtime. Its adapter rejects malformed hashes and oversized inputs before comparison.
