@@ -70,6 +70,8 @@ jobs:
           grep -q '"duplicateAttemptChanges":0' /tmp/atomicity.json
           grep -q '"winnerCount":1' /tmp/atomicity.json
           grep -q '"loserCount":1' /tmp/atomicity.json
+          grep -q '"rounds":20' /tmp/atomicity.json
+          grep -q '"successfulRounds":20' /tmp/atomicity.json
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8787/not-a-route)" = "404"
           cat /tmp/health.json
           cat /tmp/db-health.json
