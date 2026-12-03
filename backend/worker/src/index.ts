@@ -2302,11 +2302,11 @@ app.post('/db/prisma-admin-audit-log-test', async (context) => {
     ).bind(auditId).first<{ createdAt: string }>();
     const defaultTimestampIsSecondResolution =
       typeof rawCreatedAt?.createdAt === 'string'
-      && /^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$/.test(rawCreatedAt.createdAt)
+      && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(rawCreatedAt.createdAt)
       && !rawCreatedAt.createdAt.includes('.');
     const millisecondClockAvailable =
       typeof timestampProbe?.millisecondUtc === 'string'
-      && /\\.\\d{3}Z$/.test(timestampProbe.millisecondUtc);
+      && /\.\d{3}Z$/.test(timestampProbe.millisecondUtc);
     const timestampProbeVerified =
       typeof timestampProbe?.sqliteVersion === 'string'
       && typeof timestampProbe.currentTimestamp === 'string'
