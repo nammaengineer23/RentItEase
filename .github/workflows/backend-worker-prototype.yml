@@ -34,7 +34,7 @@ jobs:
       - name: Generate Prisma Client and bundle Worker without deploying
         run: npm run check
       - name: Apply isolated Prisma probe migration to local D1
-        run: npx wrangler d1 migrations apply rentitease-worker-prototype-local --local --yes
+        run: npx wrangler d1 migrations apply rentitease-worker-prototype-local --local --force
       - name: Start local Worker and verify health and Prisma D1 query
         shell: bash
         run: |
