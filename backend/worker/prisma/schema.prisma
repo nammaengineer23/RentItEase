@@ -121,6 +121,7 @@ model UserScalarProbe {
 // Isolated auth-token compatibility fixtures; these are not production auth models.
 model TokenUserProbe {
   id                   String                 @id
+  passwordHash         String                 @default("initial-fixture-hash")
   refreshTokens        RefreshTokenProbe[]
   passwordResetTokens  PasswordResetTokenProbe[]
 }
