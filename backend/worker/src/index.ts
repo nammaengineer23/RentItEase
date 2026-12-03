@@ -1183,10 +1183,12 @@ app.post('/db/auth-port-forgot-password-eligibility-test', async (context) => {
       : null;
 
     const resetCounts = await db.batch([
-      db.prepare('SELECT COUNT(*) AS count FROM AuthPortPasswordResetTokenProbe WHERE userId = ?')
-        .bind(googleOnlyUserId),
-      db.prepare('SELECT COUNT(*) AS count FROM AuthPortPasswordResetTokenProbe WHERE userId = ?')
-        .bind(googleOnlyUserId),
+      db.prepare(`SELECT COUNT(*) AS count FROM AuthPortPasswordResetTokenProbe t
+        JOIN AuthPortUserProbe u ON u.id = t.userId WHERE u.email = ?`)
+        .bind(googleOnlyEmail),
+      db.prepare(`SELECT COUNT(*) AS count FROM AuthPortPasswordResetTokenProbe t
+        JOIN AuthPortUserProbe u ON u.id = t.userId WHERE u.email = ?`)
+        .bind(unknownEmail),
     ]);
     const googleOnlyTokenCount = (resetCounts[0].results?.[0] as { count: number } | undefined)?.count ?? -1;
     const unknownTokenCount = (resetCounts[1].results?.[0] as { count: number } | undefined)?.count ?? -1;
