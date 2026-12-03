@@ -123,6 +123,7 @@ model User {
   otpCodes              OtpCode[]
   adminAuditLogs        AdminAuditLog[] @relation("AdminAuditLogs")
   properties            Property[]
+  propertyTermsAcceptances PropertyTermsAcceptance[]
 }
 
 
@@ -373,6 +374,7 @@ model Property {
   videoPublicId         String?
   owner                 User                         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   amenities             PropertyAmenity[]
+  termsAcceptances      PropertyTermsAcceptance[]
 
   @@index([dailyRentEnabled])
   @@index([transactionType, isAvailable, createdAt])
@@ -381,6 +383,21 @@ model Property {
   @@index([isVerified, isAvailable, city, createdAt])
   @@index([ownerId, createdAt])
   @@index([latitudeMicrodegrees, longitudeMicrodegrees, isVerified, isAvailable])
+}
+
+
+// Append-only submission evidence: create a new row for every submission/resubmission.
+model PropertyTermsAcceptance {
+  id           String   @id @default(cuid())
+  propertyId   String
+  ownerId      String
+  termsVersion String
+  acceptedAt   DateTime @default(now())
+  property     Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  owner        User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId, acceptedAt])
+  @@index([ownerId, acceptedAt])
 }
 
 model PropertyAmenity {
