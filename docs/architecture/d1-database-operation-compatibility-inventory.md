@@ -156,3 +156,15 @@ The repository's current Prisma schema still declares `SocialCampaign` and `Soci
 **Recommendation for a fresh D1 database:** treat `SocialCampaign` and `SocialCampaignStatus` as legacy candidates for exclusion, not as confirmed deletions yet. Before excluding them, perform a complete repository-wide reference scan (including scripts, seeds, tests, admin utilities, and deployment jobs) and confirm no external consumer depends on this table. If no consumers exist, omit the legacy model/table from the new D1 schema rather than reproducing its invalid property-key shape. Do not delete it from PostgreSQL or modify the existing PostgreSQL schema/migrations as part of this decision.
 
 **Scope note:** this pass directly inspected the social-media source directory; it does not establish that no reference exists elsewhere in the 247-file backend source tree or in external tooling.
+## MembershipPlan mismatch: endpoint-level confirmation
+
+Follow-up inspection of all membership/admin-billing controllers, membership service, plan DTOs, and the final Prisma model confirms the mismatch is isolated to `backend/src/modules/admin-billing/admin-plan-config.controller.ts` among the inspected plan endpoints:
+
+- `MembershipPlan` in the final Prisma schema contains `id`, `name`, `code`, `description`, `price`, `durationDays`, `isActive`, `createdAt`, and `updatedAt`; it has no `trialDays`, `features`, or `displayOrder`.
+- The ordinary `admin-billing.controller.ts` and `membership.service.ts` use Prisma model operations against the final supported fields and do not rely on the three dropped columns.
+- `admin-plan-config.controller.ts` remains a separate raw-SQL implementation that reads/writes the three removed fields and casts values using PostgreSQL-specific `::"MembershipPlanCode"`, `::numeric`, `::jsonb`, `$n` placeholders, and `NOW()`.
+- The migration history explicitly drops those fields in `20261003080000_sync_schema_hardening/migration.sql`; this is not merely a difference between D1 and PostgreSQL.
+
+**Recommended correction before D1 work:** reconcile `admin-plan-config.controller.ts` with the final product contract. If the extra fields are no longer required, remove the obsolete controller/route or refactor it to use Prisma and only the final schema fields; if the fields are still required, restore them deliberately in the canonical Prisma model and add a forward PostgreSQL migration before attempting any database portability work. Do not silently reintroduce them only in the D1 schema. Add endpoint tests for list/create/update and ensure the obsolete raw SQL path is no longer exercised.
+
+**Migration impact:** the supported `MembershipPlan` domain model itself is straightforward to port; the raw-SQL admin-plan-config endpoint is a compatibility blocker until resolved. No source code or database was changed in this audit.
