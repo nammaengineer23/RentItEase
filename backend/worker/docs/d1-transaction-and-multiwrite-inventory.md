@@ -290,3 +290,44 @@ The 59-file scan covered every service-like file and script path selected from t
 Next audit pass should inspect all remaining source TypeScript files for direct Prisma client access outside services, raw SQL in tests/scripts, nested relation writes (`connect`, `create`, `createMany`, `deleteMany`, `set`, `upsert` inside relation data), lifecycle hooks, and hidden process/queue scheduling. Also compare all test assertions to the proposed D1 repository contracts before implementing adapters.
 
 No application code, PostgreSQL schema/migrations, remote D1 database, production data, credentials, routes or deployments were changed by this scan.
+
+## 15. Controller and application-composition audit: direct persistence and PostgreSQL SQL
+
+A further pass inspected the non-service application files and controller paths that bypass the service layer. This matters because a Worker adapter that only replaces service dependencies would leave direct Prisma calls in controllers and the JWT strategy unresolved.
+
+### Direct Prisma access outside service classes
+
+- `AdminBillingController` directly uses Prisma for plan CRUD, membership assignment/activation/renewal/extension/cancellation, premium listing activation/cancellation/expiry, payment/invoice listings and invoice status changes. This is substantial business logic embedded in the HTTP controller, not merely request/response mapping.
+- `AdminMembershipManagementController` directly reads and updates memberships and performs a preflight active-membership check before updating. It duplicates the same concurrency-sensitive active-membership invariant found in the admin billing controller.
+- `AdminPlanConfigController` directly uses Prisma and also contains PostgreSQL-only raw SQL (see below).
+- `AdminSearchController` directly queries seven model families with relation filters and case-insensitive contains predicates.
+- `SocialMediaActivityController` directly lists social posts, conditionally cancels a post, reads it back, then creates its audit event in a separate call. Cancellation can commit while its audit event fails; move the state transition and audit/outbox record into one atomic D1-safe unit.
+- `JwtStrategy.validate` directly reads User by ID and checks active/deleted state. A Worker auth adapter must provide equivalent current-user lookup and preserve these checks; JWT verification alone is not sufficient.
+- Other inspected controllers primarily delegate to services and only import Prisma-generated enum/type definitions. These imports still need Worker-safe domain types or generated D1-compatible types, but do not themselves establish a runtime Prisma dependency.
+
+### PostgreSQL-only SQL in admin plan configuration
+
+`backend/src/modules/admin-billing/admin-plan-config.controller.ts` contains four raw SQL paths:
+- List uses quoted PostgreSQL identifiers.
+- Create uses positional `$1` parameters, enum cast `::"MembershipPlanCode"`, numeric cast `::numeric`, JSONB cast `::jsonb`, `NOW()`, and `RETURNING *`.
+- Update performs a PostgreSQL SELECT, then an UPDATE with the same casts, `NOW()`, and `RETURNING *`.
+- These statements cannot be copied to D1 SQLite. Replace with a repository/Prisma model path or explicit SQLite SQL using bound parameters, canonical timestamp values, JSON text, and a tested enum representation. Keep price exact (not REAL) and preserve unique constraints.
+- The read-then-update implementation can overwrite concurrent edits; use an expected-version/updatedAt predicate or a single guarded update if lost updates matter for admin plan configuration.
+
+### Admin billing concurrency and invariant gaps
+
+- Manual membership assignment, activation, restore, renewal and plan changes rely on read-then-write operations. In particular, assignment and activation check for an existing ACTIVE membership before a separate write. Enforce the product's one-active-membership-per-user invariant atomically at the database boundary or through a guarded per-user claim.
+- Manual premium activation checks for another ACTIVE listing before a separate update. This duplicates the premium-listing race already recorded in section 13; the invariant must be enforced by the shared database transition, regardless of whether the request comes from owner-facing service or admin controller.
+- Admin invoice mark-paid/cancel, membership cancel/expire, and premium cancel/expire are unconditional updates by ID. Define allowed state transitions and use conditional predicates so stale admin requests cannot overwrite newer terminal states without an explicit override policy.
+- Admin billing overview sums payment amounts by converting Decimal values to JavaScript Number. For D1 and any cross-runtime reporting, preserve exact integer minor units or decimal-string arithmetic; do not aggregate currency through binary floating-point.
+
+### Application composition and runtime boundary
+
+- `app.module.ts` imports the full Nest application, ServeStaticModule and `path.join(process.cwd(), 'uploads')`, plus modules whose providers include Firebase Admin, SMTP/Nodemailer, Razorpay, storage SDKs, timers and Node-specific media generation. This confirms the existing AppModule is not a Worker entrypoint candidate as-is.
+- Keep the existing NestJS/Cloud Run application composition intact while the Worker uses a separate Fetch/Hono entrypoint and explicitly selected Worker-compatible dependencies. Do not try to make Workers boot the existing Express/Nest AppModule by swapping only the Prisma provider.
+- `main.ts` contains Node/Nest bootstrap, listen, CORS/host policy, Swagger and environment validation. Worker routing must deliberately reproduce required API behavior (auth, App Check, throttling, error shape, CORS, request IDs and route compatibility) rather than importing the Node bootstrap.
+- The plan-config raw SQL and direct controller Prisma dependencies are concrete additional refactoring work before a D1-backed API can claim route parity.
+
+### Updated remaining static-audit scope
+
+This pass inspected the non-service application TypeScript source and selected full controller bodies. It identified the direct Prisma paths above, but it was not a full semantic review of all 159 non-service files or all controller methods. In particular, module provider graphs, generated Prisma usage, tests, migrations, raw SQL embedded in scripts and every relation-nested write still require a final exhaustive pass. Do not label the migration audit complete yet.
