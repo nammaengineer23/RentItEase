@@ -230,6 +230,20 @@ jobs:
           grep -q '"secretNotIncludedInUrl":"verified"' /tmp/r2-presigner.json
           grep -q '"signatureFormat":"verified"' /tmp/r2-presigner.json
           grep -q '"syntheticCredentialsOnly":true' /tmp/r2-presigner.json
+
+          firebase_token_status=$(curl --silent --show-error --output /tmp/firebase-id-token.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/firebase-id-token-test)
+          cat /tmp/firebase-id-token.json
+          test "$firebase_token_status" = "200"
+          grep -q '"status":"ok"' /tmp/firebase-id-token.json
+          grep -q '"rsaSignature":"verified"' /tmp/firebase-id-token.json
+          grep -q '"issuerAndAudience":"verified"' /tmp/firebase-id-token.json
+          grep -q '"expiryAndIssuedAt":"verified"' /tmp/firebase-id-token.json
+          grep -q '"invalidSignatureRejected":"verified"' /tmp/firebase-id-token.json
+          grep -q '"wrongAudienceRejected":"verified"' /tmp/firebase-id-token.json
+          grep -q '"expiredTokenRejected":"verified"' /tmp/firebase-id-token.json
+          grep -q '"wrongIssuerRejected":"verified"' /tmp/firebase-id-token.json
+          grep -q '"futureIssuedAtRejected":"verified"' /tmp/firebase-id-token.json
+          grep -q '"syntheticKeypairOnly":true' /tmp/firebase-id-token.json
           user_scalars_status=$(curl --silent --show-error --output /tmp/user-scalars.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-scalars-test)
           cat /tmp/user-scalars.json
           test "$user_scalars_status" = "200"
