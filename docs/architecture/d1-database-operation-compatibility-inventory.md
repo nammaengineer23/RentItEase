@@ -193,3 +193,37 @@ Inspected all six `backend/scripts/*.ts` utilities plus representative release E
 - Separate Worker runtime code from Node operator scripts, migration tooling, media reconciliation, and provider integration tests. Do not import `node:fs`, `node:child_process`, `googleapis`, or Firebase Admin-only utilities into the Worker bundle.
 - Build a dedicated D1 test harness that creates a fresh local D1 database, applies only the new Wrangler migrations, seeds isolated fixtures, runs DB-level correctness tests, and then runs the existing API E2E suite against the Worker adapter.
 - Review the unguarded retention job and live social verification mutation behavior before any production or shared-environment scheduling. No scripts were executed and no database/storage resources were modified during this audit.
+## Remaining runtime, upload, media, and review-service audit
+
+Inspected additional service/controller files not covered in the earlier core workflow pass: amenities, app feedback, owner dashboard, reviews, invoices, user devices, health, generic uploads/storage, social scheduler/processor, video generation, Remotion integration, social media storage, and YouTube publishing.
+
+### Additional database operation findings
+
+- `ReviewsService` uses Prisma array-form `$transaction` for review listing/count/aggregate and aggregate/grouped-stat queries. Confirm D1 adapter support for array transactions and equivalent aggregate/groupBy semantics; add result-equivalence tests for empty datasets, nullable ratings, and pagination boundaries.
+- The inspected amenities, app-feedback, owner-dashboard, invoices, user-device and health services showed no raw SQL or callback transaction usage in the searched code paths. This is a targeted source inspection, not proof that every query shape is D1-equivalent.
+- `HealthService` reports `process.uptime()` and environment values. A Worker has no stable process uptime; return a platform-neutral health payload or omit uptime rather than reporting isolate lifetime as service uptime.
+
+### Upload and storage portability blockers
+
+- `UploadsController` uses Nest `FileInterceptor` from `@nestjs/platform-express` and Multer `memoryStorage()`, typed as `Express.Multer.File`. This is still Express/Multer-specific even though this route uses memory rather than disk. A Worker-native Hono/Nest adapter must parse multipart `FormData`/`Request` and pass a platform-neutral upload object (bytes, filename, MIME type, size) into the service layer.
+- `uploads/multer.config.ts` defines `diskStorage()` at `./uploads/temp`; it is Node filesystem-specific. The inspected `UploadsModule` does not reference this configuration, but retain it as a legacy compatibility hazard until repository-wide references/build configuration confirm it is unused.
+- `StorageService` delegates to `FirebaseService` and accepts `Express.Multer.File` across image/video/private/profile upload methods. Separate the storage domain interface from Express types before moving selected media workflows to R2. Keep profile-image storage unchanged unless explicitly approved; do not infer that profile images should move with property media.
+- The currently inspected social media storage implementation still imports Firebase Admin Storage, Node filesystem/OS/DNS/network modules and buffers complete videos in memory. It stores `gcs://` references under `social-videos/`, uses Firebase signed URLs, and performs Firebase object listing/deletion. This does not implement the previously selected private Cloudflare R2 media architecture. Social-video storage migration is a separate R2 adapter task; preserve private access, short-lived signed URL behavior, and the rule that originals are deleted only after successful YouTube publication and persisted reference update.
+
+### Social automation and video-generation blockers
+
+- `CampaignSchedulerService` starts two process-local `setInterval` loops and invokes work during module initialization. These loops are not durable in Workers and can be duplicated or stopped across isolate lifetimes. Replace with Cloudflare Scheduled Workers/Queues (or another durable scheduler) and idempotent database-backed claims; do not retain per-isolate timers.
+- `VideoGeneratorService` uses `node:child_process` FFmpeg, `node:fs/promises`, local `process.cwd()` temp directories, platform detection, local font paths, and `Buffer` file handling. It cannot execute in a standard Worker. The active `SocialMediaModule` registers `RemotionVideoService`, not this legacy `VideoGeneratorService`, but the latter remains in source and should be treated as a separately hosted Node renderer or retired only after a full reference check.
+- `VideoService` is also Node-only: it writes downloaded source media to local disk and dynamically imports child_process/util to run FFmpeg/FFprobe. Do not bundle this path into a Worker. Use an external rendering service or a separately deployed container/worker process with durable object storage.
+- `RemotionVideoService` avoids local filesystem/FFmpeg by calling an external HTTPS renderer, but uses Node-compatible timers/AbortController and signed media URLs. Its external renderer must itself be deployed independently; ensure it receives short-lived private R2 URLs and does not expose private object URLs in persisted/public responses.
+- `YouTubeService` uses `googleapis` and `node:fs.createReadStream` for upload. Worker-native publishing needs a supported fetch/stream-based YouTube upload implementation or a dedicated Node publishing service. Do not assume the current Google client or filesystem stream works in Workers.
+- `SocialMediaStorageService` uses Node DNS lookup and IP classification to defend against SSRF, then fetches the remote video, buffers up to 100 MB, and writes it to local temp storage or Firebase. Moving this to Workers requires a Worker-compatible SSRF/redirect policy and streaming/size limits; do not simply remove DNS/host validation. Prefer fetching only from known R2 object keys or strict allowlisted provider hosts.
+
+### Recommended separation
+
+1. Worker request path: Hono Fetch entrypoint, platform-neutral upload DTOs, authorization/business services, Prisma D1-compatible repository operations, R2 binding/client.
+2. Durable background path: Cloudflare Queues + Scheduled Worker for outbox delivery and social scheduling/cleanup; use database-backed leases/idempotency rather than isolate timers.
+3. Media rendering/publishing path: external Node container/service for FFmpeg/FFprobe and YouTube `createReadStream` workflows until a proven Worker-compatible replacement exists. Keep render/publish jobs idempotent and persist publication state before deleting originals.
+4. Operator path: Node-only migration audit, cleanup, reconciliation and live-provider verification scripts remain separate from the Worker bundle.
+
+No code, database, Firebase, R2, YouTube, or production resources were modified or invoked during this inspection. These are source-level compatibility findings only.
