@@ -22,6 +22,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
     ignoreExpiration: false,
 
+    algorithms: ['HS256'],
+
     secretOrKey: accessSecret,
   });
 }
