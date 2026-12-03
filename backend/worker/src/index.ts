@@ -309,8 +309,8 @@ app.post('/db/prisma-otp-code-test', async (context) => {
   const userId = 'worker-otp-fixture-user';
 
   try {
-    await prisma.user.create({ data: { id: userId } });
-    const created = await prisma.otpCode.create({
+    await prisma.otpCodeUserProbe.create({ data: { id: userId } });
+    const created = await prisma.otpCodeProbe.create({
       data: {
         userId,
         email: 'worker-otp@example.invalid',
@@ -319,14 +319,14 @@ app.post('/db/prisma-otp-code-test', async (context) => {
         expiresAt: new Date('2027-01-01T00:00:00.000Z'),
       },
     });
-    const found = await prisma.otpCode.findFirst({
+    const found = await prisma.otpCodeProbe.findFirst({
       where: { userId, email: 'worker-otp@example.invalid' },
     });
-    const markedUsed = await prisma.otpCode.update({
+    const markedUsed = await prisma.otpCodeProbe.update({
       where: { id: created.id },
       data: { isUsed: true },
     });
-    const beforeCascade = await prisma.otpCode.count({ where: { userId } });
+    const beforeCascade = await prisma.otpCodeProbe.count({ where: { userId } });
 
     if (
       created.isUsed !== false ||
@@ -338,15 +338,15 @@ app.post('/db/prisma-otp-code-test', async (context) => {
       return context.json({ status: 'failed', test: 'otp-code-semantics' }, 500);
     }
 
-    await prisma.user.delete({ where: { id: userId } });
-    const afterCascade = await prisma.otpCode.count({ where: { userId } });
+    await prisma.otpCodeUserProbe.delete({ where: { id: userId } });
+    const afterCascade = await prisma.otpCodeProbe.count({ where: { userId } });
     if (afterCascade !== 0) {
       return context.json({ status: 'failed', test: 'otp-code-cascade' }, 500);
     }
 
     return context.json({
       status: 'ok',
-      model: 'OtpCode',
+      model: 'OtpCodeProbe',
       enumValues: 'verified',
       defaultIsUsed: 'verified',
       userRelation: 'verified',
@@ -357,7 +357,7 @@ app.post('/db/prisma-otp-code-test', async (context) => {
   } catch (error) {
     return context.json({
       status: 'unavailable',
-      model: 'OtpCode',
+      model: 'OtpCodeProbe',
       reason: error instanceof Error ? error.message : String(error),
     }, 503);
   } finally {
