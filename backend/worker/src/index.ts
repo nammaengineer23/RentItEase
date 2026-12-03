@@ -8,7 +8,6 @@ import { createFirebaseAuthMiddleware } from './auth/firebase-auth-middleware';
 import type { FirebaseAuthVariables } from './auth/firebase-auth-middleware';
 import { checkFirebaseAccountStatus, FirebaseAccountStatusUnavailableError } from './auth/firebase-account-status';
 import { verifyRentItEaseAccessToken } from './auth/application-access-jwt';
-import { verifyRentItEaseRefreshToken } from './auth/application-refresh-jwt';
 import { runApplicationRefreshJwtSyntheticTests } from './auth/application-refresh-jwt.synthetic-test';
 import { resolveCanonicalApplicationUser } from './auth/canonical-application-user';
 import { createApplicationJwtMiddleware } from './auth/application-jwt-middleware';
