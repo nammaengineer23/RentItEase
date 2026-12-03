@@ -4,5 +4,12 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-03",
   "workers_dev": false,
-  "preview_urls": false
+  "preview_urls": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "rentitease-worker-prototype-local",
+      "database_id": "00000000-0000-0000-0000-000000000001"
+    }
+  ]
 }
