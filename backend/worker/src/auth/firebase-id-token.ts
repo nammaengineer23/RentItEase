@@ -3,6 +3,7 @@ export interface FirebaseIdentity {
   email?: string;
   emailVerified?: boolean;
   issuedAt: number;
+  authTime: number;
   expiresAt: number;
 }
 
@@ -243,6 +244,7 @@ export async function verifyFirebaseIdToken(
       ? { emailVerified: claims.email_verified }
       : {}),
     issuedAt: claims.iat,
+    authTime: claims.auth_time,
     expiresAt: claims.exp,
   };
 }
