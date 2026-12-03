@@ -199,3 +199,14 @@ with direct SQL inserts of fractional numbers, out-of-range 32-bit integers,
 NULLs and boolean values such as 2; Prisma-generated query tests alone do not
 prove SQL-level enforcement. This is a static schema observation, not proof
 that normal Prisma writes currently accept these invalid values.
+
+
+## SQLite storage-class parity in User child tables (additional blocker)
+
+A migration-by-migration review of 0013–0015 found that storage-class enforcement needs to be checked beyond Property:
+
+- AppFeedback.rating is Prisma Int / SQLite INTEGER but migration 0013 has no explicit integer-storage-class or signed 32-bit range CHECK. Do not invent a rating business range; preserve the canonical scalar type and separately verify any API validation.
+- Boolean CHECKs in UserSettings (pushNotifications, emailNotifications, smsNotifications, darkMode), Notification.isRead, and OtpCode.isUsed restrict values by membership in (0,1) but do not explicitly require SQLite integer storage class. Probe REAL values such as 1.0 as well as text and out-of-domain integers against the actual D1 engine; a strict PostgreSQL Boolean parity check should require integer storage class and 0/1.
+- UserDevice, RefreshToken, PasswordResetToken and OtpCode have no numeric scalar fields requiring this particular Int/Boolean review, but their unique constraints, FK actions and nullable metadata still need migration-level parity verification.
+
+The audit scope must therefore include every canonical migration, not just the Property aggregate. Build a field inventory from the canonical Prisma schema and compare each D1 column's SQLite affinity, typeof() behavior, nullability, signed 32-bit range where Prisma Int is used, and Boolean storage semantics. For each candidate CHECK, test the actual D1 migration runner with raw SQL; a membership CHECK alone may accept a REAL value numerically equal to 0 or 1. Do not add arbitrary domain ranges absent canonical DTO/service rules.
