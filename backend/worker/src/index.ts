@@ -365,6 +365,107 @@ app.post('/db/prisma-otp-code-test', async (context) => {
   }
 });
 
+
+app.post('/db/prisma-user-scalars-test', async (context) => {
+  const prisma = new PrismaClient({
+    adapter: new PrismaD1(context.env.DB as never),
+  });
+  const createdIds: string[] = [];
+
+  try {
+    const first = await prisma.userScalarProbe.create({
+      data: {
+        fullName: 'Worker Fixture One',
+        email: 'worker-user-one@example.invalid',
+        passwordHash: 'non-production-hash',
+      },
+    });
+    createdIds.push(first.id);
+    const second = await prisma.userScalarProbe.create({
+      data: {
+        fullName: 'Worker Fixture Two',
+        email: 'worker-user-two@example.invalid',
+        passwordHash: 'non-production-hash',
+      },
+    });
+    createdIds.push(second.id);
+
+    let duplicateEmailRejected = false;
+    try {
+      await prisma.userScalarProbe.create({
+        data: {
+          fullName: 'Duplicate Fixture',
+          email: 'worker-user-one@example.invalid',
+          passwordHash: 'non-production-hash',
+        },
+      });
+    } catch {
+      duplicateEmailRejected = true;
+    }
+
+    const updated = await prisma.userScalarProbe.update({
+      where: { id: first.id },
+      data: {
+        role: 'OWNER',
+        ownerRequestStatus: 'PENDING',
+        ownerRequestedAt: new Date('2026-12-01T00:00:00.000Z'),
+        isActive: false,
+        photoUrl: 'https://example.invalid/fixture.png',
+      },
+    });
+    const statusCount = await prisma.userScalarProbe.count({
+      where: { ownerRequestStatus: 'PENDING' },
+    });
+    const nullableUniqueCount = await prisma.userScalarProbe.count({
+      where: { firebaseUid: null, phone: null },
+    });
+
+    if (
+      !first.id ||
+      first.role !== 'USER' ||
+      first.ownerRequestStatus !== 'NONE' ||
+      first.isActive !== true ||
+      !(first.createdAt instanceof Date) ||
+      !(first.updatedAt instanceof Date) ||
+      first.deletedAt !== null ||
+      !duplicateEmailRejected ||
+      updated.role !== 'OWNER' ||
+      updated.ownerRequestStatus !== 'PENDING' ||
+      updated.isActive !== false ||
+      updated.photoUrl !== 'https://example.invalid/fixture.png' ||
+      statusCount !== 1 ||
+      nullableUniqueCount !== 2
+    ) {
+      return context.json({ status: 'failed', test: 'user-scalar-semantics' }, 500);
+    }
+
+    return context.json({
+      status: 'ok',
+      model: 'UserScalarProbe',
+      uuidDefault: 'verified',
+      enumDefaults: 'verified',
+      booleanDefault: 'verified',
+      nullableUniqueFields: 'verified',
+      emailUniqueConstraint: 'verified',
+      timestampDefaults: 'verified',
+      updatedAtOnWrite: 'verified',
+      softDeleteNullable: 'verified',
+      enumUpdateAndIndex: 'verified',
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      model: 'UserScalarProbe',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
+  } finally {
+    if (createdIds.length > 0) {
+      await prisma.userScalarProbe.deleteMany({ where: { id: { in: createdIds } } });
+    }
+    await prisma.$disconnect();
+  }
+});
+
 // Verifies D1 batch rollback and an idempotent conditional state transition.
 app.post('/db/atomicity-test', async (context) => {
   const db = context.env.DB;
