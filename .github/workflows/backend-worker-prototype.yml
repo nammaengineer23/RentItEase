@@ -446,3 +446,17 @@ jobs:
           grep -q '"unknownUserRejected":"verified"' /tmp/application-jwt-d1-user.json
           grep -q '"roleChangeObservedOnNextLookup":"verified"' /tmp/application-jwt-d1-user.json
           grep -q '"syntheticRowsOnly":true' /tmp/application-jwt-d1-user.json
+
+          application_jwt_d1_middleware_status=$(curl --silent --show-error --output /tmp/application-jwt-d1-middleware.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/application-jwt-d1-middleware-test)
+          cat /tmp/application-jwt-d1-middleware.json
+          test "$application_jwt_d1_middleware_status" = "200"
+          grep -q '"status":"ok"' /tmp/application-jwt-d1-middleware.json
+          grep -q '"test":"application-jwt-d1-middleware"' /tmp/application-jwt-d1-middleware.json
+          grep -q '"realHs256SignatureVerification":"verified"' /tmp/application-jwt-d1-middleware.json
+          grep -q '"middlewareUsesCanonicalD1User":"verified"' /tmp/application-jwt-d1-middleware.json
+          grep -q '"tokenRoleIgnoredInFavorOfD1Role":"verified"' /tmp/application-jwt-d1-middleware.json
+          grep -q '"tokenEmailNotUsedAsCanonicalEmail":"verified"' /tmp/application-jwt-d1-middleware.json
+          grep -q '"inactiveUserRejected":"verified"' /tmp/application-jwt-d1-middleware.json
+          grep -q '"softDeletedUserRejected":"verified"' /tmp/application-jwt-d1-middleware.json
+          grep -q '"unknownUserRejected":"verified"' /tmp/application-jwt-d1-middleware.json
+          grep -q '"syntheticRowsAndSecretOnly":true' /tmp/application-jwt-d1-middleware.json
