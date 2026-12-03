@@ -118,6 +118,10 @@ Run equivalent behavior tests against PostgreSQL (current implementation) and th
 9. An ambiguous request/transport failure does not cause a blind duplicate retry or false success.
 10. Existing API response/error semantics remain unchanged.
 
+### Cross-user isolation probe
+
+The isolated `/db/auth-port-reset-cross-user-test` probe supplies a valid reset token owned by synthetic user A alongside user B's ID. All three guarded statements must report zero changes; both passwords, A's reset token, and both users' refresh tokens must remain unchanged. This verifies the SQL predicate shape against a mismatched token/user pair only. It does not replace service-layer authorization, raw-token hashing, or a production repository test.
+
 ## 7. Evidence boundary
 
 The current Worker prototype's Prisma-backed token-model probe covers schema mapping, generated defaults, CRUD, timestamp round-trips, and expiry filters. The production-shaped reset/revoke/concurrency/rollback probes use direct `D1Database.batch()` SQL and isolated fixtures. They are not a production repository implementation and do not establish end-to-end equivalence with PostgreSQL.
