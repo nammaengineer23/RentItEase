@@ -58,3 +58,12 @@ The local D1 integration probe creates and removes a synthetic canonical User an
 `src/auth/firebase-auth-middleware.ts` provides a reusable Hono middleware factory. It accepts only a single strict `Authorization: Bearer <token>` value, requires `FIREBASE_PROJECT_ID` in Worker bindings, verifies the Firebase ID token, resolves its UID to an active canonical D1 user, and attaches the canonical user and verified Firebase identity to request context. Missing/malformed credentials and invalid tokens return 401; missing Firebase configuration or an unavailable account store returns 503.
 
 The local middleware probe injects a synthetic verifier and resolver to test missing, malformed, wrong-scheme, invalid, and successful requests. No real token or Firebase project configuration is used. The middleware is not yet attached to product API routes; this prototype still exposes only its isolated probe routes. Do not treat middleware authentication as property authorization: each handler must independently enforce owner/admin/public listing visibility before accessing property records or issuing private R2 URLs. JWKS caching and one-time unknown-key refresh/rotation handling are implemented and covered by synthetic CI probes. The middleware remains unmounted from product routes pending revocation/disabled-user policy and resource-level authorization review.
+
+
+## D1 schema coverage
+
+The D1 Prisma schema is intentionally partial. See
+[`docs/d1-schema-coverage.md`](docs/d1-schema-coverage.md) for the exact
+missing model/enum inventory, intentional storage/currency representation
+differences, and required completion gates. A passing Worker prototype CI run
+does not imply full schema parity or migration readiness.
