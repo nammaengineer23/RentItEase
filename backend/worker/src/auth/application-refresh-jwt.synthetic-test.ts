@@ -42,11 +42,9 @@ export async function runApplicationRefreshJwtSyntheticTests() {
     }
   };
 
-  const tampered = valid.slice(0, -1) + (valid.endsWith('a') ? 'b' : 'a');
-  const wrongAlgorithm = await signApplicationJwtTestToken(
-    { ...claims, alg: 'none' },
-    refreshSecret,
-  );
+  const parts = valid.split('.');
+  parts[2] = (parts[2].startsWith('a') ? 'b' : 'a') + parts[2].slice(1);
+  const tampered = parts.join('.');
   return {
     validNestJsContractAccepted: validAccepted,
     expiredTokenRejected: await rejected(expired),
