@@ -29,6 +29,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Install NestJS dependencies for native bcrypt compatibility fixture
+        working-directory: backend
+        run: npm ci --no-audit --no-fund
       - name: Install isolated Worker and Prisma dependencies
         run: npm install --no-audit --no-fund
       - name: Generate Prisma Client and bundle Worker without deploying
@@ -418,7 +421,9 @@ jobs:
           grep -q '"replacementInsertRejected":true' /tmp/forgot-password-replacement-failure.json
           grep -q '"previousTokenLost":true' /tmp/forgot-password-replacement-failure.json
           grep -q '"previousTokenPreserved":true' /tmp/forgot-password-replacement-failure.json
-          auth_refresh_bcrypt_status=$(curl --silent --show-error --output /tmp/auth-refresh-bcrypt.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-refresh-bcrypt-test)
+          nest_bcrypt_fixture_token='rentitease-nestjs-bcrypt-cross-runtime-fixture-v1'
+          nest_bcrypt_fixture_hash=$(node -e "require('../node_modules/bcrypt').hash(process.argv[1], 10).then((hash) => process.stdout.write(hash)).catch((error) => { console.error(error); process.exit(1); })" "$nest_bcrypt_fixture_token")
+          auth_refresh_bcrypt_status=$(curl --silent --show-error --output /tmp/auth-refresh-bcrypt.json --write-out '%{http_code}' --request POST --header 'content-type: application/json' --data "$(printf '{"token":"%s","hash":"%s"}' "$nest_bcrypt_fixture_token" "$nest_bcrypt_fixture_hash")" http://127.0.0.1:8787/db/auth-refresh-bcrypt-test)
           cat /tmp/auth-refresh-bcrypt.json
           test "$auth_refresh_bcrypt_status" = "200"
           grep -q '"status":"ok"' /tmp/auth-refresh-bcrypt.json
@@ -427,6 +432,8 @@ jobs:
           grep -q '"wrongTokenRejected":true' /tmp/auth-refresh-bcrypt.json
           grep -q '"malformedHashRejected":true' /tmp/auth-refresh-bcrypt.json
           grep -q '"bcryptCost":10' /tmp/auth-refresh-bcrypt.json
+          grep -q '"nestJsNativeBcryptHashAccepted":true' /tmp/auth-refresh-bcrypt.json
+          grep -q '"nestJsFixtureWrongTokenRejected":true' /tmp/auth-refresh-bcrypt.json
           grep -q '"syntheticOnly":true' /tmp/auth-refresh-bcrypt.json
           auth_refresh_cas_status=$(curl --silent --show-error --output /tmp/auth-refresh-cas.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-refresh-cas-test)
           cat /tmp/auth-refresh-cas.json
