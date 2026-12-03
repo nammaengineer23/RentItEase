@@ -10,7 +10,6 @@ import { checkFirebaseAccountStatus, FirebaseAccountStatusUnavailableError } fro
 import { verifyRentItEaseAccessToken } from './auth/application-access-jwt';
 import { runApplicationRefreshJwtSyntheticTests } from './auth/application-refresh-jwt.synthetic-test';
 import { runApplicationRefreshUserSyntheticTests } from './auth/application-refresh-user.synthetic-test';
-import { resolveCanonicalRefreshUser } from './auth/application-refresh-user';
 import { runApplicationRefreshSessionSyntheticTests } from './auth/application-refresh-session.synthetic-test';
 import { resolveCanonicalApplicationUser } from './auth/canonical-application-user';
 import { createApplicationJwtMiddleware } from './auth/application-jwt-middleware';
