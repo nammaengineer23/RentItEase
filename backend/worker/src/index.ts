@@ -3074,6 +3074,25 @@ app.post('/db/firebase-id-token-test', async (context) => {
     });
     const keyRotationRefreshed = rotatedIdentity.uid === 'firebase-fixture-user-123' && rotationFetchCount === 2;
 
+    let unknownKidFetchCount = 0;
+    const unchangedKeysFetcher: typeof fetch = async () => {
+      unknownKidFetchCount += 1;
+      return new Response(
+        JSON.stringify({ keys: [signingJwk] }),
+        { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600' } },
+      );
+    };
+    let unknownKidRejected = false;
+    try {
+      await verifyFirebaseIdToken(
+        await createToken({}, keyPair.privateKey, 'still-unknown-kid'),
+        { projectId, fetcher: unchangedKeysFetcher, nowSeconds },
+      );
+    } catch {
+      unknownKidRejected = true;
+    }
+    const unknownKidFailsClosed = unknownKidRejected && unknownKidFetchCount === 2;
+
     const expectRejected = async (token: string): Promise<boolean> => {
       try {
         await verifyFirebaseIdToken(token, { projectId, fetcher, nowSeconds });
@@ -3106,6 +3125,7 @@ app.post('/db/firebase-id-token-test', async (context) => {
       identity.expiresAt === nowSeconds + 3480 &&
       cacheReused &&
       keyRotationRefreshed &&
+      unknownKidFailsClosed &&
       wrongAudienceRejected &&
       expiredTokenRejected &&
       wrongIssuerRejected &&
@@ -3139,6 +3159,7 @@ app.post('/db/firebase-id-token-test', async (context) => {
       futureIssuedAtRejected: 'verified',
       jwksCacheReused: 'verified',
       unknownKeyTriggersRotationRefresh: 'verified',
+      unknownKeyAfterRefreshRejected: 'verified',
       syntheticKeypairOnly: true,
     });
   } catch (error) {
