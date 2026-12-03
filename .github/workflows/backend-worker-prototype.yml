@@ -133,6 +133,7 @@ jobs:
           grep -q '"expiryFilters":"verified"' /tmp/auth-token-models.json
           grep -q '"userCascadeDelete":"verified"' /tmp/auth-token-models.json
           grep -q '"userIdIndexes":"schema-and-query-verified"' /tmp/auth-token-models.json
+          grep -q '"exactExpiryBoundary":{"greaterThanMatches":0,"lessThanOrEqualMatches":1,"verified":true}' /tmp/auth-token-models.json
           auth_token_atomicity_status=$(curl --silent --show-error --output /tmp/auth-token-atomicity.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-token-atomicity-test)
           cat /tmp/auth-token-atomicity.json
           test "$auth_token_atomicity_status" = "200"
