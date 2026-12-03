@@ -102,6 +102,10 @@ Only after the experiments and product/API decisions above are complete:
 1. Freeze the intended new CHECK constraints and matching API DTO validation.
 2. Add boundary tests for every lower/upper bound, NULL, omitted optional
    fields, malformed numeric values, fractional values, and BigInt overflow.
+   Include SQLite storage-class probes: fractional values in INTEGER-affinity
+   columns, booleans outside 0/1, nullable booleans, and values outside signed
+   32-bit Prisma Int range. Assert raw SQL rejection, not only Prisma-client
+   validation.
 3. Take a consistent pre-migration backup/export and record row counts and
    stable identifiers for Property and all three dependent tables.
 4. Validate every existing Property row against the proposed constraints.
