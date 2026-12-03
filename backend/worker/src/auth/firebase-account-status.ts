@@ -51,8 +51,16 @@ export async function checkFirebaseAccountStatus(
     throw new FirebaseAccountStatusUnavailableError();
   }
 
-  if (response.status === 400 || response.status === 401 || response.status === 403) {
-    return false;
+  if (response.status === 400) {
+    let errorCode = '';
+    try {
+      const errorBody = await response.json() as { error?: { message?: unknown } };
+      errorCode = typeof errorBody?.error?.message === 'string' ? errorBody.error.message : '';
+    } catch {
+      throw new FirebaseAccountStatusUnavailableError('Firebase account-status error response is malformed');
+    }
+    if (/^(INVALID_ID_TOKEN|TOKEN_EXPIRED|USER_NOT_FOUND|USER_DISABLED)(:|$)/.test(errorCode)) return false;
+    throw new FirebaseAccountStatusUnavailableError('Firebase account-status request was rejected');
   }
   if (!response.ok) throw new FirebaseAccountStatusUnavailableError();
 
