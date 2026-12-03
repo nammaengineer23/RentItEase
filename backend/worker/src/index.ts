@@ -1239,6 +1239,11 @@ app.post('/db/auth-port-reset-eligibility-test', async (context) => {
       const userId = userIds[index];
       const token = `eligibility-token-${item.key}-${suffix}`;
       return db.batch([
+        db.prepare(`UPDATE AuthPortUserProbe SET passwordHash = ?, updatedAt = ?
+          WHERE id = ? AND isActive = 1 AND deletedAt IS NULL
+          AND EXISTS (SELECT 1 FROM AuthPortPasswordResetTokenProbe
+            WHERE token = ? AND userId = ? AND expiresAt > ?)`)
+          .bind('after-hash', nowIso, userId, token, userId, nowIso),
         db.prepare(`DELETE FROM AuthPortRefreshTokenProbe
           WHERE userId = ?
             AND EXISTS (SELECT 1 FROM AuthPortPasswordResetTokenProbe
@@ -1246,11 +1251,6 @@ app.post('/db/auth-port-reset-eligibility-test', async (context) => {
             AND EXISTS (SELECT 1 FROM AuthPortUserProbe
               WHERE id = ? AND isActive = 1 AND deletedAt IS NULL)`)
           .bind(userId, token, userId, nowIso, userId),
-        db.prepare(`UPDATE AuthPortUserProbe SET passwordHash = ?, updatedAt = ?
-          WHERE id = ? AND isActive = 1 AND deletedAt IS NULL
-          AND EXISTS (SELECT 1 FROM AuthPortPasswordResetTokenProbe
-            WHERE token = ? AND userId = ? AND expiresAt > ?)`)
-          .bind('after-hash', nowIso, userId, token, userId, nowIso),
         db.prepare(`DELETE FROM AuthPortPasswordResetTokenProbe
           WHERE token = ? AND userId = ? AND expiresAt > ?
             AND EXISTS (SELECT 1 FROM AuthPortUserProbe WHERE id = ? AND isActive = 1 AND deletedAt IS NULL)`)
@@ -1258,19 +1258,38 @@ app.post('/db/auth-port-reset-eligibility-test', async (context) => {
       ]);
     }));
     const observed = results.map((batch) => ({
-      refreshRevocations: batch[0].meta.changes,
-      updateChanges: batch[1].meta.changes,
+      updateChanges: batch[0].meta.changes,
+      refreshRevocations: batch[1].meta.changes,
       consumeChanges: batch[2].meta.changes,
     }));
     const expected = fixtures.map((item) => ({
-      refreshRevocations: item.expected,
       updateChanges: item.expected,
+      refreshRevocations: item.expected,
       consumeChanges: item.expected,
     }));
-    if (JSON.stringify(observed) !== JSON.stringify(expected)) {
+    const finalStates = await db.batch(fixtures.map((item, index) => {
+      const userId = userIds[index];
+      return db.prepare(`SELECT
+        u.passwordHash,
+        (SELECT COUNT(*) FROM AuthPortPasswordResetTokenProbe t WHERE t.userId = u.id) AS resetCount,
+        (SELECT COUNT(*) FROM AuthPortRefreshTokenProbe r WHERE r.userId = u.id) AS refreshCount
+        FROM AuthPortUserProbe u WHERE u.id = ?`).bind(userId);
+    }));
+    const stateChecks = finalStates.map((result, index) => {
+      const row = result.results?.[0] as { passwordHash: string; resetCount: number; refreshCount: number } | undefined;
+      const accepted = fixtures[index].expected === 1;
+      return Boolean(row) &&
+        row.passwordHash === (accepted ? 'after-hash' : 'before-hash') &&
+        row.resetCount === (accepted ? 0 : 1) &&
+        row.refreshCount === (accepted ? 0 : 1);
+    });
+    if (JSON.stringify(observed) !== JSON.stringify(expected) || stateChecks.some((ok) => !ok)) {
       return context.json({
         status: 'failed', test: 'auth-port-reset-eligibility',
-        cases: fixtures.map((item, index) => ({ name: item.key, expected: expected[index], observed: observed[index] })),
+        cases: fixtures.map((item, index) => ({
+          name: item.key, expected: expected[index], observed: observed[index],
+          finalStateUnchangedOrConsumedAsExpected: stateChecks[index],
+        })),
       }, 500);
     }
     return context.json({
@@ -1283,8 +1302,8 @@ app.post('/db/auth-port-reset-eligibility-test', async (context) => {
         activeExpired: 'rejected',
         exactExpiryBoundary: 'rejected',
       },
-      refreshTokensRetainedForRejectedCases: observed.slice(1).every((item) => item.refreshRevocations === 0),
-      refreshTokensRevokedForAcceptedCase: observed[0].refreshRevocations === 1,
+      rejectedCasesPreservePasswordResetAndRefreshState: stateChecks.slice(1).every(Boolean),
+      acceptedCaseUpdatesPasswordAndConsumesToken: stateChecks[0] && observed[0].refreshRevocations === 1,
       policyNote: 'inactive/deleted rejection is stricter than current NestJS resetPassword and requires explicit product approval before production adoption',
     });
   } catch (error) {
