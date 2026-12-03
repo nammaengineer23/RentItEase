@@ -1511,6 +1511,71 @@ app.post('/db/auth-port-forgot-password-replacement-failure-test', async (contex
   }
 });
 
+// Verifies guarded D1 writes do not partially mutate an ineligible account.
+// Direct D1 batch against synthetic fixtures only; not a production repository.
+app.post('/db/auth-port-guarded-write-contract-test', async (context) => {
+  const db = context.env.DB;
+  const suffix = crypto.randomUUID();
+  const nowIso = new Date().toISOString().replace(/Z$/, '+00:00');
+  const expiresAt = new Date(Date.now() + 3600000).toISOString().replace(/Z$/, '+00:00');
+  const cases = [
+    { key: 'eligible', isActive: 1, deletedAt: null, expected: [1, 1, 1] },
+    { key: 'inactive', isActive: 0, deletedAt: null, expected: [0, 0, 0] },
+    { key: 'soft-deleted', isActive: 1, deletedAt: nowIso, expected: [0, 0, 0] },
+  ];
+  const userIds = cases.map((item) => `guarded-write-${item.key}-${suffix}`);
+  const tokens = cases.map((item) => `guarded-reset-${item.key}-${suffix}`);
+  const newHash = 'guarded-write-new-password-hash';
+  const guardedBatch = (userId: string, token: string) => db.batch([
+    db.prepare("UPDATE AuthPortUserProbe SET passwordHash = ?, updatedAt = ? WHERE id = ? AND isActive = 1 AND deletedAt IS NULL AND EXISTS (SELECT 1 FROM AuthPortPasswordResetTokenProbe WHERE token = ? AND userId = ? AND expiresAt > ?)")
+      .bind(newHash, nowIso, userId, token, userId, nowIso),
+    db.prepare("DELETE FROM AuthPortRefreshTokenProbe WHERE userId = ? AND EXISTS (SELECT 1 FROM AuthPortPasswordResetTokenProbe WHERE token = ? AND userId = ? AND expiresAt > ?) AND EXISTS (SELECT 1 FROM AuthPortUserProbe WHERE id = ? AND isActive = 1 AND deletedAt IS NULL)")
+      .bind(userId, token, userId, nowIso, userId),
+    db.prepare("DELETE FROM AuthPortPasswordResetTokenProbe WHERE token = ? AND userId = ? AND expiresAt > ? AND EXISTS (SELECT 1 FROM AuthPortUserProbe WHERE id = ? AND isActive = 1 AND deletedAt IS NULL)")
+      .bind(token, userId, nowIso, userId),
+  ]);
+  try {
+    await db.batch(cases.flatMap((item, index) => {
+      const userId = userIds[index];
+      return [
+        db.prepare("INSERT INTO AuthPortUserProbe (id, fullName, email, updatedAt, passwordHash, isActive, deletedAt) VALUES (?, 'Guarded Write Fixture', ?, ?, 'old-password-hash', ?, ?)")
+          .bind(userId, `${item.key}-${suffix}@fixture.invalid`, nowIso, item.isActive, item.deletedAt),
+        db.prepare('INSERT INTO AuthPortPasswordResetTokenProbe (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)')
+          .bind(`guarded-reset-id-${item.key}-${suffix}`, tokens[index], userId, expiresAt),
+        db.prepare('INSERT INTO AuthPortRefreshTokenProbe (id, expiresAt, userId, hashedToken) VALUES (?, ?, ?, ?)')
+          .bind(`guarded-refresh-id-${item.key}-${suffix}`, expiresAt, userId, `guarded-refresh-hash-${item.key}`),
+      ];
+    }));
+    const results = await Promise.all(cases.map((item, index) => guardedBatch(userIds[index], tokens[index])));
+    const observed = results.map((batch) => batch.map((statement) => statement.meta.changes));
+    const states = await Promise.all(userIds.map(async (userId) => {
+      const user = await db.prepare('SELECT passwordHash FROM AuthPortUserProbe WHERE id = ?').bind(userId).first<{ passwordHash: string }>();
+      const reset = await db.prepare('SELECT COUNT(*) AS count FROM AuthPortPasswordResetTokenProbe WHERE userId = ?').bind(userId).first<{ count: number }>();
+      const refresh = await db.prepare('SELECT COUNT(*) AS count FROM AuthPortRefreshTokenProbe WHERE userId = ?').bind(userId).first<{ count: number }>();
+      return { passwordHash: user?.passwordHash, resetCount: reset?.count, refreshCount: refresh?.count };
+    }));
+    const stateIsCorrect = states.every((state, index) => index === 0
+      ? state.passwordHash === newHash && state.resetCount === 0 && state.refreshCount === 0
+      : state.passwordHash === 'old-password-hash' && state.resetCount === 1 && state.refreshCount === 1);
+    if (JSON.stringify(observed) !== JSON.stringify(cases.map((item) => item.expected)) || !stateIsCorrect) {
+      return context.json({ status: 'failed', test: 'auth-port-guarded-write-contract', expectedChanges: cases.map((item) => item.expected), observedChanges: observed, states }, 500);
+    }
+    return context.json({
+      status: 'ok',
+      test: 'auth-port-guarded-write-contract',
+      execution: 'direct D1Database.batch; isolated synthetic fixtures only',
+      statementOrder: ['guarded password update', 'guarded refresh-token revoke', 'guarded reset-token consume'],
+      eligibleChanges: observed[0],
+      ineligibleChanges: observed.slice(1),
+      ineligibleStateUnchanged: true,
+      policyNote: 'active and not soft-deleted is a probe predicate only; production eligibility policy remains unapproved',
+    });
+  } catch (error) {
+    return context.json({ status: 'unavailable', test: 'auth-port-guarded-write-contract', reason: error instanceof Error ? error.message : String(error) }, 503);
+  } finally {
+    await db.prepare('DELETE FROM AuthPortUserProbe WHERE id IN (?, ?, ?)').bind(...userIds).run().catch(() => undefined);
+  }
+});
 app.notFound((context) => context.json({ status: 'not_found' }, 404));
 
 export default app;
