@@ -170,6 +170,16 @@ jobs:
           grep -q '"responseMessageMatches":true' /tmp/forgot-password-eligibility.json
           grep -q '"resetTokensCreated":0' /tmp/forgot-password-eligibility.json
           grep -q 'email delivery is not exercised' /tmp/forgot-password-eligibility.json
+          forgot_password_mail_failure_status=$(curl --silent --show-error --output /tmp/forgot-password-mail-failure.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-port-forgot-password-mail-failure-test)
+          cat /tmp/forgot-password-mail-failure.json
+          test "$forgot_password_mail_failure_status" = "200"
+          grep -q '"status":"ok"' /tmp/forgot-password-mail-failure.json
+          grep -q '"oldTokenReplaced":true' /tmp/forgot-password-mail-failure.json
+          grep -q '"exactlyOneNewTokenStored":true' /tmp/forgot-password-mail-failure.json
+          grep -q '"storedValueIsSha256HashNotRawToken":true' /tmp/forgot-password-mail-failure.json
+          grep -q '"expiryApproximatelyOneHour":true' /tmp/forgot-password-mail-failure.json
+          grep -q '"mailDeliveryRejected":true' /tmp/forgot-password-mail-failure.json
+          grep -q '"tokenRemainsPersistedAfterMailFailure":true' /tmp/forgot-password-mail-failure.json
           atomicity_status=$(curl --silent --show-error --output /tmp/atomicity.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/atomicity-test)
           cat /tmp/atomicity.json
           test "$atomicity_status" = "200"
