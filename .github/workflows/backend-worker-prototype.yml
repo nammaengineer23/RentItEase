@@ -192,6 +192,18 @@ jobs:
           grep -q '"propertyAmenityCompositeUnique":"verified"' /tmp/canonical-property.json
           grep -q '"ownerDeleteCascade":"verified"' /tmp/canonical-property.json
           grep -q '"sharedAmenityPreserved":true' /tmp/canonical-property.json
+
+          terms_acceptance_status=$(curl --silent --show-error --output /tmp/property-terms-acceptance.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-property-terms-acceptance-test)
+          cat /tmp/property-terms-acceptance.json
+          test "$terms_acceptance_status" = "200"
+          grep -q '"status":"ok"' /tmp/property-terms-acceptance.json
+          grep -q '"model":"PropertyTermsAcceptance"' /tmp/property-terms-acceptance.json
+          grep -q '"everySubmissionCreatesNewEvidence":"verified"' /tmp/property-terms-acceptance.json
+          grep -q '"termsVersionHistoryPreserved":"verified"' /tmp/property-terms-acceptance.json
+          grep -q '"acceptedAtTimestamp":"verified"' /tmp/property-terms-acceptance.json
+          grep -q '"ownerAndPropertyRelations":"verified"' /tmp/property-terms-acceptance.json
+          grep -q '"ownerAndPropertyIndexes":"verified"' /tmp/property-terms-acceptance.json
+          grep -q '"sourceCascadeBehavior":"verified"' /tmp/property-terms-acceptance.json
           user_scalars_status=$(curl --silent --show-error --output /tmp/user-scalars.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-scalars-test)
           cat /tmp/user-scalars.json
           test "$user_scalars_status" = "200"
