@@ -1,8 +1,6 @@
+import { PrismaD1 } from '@prisma/adapter-d1';
+import { PrismaClient } from './generated/prisma';
 import { Hono } from 'hono';
-
-interface D1Result {
-  ok: number;
-}
 
 interface D1Database {
   prepare(query: string): {
@@ -23,13 +21,12 @@ app.get('/health', (context) => {
   });
 });
 
-// This route deliberately performs only a read-only query. It does not create,
-// migrate, seed, or otherwise mutate the database.
+// Direct D1 binding probe, independent of Prisma.
 app.get('/db/health', async (context) => {
   try {
     const result = await context.env.DB
       .prepare('SELECT 1 AS ok')
-      .first<D1Result>();
+      .first<{ ok: number }>();
 
     if (result?.ok !== 1) {
       return context.json({ status: 'unavailable' }, 503);
@@ -37,8 +34,20 @@ app.get('/db/health', async (context) => {
 
     return context.json({ status: 'ok', database: 'reachable' });
   } catch {
-    // Do not expose SQL, binding, or database details to callers.
     return context.json({ status: 'unavailable' }, 503);
+  }
+});
+
+// Prisma D1 compatibility probe. Reads only the isolated WorkerProbe table.
+app.get('/db/prisma-health', async (context) => {
+  try {
+    const adapter = new PrismaD1(context.env.DB as never);
+    const prisma = new PrismaClient({ adapter });
+    const rows = await prisma.workerProbe.count();
+
+    return context.json({ status: 'ok', orm: 'prisma', probeRows: rows });
+  } catch {
+    return context.json({ status: 'unavailable', orm: 'prisma' }, 503);
   }
 });
 
