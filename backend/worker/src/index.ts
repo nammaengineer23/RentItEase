@@ -1054,6 +1054,85 @@ app.post('/db/atomicity-test', async (context) => {
   }
 });
 
+// Characterizes D1 expiry and account-eligibility predicates for reset.
+// This is a migration-policy probe, not a production auth endpoint.
+app.post('/db/auth-port-reset-eligibility-test', async (context) => {
+  const db = context.env.DB;
+  const suffix = crypto.randomUUID();
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const future = new Date(now.getTime() + 60_000).toISOString();
+  const past = new Date(now.getTime() - 60_000).toISOString();
+  const fixtures = [
+    { key: 'active', isActive: 1, deletedAt: null, expiresAt: future, expected: 1 },
+    { key: 'inactive', isActive: 0, deletedAt: null, expiresAt: future, expected: 0 },
+    { key: 'deleted', isActive: 1, deletedAt: nowIso, expiresAt: future, expected: 0 },
+    { key: 'expired', isActive: 1, deletedAt: null, expiresAt: past, expected: 0 },
+  ];
+  const userIds = fixtures.map((item) => `auth-eligibility-${item.key}-${suffix}`);
+  try {
+    await db.batch(fixtures.flatMap((item, index) => {
+      const userId = userIds[index];
+      return [
+        db.prepare(`INSERT INTO AuthPortUserProbe
+          (id, fullName, email, updatedAt, passwordHash, isActive, deletedAt)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`)
+          .bind(userId, 'Eligibility Fixture', `${item.key}-${suffix}@fixture.invalid`, nowIso, 'before-hash', item.isActive, item.deletedAt),
+        db.prepare(`INSERT INTO AuthPortPasswordResetTokenProbe
+          (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)`)
+          .bind(`eligibility-token-id-${item.key}-${suffix}`, `eligibility-token-${item.key}-${suffix}`, userId, item.expiresAt),
+      ];
+    }));
+    const results = await Promise.all(fixtures.map((item, index) => {
+      const userId = userIds[index];
+      const token = `eligibility-token-${item.key}-${suffix}`;
+      return db.batch([
+        db.prepare(`UPDATE AuthPortUserProbe SET passwordHash = ?, updatedAt = ?
+          WHERE id = ? AND isActive = 1 AND deletedAt IS NULL
+          AND EXISTS (SELECT 1 FROM AuthPortPasswordResetTokenProbe
+            WHERE token = ? AND userId = ? AND expiresAt > ?)`)
+          .bind('after-hash', nowIso, userId, token, userId, nowIso),
+        db.prepare(`DELETE FROM AuthPortPasswordResetTokenProbe
+          WHERE token = ? AND userId = ? AND expiresAt > ?`)
+          .bind(token, userId, nowIso),
+      ]);
+    }));
+    const observed = results.map((batch) => ({
+      updateChanges: batch[0].meta.changes,
+      consumeChanges: batch[1].meta.changes,
+    }));
+    const expected = fixtures.map((item) => ({
+      updateChanges: item.expected,
+      consumeChanges: item.expected,
+    }));
+    if (JSON.stringify(observed) !== JSON.stringify(expected)) {
+      return context.json({
+        status: 'failed', test: 'auth-port-reset-eligibility',
+        cases: fixtures.map((item, index) => ({ name: item.key, expected: expected[index], observed: observed[index] })),
+      }, 500);
+    }
+    return context.json({
+      status: 'ok',
+      test: 'auth-port-reset-eligibility',
+      cases: {
+        activeUnexpired: 'accepted',
+        inactiveUnexpired: 'rejected',
+        softDeletedUnexpired: 'rejected',
+        activeExpired: 'rejected',
+      },
+      policyNote: 'inactive/deleted rejection is stricter than current NestJS resetPassword and requires explicit product approval before production adoption',
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable', test: 'auth-port-reset-eligibility',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
+  } finally {
+    await db.prepare('DELETE FROM AuthPortUserProbe WHERE id IN (?, ?, ?, ?)')
+      .bind(...userIds).run().catch(() => undefined);
+  }
+});
+
 app.notFound((context) => context.json({ status: 'not_found' }, 404));
 
 export default app;
