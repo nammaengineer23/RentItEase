@@ -8,6 +8,7 @@ interface D1PreparedStatement {
 
 interface D1QueryStatement extends D1PreparedStatement {
   first<T>(): Promise<T | null>;
+  all<T>(): Promise<{ results: T[] }>;
   run(): Promise<{ success: boolean; meta: { changes: number } }>;
 }
 
