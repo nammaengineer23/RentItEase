@@ -13,6 +13,7 @@ import { createApplicationJwtMiddleware } from './auth/application-jwt-middlewar
 import type { ApplicationJwtVariables } from './auth/application-jwt-middleware';
 import { signApplicationJwtTestToken } from './auth/application-jwt-middleware.synthetic-test';
 import { runApplicationJwtMiddlewareSyntheticTests } from './auth/application-jwt-middleware.synthetic-test';
+import { compareStoredRefreshToken, hashRefreshTokenForStorage } from './auth/bcrypt-refresh-hash';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -2586,6 +2587,49 @@ app.post('/db/auth-refresh-cas-test', async (context) => {
   } finally {
     await db.prepare('DELETE FROM AuthPortUserProbe WHERE id IN (?, ?, ?)')
       .bind(userIds.active, userIds.inactive, userIds.deleted).run().catch(() => undefined);
+  }
+});
+
+
+// Synthetic proof that Worker-compatible bcrypt can read/write NestJS-format
+// cost-10 refresh-token hashes. No user rows, secrets, or real tokens involved.
+app.post('/db/auth-refresh-bcrypt-test', async (context) => {
+  try {
+    const fixtureToken = `synthetic-refresh-jwt-fixture.${crypto.randomUUID()}`;
+    const otherToken = `different-refresh-jwt-fixture.${crypto.randomUUID()}`;
+    const hash = await hashRefreshTokenForStorage(fixtureToken);
+    const matches = await compareStoredRefreshToken(fixtureToken, hash);
+    const wrongTokenRejected = !(await compareStoredRefreshToken(otherToken, hash));
+    const malformedHashRejected = !(await compareStoredRefreshToken(fixtureToken, 'not-a-bcrypt-hash'));
+    const malformedTokenRejected = !(await compareStoredRefreshToken('', hash));
+    const costTenHash = /^\$2[aby]\$10\$/.test(hash);
+    if (!matches || !wrongTokenRejected || !malformedHashRejected || !malformedTokenRejected || !costTenHash) {
+      return context.json({
+        status: 'failed',
+        test: 'auth-refresh-bcrypt-compatibility',
+        matches,
+        wrongTokenRejected,
+        malformedHashRejected,
+        malformedTokenRejected,
+        costTenHash,
+      }, 500);
+    }
+    return context.json({
+      status: 'ok',
+      test: 'auth-refresh-bcrypt-compatibility',
+      validTokenAccepted: true,
+      wrongTokenRejected: true,
+      malformedHashRejected: true,
+      malformedTokenRejected: true,
+      bcryptCost: 10,
+      syntheticOnly: true,
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'auth-refresh-bcrypt-compatibility',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
   }
 });
 
