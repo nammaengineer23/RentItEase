@@ -54,31 +54,65 @@ model AuthOtpChallenge {
 }
 
 
-// Fourth real RentItEase model compatibility probe.
-// Uses a minimal User fixture to isolate OtpCode's relation and cascade semantics.
+// Isolated OtpCode compatibility fixture; kept separate from canonical User.
 enum OtpPurpose {
   EMAIL_VERIFICATION
   PASSWORD_RESET
 }
 
-model User {
-  id       String    @id
-  otpCodes OtpCode[]
+model OtpCodeUserProbe {
+  id       String        @id
+  otpCodes OtpCodeProbe[]
 }
 
-model OtpCode {
-  id        String     @id @default(cuid())
+model OtpCodeProbe {
+  id        String          @id @default(cuid())
   userId    String
   email     String
   otpHash   String
   purpose   OtpPurpose
   expiresAt DateTime
-  isUsed    Boolean    @default(false)
-  createdAt DateTime   @default(now())
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  isUsed    Boolean         @default(false)
+  createdAt DateTime        @default(now())
+  user      OtpCodeUserProbe @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([email])
+}
+
+// Canonical D1 User scalar foundation copied from the PostgreSQL User model.
+// Domain relations are added only with their corresponding complete D1 model slices.
+enum UserRole {
+  USER
+  OWNER
+  ADMIN
+}
+
+enum OwnerRequestStatus {
+  NONE
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model User {
+  id                 String             @id @default(uuid())
+  fullName           String
+  email              String             @unique
+  firebaseUid        String?            @unique
+  phone              String?            @unique
+  role               UserRole           @default(USER)
+  ownerRequestStatus OwnerRequestStatus @default(NONE)
+  ownerRequestedAt   DateTime?
+  ownerReviewedAt    DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  deletedAt          DateTime?
+  passwordHash       String
+  isActive           Boolean            @default(true)
+  photoUrl           String?
+
+  @@index([ownerRequestStatus])
 }
 
 
