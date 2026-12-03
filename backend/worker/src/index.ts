@@ -2251,6 +2251,7 @@ app.post('/db/prisma-admin-audit-log-test', async (context) => {
   let adminId: string | undefined;
   let auditId: string | undefined;
   let malformedJsonProbeId: string | undefined;
+  let defaultTimestampProbeId: string | undefined;
   try {
     const admin = await prisma.user.create({
       data: {
@@ -2297,9 +2298,14 @@ app.post('/db/prisma-admin-audit-log-test', async (context) => {
     const timestampProbe = await context.env.DB.prepare(
       "SELECT CURRENT_TIMESTAMP AS currentTimestamp, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AS millisecondUtc",
     ).first<{ currentTimestamp: string; millisecondUtc: string }>();
+    // Bypass Prisma so the database DEFAULT, not Prisma's client-side now(), is exercised.
+    defaultTimestampProbeId = `audit-default-time-${crypto.randomUUID()}`;
+    await context.env.DB.prepare(
+      'INSERT INTO "AdminAuditLog" ("id", "action", "resource") VALUES (?, ?, ?)',
+    ).bind(defaultTimestampProbeId, 'TIMESTAMP_DEFAULT_PROBE', 'WorkerTest').run();
     const rawCreatedAt = await context.env.DB.prepare(
       'SELECT "createdAt" AS createdAt FROM "AdminAuditLog" WHERE "id" = ?',
-    ).bind(auditId).first<{ createdAt: string }>();
+    ).bind(defaultTimestampProbeId).first<{ createdAt: string }>();
     const defaultTimestampIsSecondResolution =
       typeof rawCreatedAt?.createdAt === 'string'
       && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(rawCreatedAt.createdAt)
@@ -2360,6 +2366,7 @@ app.post('/db/prisma-admin-audit-log-test', async (context) => {
       timestampPrecision: {
         sqliteEngineVersion: 'not-exposed-by-D1-SQL-interface',
         rawDefault: rawCreatedAt?.createdAt,
+        rawDefaultProbe: 'direct-SQL-insert-omitting-createdAt',
         currentTimestamp: timestampProbe?.currentTimestamp,
         millisecondUtcClock: timestampProbe?.millisecondUtc,
         databaseDefaultIsSecondResolution: defaultTimestampIsSecondResolution,
@@ -2373,6 +2380,10 @@ app.post('/db/prisma-admin-audit-log-test', async (context) => {
     if (malformedJsonProbeId) {
       await context.env.DB.prepare('DELETE FROM "AdminAuditLog" WHERE "id" = ?')
         .bind(malformedJsonProbeId).run().catch(() => undefined);
+    }
+    if (defaultTimestampProbeId) {
+      await context.env.DB.prepare('DELETE FROM "AdminAuditLog" WHERE "id" = ?')
+        .bind(defaultTimestampProbeId).run().catch(() => undefined);
     }
     if (adminId) await prisma.user.delete({ where: { id: adminId } }).catch(() => undefined);
     if (auditId) await prisma.adminAuditLog.delete({ where: { id: auditId } }).catch(() => undefined);
