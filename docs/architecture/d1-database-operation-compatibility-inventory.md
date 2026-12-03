@@ -404,3 +404,52 @@ The Git tree API returned a complete, non-truncated tree containing 247 TypeScri
 - The complete Git tree contained 247 backend source TypeScript files; this does not mean all 247 file contents were parsed.
 - The GitHub code-search API returned incomplete results for exact symbol lookups. No “unused” or “safe to delete” conclusion is based solely on those results.
 - No source file, application code, dependency, database, Firebase, R2, DNS or deployment resource was modified during this scan.
+
+
+## Static Worker request-graph boundary assessment (2026-12-03)
+
+This assessment combines the complete repository tree, the actual `AppModule` import/registration list, TypeScript build configuration, package manifest, and representative feature-module declarations. It is a manually verified first-pass boundary map; it is not a generated, exhaustive transitive import graph.
+
+### Build and composition facts
+
+- Backend TypeScript uses `module: node16`, `moduleResolution: node16`, `target: ES2022`, Node/Jest ambient types, decorators and emitted decorator metadata. The current build is Nest CLI with webpack disabled. These settings describe the existing Node build and do not prove Cloudflare Worker bundler compatibility.
+- The package manifest directly includes `@nestjs/platform-express`, `@nestjs/serve-static`, `multer`, `bcrypt`, `firebase-admin`, `googleapis`, `nodemailer`, `razorpay`, `sharp`, AWS SDK S3 packages and other Node-oriented integrations. A minimal Worker bundle must be checked for accidental transitive imports, not merely whether a module is registered.
+- AppModule imports both DatabaseModule and PrismaModule. Both are `@Global()` modules and each independently provides and exports a PrismaService. This confirms duplicate global database providers in the current root.
+- ReviewsModule directly provides its own PrismaService instead of importing the global DatabaseModule. Other inspected candidate modules import DatabaseModule. This reinforces the need for one explicit platform database token/provider rather than relying on Nest global-module resolution.
+
+### Candidate minimal request graph (provisional)
+
+The smallest useful first Worker proof should not attempt to expose the complete RentItEase API. Start with a small read-only vertical slice and add features only after compatibility is demonstrated.
+
+| Candidate | Current module evidence | Worker treatment |
+|---|---|---|
+| Amenities | Imports DatabaseModule; controller/service pair | Good first read-only candidate after D1 repository/provider and request validation are wired |
+| Favorites | Imports DatabaseModule; service reads marketplace feature configuration | Candidate after configuration is injected instead of reading process.env |
+| Notifications | Imports DatabaseModule; controller/service pair | Candidate for read operations only; do not include outbox worker or FCM provider |
+| AppFeedback | Imports DatabaseModule; controller/service pair | Candidate after request context, validation and D1 provider are adapted |
+| Reviews | Directly provides PrismaService; aggregate/groupBy usage audited earlier | Defer until provider consolidation and aggregate parity tests |
+| Health | Uses process uptime/environment in current service | Replace with Worker-aware health/dependency checks |
+| Auth | Imports Firebase, Mail, OTP, Storage, Passport and JWT | Exclude from first slice; high-risk adapter work remains |
+| Properties / Booking / Payments / Lease / Chat | Cross-module storage, push, payment and transaction dependencies | Exclude from first slice; require dedicated vertical-slice and concurrency tests |
+| Admin / SocialMedia / Uploads | Broad transitive provider graph, Node media and Express upload dependencies | Exclude from request graph; split into separate services/jobs |
+
+The table is a candidate ordering, not a claim that any candidate module is already Worker-compatible. All routes still require compatible authentication/App Check/throttling policy before they can be exposed.
+
+### Required Worker root shape
+
+- New Worker root must be independent of AppModule and must not import it transitively.
+- Hono owns the Fetch request/response boundary. Nest controllers/providers may be retained only where their dependency closure is Worker-safe and their request abstractions are platform-neutral.
+- Do not import ServeStaticModule, Express platform adapters, Multer, Firebase Admin Storage, SocialMediaModule, NotificationOutboxWorker, or Node media processing into the first bundle.
+- Replace the current dual Prisma globals with a single injected database abstraction and a D1-specific implementation. Keep the existing Node/PostgreSQL composition intact.
+- Implement request validation, exception mapping, CORS/host allowlist, App Check, JWT verification and distributed throttling explicitly at the Worker boundary; do not assume current global APP_GUARD behavior transfers automatically to Hono.
+- Use a static bundler metafile/module graph from the actual Worker build to detect Node built-ins and disallowed packages. A source-level module table cannot replace this evidence.
+
+### Evidence still required before implementation
+
+1. Automated TypeScript import graph covering static imports, re-exports, type-only imports, dynamic imports, tsconfig aliases and Nest module metadata.
+2. Worker bundler metafile for the proposed minimal entrypoint, with zero unintended Node built-ins and no Express/Firebase Admin/Nodemailer/Razorpay/media dependencies in the first read-only slice.
+3. Nest DI smoke test under the selected Worker runtime for each retained provider.
+4. Route-level parity tests for response status, JSON shape, validation errors, auth context and App Check behavior.
+5. D1 local migration and read/write tests for each included repository method.
+
+No application code, dependency manifest, database, Firebase, R2, payment provider, DNS or deployment resource was changed. This is documentation-only boundary analysis; no Worker bundle or runtime test has yet been executed.
