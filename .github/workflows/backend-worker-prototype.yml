@@ -63,7 +63,9 @@ jobs:
           grep -q '"status":"ok"' /tmp/prisma-health.json
           grep -q '"orm":"prisma"' /tmp/prisma-health.json
           grep -q '"probeRows":0' /tmp/prisma-health.json
-          curl --silent --show-error --fail --request POST http://127.0.0.1:8787/db/atomicity-test > /tmp/atomicity.json
+          atomicity_status=$(curl --silent --show-error --output /tmp/atomicity.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/atomicity-test)
+          cat /tmp/atomicity.json
+          test "$atomicity_status" = "200"
           grep -q '"status":"ok"' /tmp/atomicity.json
           grep -q '"batchRollback":"verified"' /tmp/atomicity.json
           grep -q '"firstAttemptChanges":1' /tmp/atomicity.json
