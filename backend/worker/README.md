@@ -64,6 +64,8 @@ The local middleware probe injects a synthetic verifier and resolver to test mis
 
 The D1 Prisma schema is intentionally partial. See
 [`docs/d1-schema-coverage.md`](docs/d1-schema-coverage.md) for the exact
-missing model/enum inventory, intentional storage/currency representation
-differences, and required completion gates. A passing Worker prototype CI run
-does not imply full schema parity or migration readiness.
+missing model/enum inventory and required completion gates, and
+[`docs/d1-field-parity-audit.md`](docs/d1-field-parity-audit.md) for the
+shared-model field-name/type and enum-member comparison plus known mapping gaps.
+A passing Worker prototype CI run does not imply full schema parity or migration
+readiness.
