@@ -269,7 +269,23 @@ jobs:
           grep -q '"invalidTokenRejected":"verified"' /tmp/firebase-auth-middleware.json
           grep -q '"unknownCanonicalUserRejected":"verified"' /tmp/firebase-auth-middleware.json
           grep -q '"missingProjectConfigurationUnavailable":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"missingWebApiKeyUnavailable":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"disabledFirebaseAccountRejected":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"revokedFirebaseSessionRejected":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"accountStatusOutageFailsClosed":"verified"' /tmp/firebase-auth-middleware.json
           grep -q '"canonicalIdentityAttached":"verified"' /tmp/firebase-auth-middleware.json
+          firebase_account_status=$(curl --silent --show-error --output /tmp/firebase-account-status.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/firebase-account-status-test)
+          cat /tmp/firebase-account-status.json
+          test "$firebase_account_status" = "200"
+          grep -q '"status":"ok"' /tmp/firebase-account-status.json
+          grep -q '"activeAccountAccepted":"verified"' /tmp/firebase-account-status.json
+          grep -q '"disabledAccountRejected":"verified"' /tmp/firebase-account-status.json
+          grep -q '"revokedSessionRejectedByValidSince":"verified"' /tmp/firebase-account-status.json
+          grep -q '"mismatchedUidRejected":"verified"' /tmp/firebase-account-status.json
+          grep -q '"invalidTokenRejected":"verified"' /tmp/firebase-account-status.json
+          grep -q '"malformedResponseFailsClosed":"verified"' /tmp/firebase-account-status.json
+          grep -q '"FirebaseLookupOutageFailsClosed":"verified"' /tmp/firebase-account-status.json
+          grep -q '"syntheticResponsesOnly":true' /tmp/firebase-account-status.json
           grep -q '"canonicalRoleAttached":"verified"' /tmp/firebase-auth-middleware.json
           grep -q '"syntheticVerifierOnly":true' /tmp/firebase-auth-middleware.json
           user_scalars_status=$(curl --silent --show-error --output /tmp/user-scalars.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-scalars-test)
