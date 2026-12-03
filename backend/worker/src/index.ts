@@ -586,6 +586,9 @@ app.post('/db/auth-token-atomicity-test', async (context) => {
   const db = context.env.DB;
   const resetUserId = 'auth-reset-race-user';
   const refreshUserId = 'auth-refresh-race-user';
+  const resetFailureUserId = 'auth-reset-failure-user';
+  const refreshFailureUserId = 'auth-refresh-failure-user';
+  const collisionUserId = 'auth-token-collision-user';
   const resetToken = 'auth-reset-race-token';
   const oldRefreshId = 'auth-refresh-race-old';
   const now = new Date();
@@ -602,6 +605,70 @@ app.post('/db/auth-token-atomicity-test', async (context) => {
       db.prepare('INSERT INTO RefreshTokenProbe (id, expiresAt, userId, hashedToken) VALUES (?, ?, ?, ?)')
         .bind(oldRefreshId, expiresAt, refreshUserId, 'prevalidated-old-refresh-hash'),
     ]);
+
+
+    await db.batch([
+      db.prepare('INSERT INTO TokenUserProbe (id, passwordHash) VALUES (?, ?)').bind(resetFailureUserId, 'before-failed-reset'),
+      db.prepare('INSERT INTO TokenUserProbe (id, passwordHash) VALUES (?, ?)').bind(refreshFailureUserId, 'before-failed-rotation'),
+      db.prepare('INSERT INTO TokenUserProbe (id, passwordHash) VALUES (?, ?)').bind(collisionUserId, 'collision-user'),
+      db.prepare('INSERT INTO PasswordResetTokenProbe (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)')
+        .bind('auth-reset-failure-row', 'auth-reset-failure-token', resetFailureUserId, expiresAt),
+      db.prepare('INSERT INTO PasswordResetTokenProbe (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)')
+        .bind('auth-reset-collision-row', 'auth-reset-unique-collision', collisionUserId, expiresAt),
+      db.prepare('INSERT INTO RefreshTokenProbe (id, expiresAt, userId, hashedToken) VALUES (?, ?, ?, ?)')
+        .bind('auth-refresh-failure-old', expiresAt, refreshFailureUserId, 'old-refresh-failure-hash'),
+      db.prepare('INSERT INTO RefreshTokenProbe (id, expiresAt, userId, hashedToken) VALUES (?, ?, ?, ?)')
+        .bind('auth-refresh-collision-id', expiresAt, collisionUserId, 'collision-refresh-hash'),
+    ]);
+
+    let resetFailureRejected = false;
+    try {
+      await db.batch([
+        db.prepare('UPDATE TokenUserProbe SET passwordHash = ? WHERE id = ?')
+          .bind('should-have-rolled-back', resetFailureUserId),
+        db.prepare('INSERT INTO PasswordResetTokenProbe (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)')
+          .bind('auth-reset-failure-duplicate', 'auth-reset-unique-collision', resetFailureUserId, expiresAt),
+      ]);
+    } catch {
+      resetFailureRejected = true;
+    }
+    const resetFailureUser = await db.prepare('SELECT passwordHash FROM TokenUserProbe WHERE id = ?')
+      .bind(resetFailureUserId).first<{ passwordHash: string }>();
+    const resetFailureTokenCount = await db.prepare('SELECT COUNT(*) AS count FROM PasswordResetTokenProbe WHERE token = ?')
+      .bind('auth-reset-failure-token').first<{ count: number }>();
+
+    let refreshFailureRejected = false;
+    try {
+      await db.batch([
+        db.prepare('INSERT INTO RefreshTokenProbe (id, expiresAt, userId, hashedToken) VALUES (?, ?, ?, ?)')
+          .bind('auth-refresh-failure-new', expiresAt, refreshFailureUserId, 'new-refresh-failure-hash'),
+        db.prepare('DELETE FROM RefreshTokenProbe WHERE id = ?').bind('auth-refresh-failure-old'),
+        db.prepare('INSERT INTO RefreshTokenProbe (id, expiresAt, userId, hashedToken) VALUES (?, ?, ?, ?)')
+          .bind('auth-refresh-collision-id', expiresAt, collisionUserId, 'duplicate-id-trigger'),
+      ]);
+    } catch {
+      refreshFailureRejected = true;
+    }
+    const refreshFailureOldCount = await db.prepare('SELECT COUNT(*) AS count FROM RefreshTokenProbe WHERE id = ?')
+      .bind('auth-refresh-failure-old').first<{ count: number }>();
+    const refreshFailureNewCount = await db.prepare('SELECT COUNT(*) AS count FROM RefreshTokenProbe WHERE id = ?')
+      .bind('auth-refresh-failure-new').first<{ count: number }>();
+
+    if (
+      !resetFailureRejected ||
+      resetFailureUser?.passwordHash !== 'before-failed-reset' ||
+      resetFailureTokenCount?.count !== 1 ||
+      !refreshFailureRejected ||
+      refreshFailureOldCount?.count !== 1 ||
+      refreshFailureNewCount?.count !== 0
+    ) {
+      return context.json({
+        status: 'failed',
+        test: 'auth-token-failure-rollback',
+        reset: { rejected: resetFailureRejected, passwordHash: resetFailureUser?.passwordHash, tokenCount: resetFailureTokenCount?.count },
+        refresh: { rejected: refreshFailureRejected, oldCount: refreshFailureOldCount?.count, newCount: refreshFailureNewCount?.count },
+      }, 500);
+    }
 
     const resetAttempts = await Promise.all(['new-password-hash-a', 'new-password-hash-b'].map((newHash) =>
       db.batch([
@@ -659,6 +726,7 @@ app.post('/db/auth-token-atomicity-test', async (context) => {
       status: 'ok',
       passwordReset: { concurrentAttempts: 2, winners: resetWinners, losers: resetLosers, tokenConsumedOnce: true },
       refreshRotation: { concurrentAttempts: 2, winners: refreshWinners, losers: refreshLosers, oneReplacementToken: true },
+      failureRollback: { passwordReset: 'verified', refreshRotation: 'verified' },
       semantics: 'D1 atomic batches; refresh hash candidate assumed prevalidated by application layer',
     });
   } catch (error) {
@@ -668,7 +736,7 @@ app.post('/db/auth-token-atomicity-test', async (context) => {
       reason: error instanceof Error ? error.message : String(error),
     }, 503);
   } finally {
-    await db.prepare('DELETE FROM TokenUserProbe WHERE id IN (?, ?)').bind(resetUserId, refreshUserId).run().catch(() => undefined);
+    await db.prepare('DELETE FROM TokenUserProbe WHERE id IN (?, ?, ?, ?, ?)').bind(resetUserId, refreshUserId, resetFailureUserId, refreshFailureUserId, collisionUserId).run().catch(() => undefined);
   }
 });
 
