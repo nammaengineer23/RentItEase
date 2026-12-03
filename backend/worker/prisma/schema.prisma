@@ -254,3 +254,11 @@ model AuthPortPasswordResetTokenProbe {
 
   @@index([userId])
 }
+
+
+// Canonical Amenity lookup model. PropertyAmenity relation is added with Property.
+model Amenity {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+}
