@@ -116,9 +116,11 @@ model User {
   settings     UserSettings?
   appFeedback  AppFeedback[]
 
-  devices       UserDevice[]
-  notifications Notification[]
-
+  devices               UserDevice[]
+  notifications         Notification[]
+  refreshTokens         RefreshToken[]
+  passwordResetTokens   PasswordResetToken[]
+  otpCodes              OtpCode[]
 }
 
 
@@ -340,4 +342,49 @@ model Notification {
   @@index([relatedId])
   @@index([userId, isRead, createdAt])
   @@index([userId, createdAt])
+}
+
+
+// Canonical authentication records copied from the PostgreSQL User graph.
+model RefreshToken {
+  id          String   @id @default(uuid())
+  expiresAt   DateTime
+  userId      String
+  createdAt   DateTime @default(now())
+  hashedToken String
+  browser     String?
+  deviceId    String?
+  deviceName  String?
+  ipAddress   String?
+  lastUsedAt  DateTime?
+  platform    String?
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model OtpCode {
+  id        String     @id @default(cuid())
+  userId    String
+  email     String
+  otpHash   String
+  purpose   OtpPurpose
+  expiresAt DateTime
+  isUsed    Boolean    @default(false)
+  createdAt DateTime   @default(now())
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([email])
 }
