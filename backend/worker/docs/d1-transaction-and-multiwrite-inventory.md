@@ -526,3 +526,16 @@ The local Worker probe creates two devices and two notifications, checks notific
 The production `UserDevice.outboxDeliveries` and `Notification.outboxEvent` relation counterparts are deliberately deferred to the outbox dependency slice. This migration does not create an incomplete or guessed outbox schema. The device-token uniqueness semantics and per-user ownership relation are already represented here.
 
 No PostgreSQL schema/migrations, remote D1, production data, deployed Worker, or secrets were changed.
+
+
+### Property submission and terms acceptance (D1 implementation gate)
+
+Every initial property submission and every resubmission after an owner edit must create a fresh `PropertyTermsAcceptance` row with the authenticated owner ID, property ID, accepted terms version, and server-recorded timestamp. Do not update or upsert an earlier acceptance row. The D1 submission operation must treat the following as one logical atomic unit:
+
+1. Confirm authenticated owner owns the property and the property lifecycle is eligible for submission (currently DRAFT after edits).
+2. Validate affirmative acceptance and a supported, non-empty terms version on the server.
+3. Insert a new immutable-history `PropertyTermsAcceptance` row.
+4. Guarded transition of the property to SUBMITTED, retaining `isAvailable=false` and `isVerified=false`.
+5. Enqueue the admin `PROPERTY_SUBMITTED` push event in the same atomic unit or through a documented idempotent outbox protocol.
+
+D1 batch semantics and rollback behavior must be tested for all statements. A partial acceptance row without a successful lifecycle transition, or a submitted property without its acceptance evidence, is unacceptable. Rejected submissions must not create acceptance evidence. No operational email is sent; use in-app/push notification.
