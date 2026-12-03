@@ -161,6 +161,15 @@ jobs:
           grep -q '"refreshTokensRetainedForRejectedCases":true' /tmp/auth-eligibility.json
           grep -q '"refreshTokensRevokedForAcceptedCase":true' /tmp/auth-eligibility.json
           grep -q 'stricter than current NestJS resetPassword' /tmp/auth-eligibility.json
+          forgot_password_eligibility_status=$(curl --silent --show-error --output /tmp/forgot-password-eligibility.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-port-forgot-password-eligibility-test)
+          cat /tmp/forgot-password-eligibility.json
+          test "$forgot_password_eligibility_status" = "200"
+          grep -q '"status":"ok"' /tmp/forgot-password-eligibility.json
+          grep -q '"unknownEmail":"generic-success-no-token"' /tmp/forgot-password-eligibility.json
+          grep -q '"googleOnlyEmptyPassword":"generic-success-no-token"' /tmp/forgot-password-eligibility.json
+          grep -q '"responseMessageMatches":true' /tmp/forgot-password-eligibility.json
+          grep -q '"resetTokensCreated":0' /tmp/forgot-password-eligibility.json
+          grep -q 'email delivery is not exercised' /tmp/forgot-password-eligibility.json
           atomicity_status=$(curl --silent --show-error --output /tmp/atomicity.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/atomicity-test)
           cat /tmp/atomicity.json
           test "$atomicity_status" = "200"
