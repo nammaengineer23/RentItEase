@@ -36,3 +36,19 @@ model LandingVisit {
   @@index([createdAt])
   @@index([lastSeenAt])
 }
+
+
+// Third real RentItEase model compatibility probe.
+// Exercises required text fields, default counters, expiry timestamps and compound indexes.
+model AuthOtpChallenge {
+  id        String   @id @default(cuid())
+  target    String
+  purpose   String
+  otpHash   String
+  attempts  Int      @default(0)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([target, purpose])
+  @@index([expiresAt])
+}
