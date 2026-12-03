@@ -1223,6 +1223,92 @@ app.post('/db/auth-port-forgot-password-eligibility-test', async (context) => {
   }
 });
 
+
+// Characterizes eligible-account token replacement and persistence if mail delivery fails.
+// The probe deliberately does not connect to SMTP or send a real email.
+app.post('/db/auth-port-forgot-password-mail-failure-test', async (context) => {
+  const db = context.env.DB;
+  const suffix = crypto.randomUUID();
+  const userId = `auth-forgot-mail-failure-${suffix}`;
+  const email = `eligible-${suffix}@fixture.invalid`;
+  const now = Date.now();
+  const oldToken = `old-reset-token-${suffix}`;
+  const rawTokenBytes = crypto.getRandomValues(new Uint8Array(32));
+  const rawToken = Array.from(rawTokenBytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rawToken));
+  const tokenHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const expiresAt = new Date(now + 60 * 60 * 1000).toISOString();
+  const createdAt = new Date(now).toISOString();
+
+  try {
+    await db.batch([
+      db.prepare(`INSERT INTO AuthPortUserProbe
+        (id, fullName, email, updatedAt, passwordHash, isActive)
+        VALUES (?, ?, ?, ?, ?, 1)`)
+        .bind(userId, 'Eligible Fixture', email, createdAt, 'bcrypt-fixture-hash'),
+      db.prepare(`INSERT INTO AuthPortPasswordResetTokenProbe
+        (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)`)
+        .bind(`old-token-id-${suffix}`, oldToken, userId, new Date(now + 30 * 60 * 1000).toISOString()),
+    ]);
+
+    // Mirrors the current service's separate deleteMany() then create() operations.
+    await db.prepare('DELETE FROM AuthPortPasswordResetTokenProbe WHERE userId = ?')
+      .bind(userId).run();
+    await db.prepare(`INSERT INTO AuthPortPasswordResetTokenProbe
+      (id, token, userId, expiresAt) VALUES (?, ?, ?, ?)`)
+      .bind(`new-token-id-${suffix}`, tokenHash, userId, expiresAt).run();
+
+    // Simulate sendPasswordResetEmail() rejecting after token persistence.
+    let mailDeliveryRejected = false;
+    try {
+      throw new Error('simulated-mail-transport-failure');
+    } catch {
+      mailDeliveryRejected = true;
+    }
+
+    const state = await db.batch([
+      db.prepare('SELECT token, expiresAt FROM AuthPortPasswordResetTokenProbe WHERE userId = ?')
+        .bind(userId),
+      db.prepare('SELECT COUNT(*) AS count FROM AuthPortPasswordResetTokenProbe WHERE userId = ? AND token = ?')
+        .bind(userId, oldToken),
+    ]);
+    const tokens = state[0].results as Array<{ token: string; expiresAt: string }> | undefined;
+    const oldTokenCount = (state[1].results?.[0] as { count: number } | undefined)?.count ?? -1;
+    const stored = tokens?.[0];
+    const expiryDeltaMs = stored ? Date.parse(stored.expiresAt) - now : 0;
+
+    if (!mailDeliveryRejected || tokens?.length !== 1 ||
+      stored?.token !== tokenHash || stored.token === rawToken ||
+      oldTokenCount !== 0 || expiryDeltaMs < 3_590_000 || expiryDeltaMs > 3_610_000) {
+      return context.json({
+        status: 'failed', test: 'auth-port-forgot-password-mail-failure',
+        mailDeliveryRejected, tokenCount: tokens?.length, storedTokenIsHash: stored?.token === tokenHash,
+        oldTokenCount, expiryDeltaMs,
+      }, 500);
+    }
+
+    return context.json({
+      status: 'ok',
+      test: 'auth-port-forgot-password-mail-failure',
+      oldTokenReplaced: true,
+      exactlyOneNewTokenStored: true,
+      storedValueIsSha256HashNotRawToken: true,
+      expiryApproximatelyOneHour: true,
+      mailDeliveryRejected: true,
+      tokenRemainsPersistedAfterMailFailure: true,
+      policyNote: 'matches current NestJS ordering: token persistence precedes SMTP; a delivery failure can leave the new token valid while the request errors',
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable', test: 'auth-port-forgot-password-mail-failure',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
+  } finally {
+    await db.prepare('DELETE FROM AuthPortUserProbe WHERE id = ?')
+      .bind(userId).run().catch(() => undefined);
+  }
+});
+
 app.notFound((context) => context.json({ status: 'not_found' }, 404));
 
 export default app;
