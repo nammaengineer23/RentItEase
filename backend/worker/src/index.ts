@@ -33,6 +33,8 @@ interface D1Database {
 
 interface WorkerEnv {
   DB: D1Database;
+  // Set through the Worker secret store; never place the value in wrangler.jsonc.
+  JWT_ACCESS_SECRET?: string;
   FIREBASE_PROJECT_ID?: string;
   FIREBASE_WEB_API_KEY?: string;
 }
