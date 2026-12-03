@@ -366,6 +366,171 @@ app.post('/db/prisma-otp-code-test', async (context) => {
 });
 
 
+// Exercises the canonical D1 User scalar model and SQLite constraints.
+app.post('/db/prisma-canonical-user-test', async (context) => {
+  const prisma = new PrismaClient({
+    adapter: new PrismaD1(context.env.DB as never),
+  });
+  const createdIds: string[] = [];
+
+  try {
+    const first = await prisma.user.create({
+      data: {
+        fullName: 'Canonical Worker User One',
+        email: 'canonical-user-one@example.invalid',
+        passwordHash: 'non-production-canonical-hash',
+      },
+    });
+    createdIds.push(first.id);
+    const second = await prisma.user.create({
+      data: {
+        fullName: 'Canonical Worker User Two',
+        email: 'canonical-user-two@example.invalid',
+        passwordHash: 'non-production-canonical-hash',
+      },
+    });
+    createdIds.push(second.id);
+
+    let duplicateEmailRejected = false;
+    try {
+      await prisma.user.create({
+        data: {
+          fullName: 'Duplicate Canonical User',
+          email: 'canonical-user-one@example.invalid',
+          passwordHash: 'non-production-canonical-hash',
+        },
+      });
+    } catch {
+      duplicateEmailRejected = true;
+    }
+
+    const updated = await prisma.user.update({
+      where: { id: first.id },
+      data: {
+        role: 'OWNER',
+        ownerRequestStatus: 'PENDING',
+        ownerRequestedAt: new Date('2026-12-01T00:00:00.000Z'),
+        isActive: false,
+        photoUrl: 'https://example.invalid/canonical-user.png',
+      },
+    });
+    const nullUniqueCount = await prisma.user.count({
+      where: { firebaseUid: null, phone: null },
+    });
+    const pendingCount = await prisma.user.count({
+      where: { ownerRequestStatus: 'PENDING' },
+    });
+
+    let invalidRoleRejected = false;
+    try {
+      await context.env.DB.prepare(
+        'INSERT INTO "User" ("id", "fullName", "email", "updatedAt", "passwordHash", "role") VALUES (?, ?, ?, ?, ?, ?)',
+      ).bind(
+        'canonical-invalid-role',
+        'Invalid Role',
+        'canonical-invalid-role@example.invalid',
+        '2026-12-03T00:00:00.000Z',
+        'fixture-hash',
+        'SUPERADMIN',
+      ).run();
+    } catch {
+      invalidRoleRejected = true;
+    }
+
+    let invalidOwnerStatusRejected = false;
+    try {
+      await context.env.DB.prepare(
+        'INSERT INTO "User" ("id", "fullName", "email", "updatedAt", "passwordHash", "ownerRequestStatus") VALUES (?, ?, ?, ?, ?, ?)',
+      ).bind(
+        'canonical-invalid-status',
+        'Invalid Status',
+        'canonical-invalid-status@example.invalid',
+        '2026-12-03T00:00:00.000Z',
+        'fixture-hash',
+        'UNKNOWN',
+      ).run();
+    } catch {
+      invalidOwnerStatusRejected = true;
+    }
+
+    let invalidBooleanRejected = false;
+    try {
+      await context.env.DB.prepare(
+        'INSERT INTO "User" ("id", "fullName", "email", "updatedAt", "passwordHash", "isActive") VALUES (?, ?, ?, ?, ?, ?)',
+      ).bind(
+        'canonical-invalid-boolean',
+        'Invalid Boolean',
+        'canonical-invalid-boolean@example.invalid',
+        '2026-12-03T00:00:00.000Z',
+        'fixture-hash',
+        2,
+      ).run();
+    } catch {
+      invalidBooleanRejected = true;
+    }
+
+    if (
+      !first.id ||
+      first.role !== 'USER' ||
+      first.ownerRequestStatus !== 'NONE' ||
+      first.isActive !== true ||
+      !(first.createdAt instanceof Date) ||
+      !(first.updatedAt instanceof Date) ||
+      first.deletedAt !== null ||
+      !duplicateEmailRejected ||
+      updated.role !== 'OWNER' ||
+      updated.ownerRequestStatus !== 'PENDING' ||
+      updated.isActive !== false ||
+      updated.photoUrl !== 'https://example.invalid/canonical-user.png' ||
+      nullUniqueCount !== 2 ||
+      pendingCount !== 1 ||
+      !invalidRoleRejected ||
+      !invalidOwnerStatusRejected ||
+      !invalidBooleanRejected
+    ) {
+      return context.json({
+        status: 'failed',
+        test: 'canonical-user-constraints',
+        diagnostics: {
+          duplicateEmailRejected,
+          nullUniqueCount,
+          pendingCount,
+          invalidRoleRejected,
+          invalidOwnerStatusRejected,
+          invalidBooleanRejected,
+        },
+      }, 500);
+    }
+
+    return context.json({
+      status: 'ok',
+      model: 'User',
+      uuidAndTimestampDefaults: 'verified',
+      roleAndOwnerStatusDefaults: 'verified',
+      nullableUniqueValues: 'verified',
+      emailUniqueConstraint: 'verified',
+      roleAndOwnerStatusUpdates: 'verified',
+      booleanUpdate: 'verified',
+      roleCheckConstraint: 'verified',
+      ownerStatusCheckConstraint: 'verified',
+      booleanCheckConstraint: 'verified',
+      ownerRequestStatusIndex: 'query-verified',
+    });
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      model: 'User',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 503);
+  } finally {
+    if (createdIds.length > 0) {
+      await prisma.user.deleteMany({ where: { id: { in: createdIds } } }).catch(() => undefined);
+    }
+    await prisma.$disconnect();
+  }
+});
+
+
 app.post('/db/prisma-user-scalars-test', async (context) => {
   const prisma = new PrismaClient({
     adapter: new PrismaD1(context.env.DB as never),
