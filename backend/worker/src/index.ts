@@ -3211,11 +3211,11 @@ app.post('/db/firebase-auth-middleware-test', async (context) => {
   }>();
   authProbe.use('*', createFirebaseAuthMiddleware<WorkerEnv>({
     verifyToken: async (token, options) => {
-      if (token !== 'synthetic-valid-token' || options.projectId !== 'rentitease-worker-fixture') {
+      if ((token !== 'synthetic-valid-token' && token !== 'synthetic-unknown-user-token') || options.projectId !== 'rentitease-worker-fixture') {
         throw new Error('Synthetic token rejected');
       }
       return {
-        uid: 'synthetic-firebase-uid',
+        uid: token === 'synthetic-valid-token' ? 'synthetic-firebase-uid' : 'unknown-firebase-uid',
         issuedAt: 1_800_000_000,
         expiresAt: 1_800_003_600,
       };
