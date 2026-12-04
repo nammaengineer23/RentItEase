@@ -93,7 +93,42 @@
         ]
       }
     ],
-    "note": "This describes tables created by the current Worker migration history, not a claim about any remote or live D1 database catalog."
+    "note": "This describes tables created by the current Worker migration history, not a claim about any remote or live D1 database catalog.",
+    "catalogExpectations": {
+      "Property": {
+        "columnCount": 50,
+        "indexes": [
+          "Property_dailyRentEnabled_idx",
+          "Property_transactionType_isAvailable_createdAt_idx",
+          "Property_transactionType_city_isAvailable_idx",
+          "Property_isVerified_isAvailable_createdAt_idx",
+          "Property_isVerified_isAvailable_city_createdAt_idx",
+          "Property_ownerId_createdAt_idx",
+          "Property_latitudeMicrodegrees_longitudeMicrodegrees_isVerified_isAvailable_idx"
+        ],
+        "foreignKeyCount": 1
+      },
+      "PropertyAmenity": {
+        "columnCount": 2,
+        "indexes": [],
+        "foreignKeyCount": 2
+      },
+      "PropertyTermsAcceptance": {
+        "columnCount": 5,
+        "indexes": [
+          "PropertyTermsAcceptance_propertyId_acceptedAt_idx",
+          "PropertyTermsAcceptance_ownerId_acceptedAt_idx"
+        ],
+        "foreignKeyCount": 2
+      },
+      "PropertyImage": {
+        "columnCount": 7,
+        "indexes": [
+          "PropertyImage_propertyId_displayOrder_idx"
+        ],
+        "foreignKeyCount": 1
+      }
+    }
   },
   "prismaPropertyDirectDependantsNotYetCreatedByCurrentWorkerMigrations": [
     "Booking",
