@@ -18,7 +18,6 @@ assert.equal(manifest.manifestVersion, 1);
 
 const workerModelBlocks = [...workerPrismaSchema.matchAll(/^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm)];
 const workerModelNames = new Set(workerModelBlocks.map((match) => match[1]));
-const workerEnumNames = new Set([...workerPrismaSchema.matchAll(/^enum\s+(\w+)\s*\{/gm)].map((match) => match[1]));
 for (const table of [
   manifest.currentD1PropertyGraph.parent.table,
   ...manifest.currentD1PropertyGraph.dependants.map((item) => item.table)
