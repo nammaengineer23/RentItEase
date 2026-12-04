@@ -100,6 +100,18 @@ for (const item of graph) {
       assert.equal(matchingIndexes.length, 1, `Expected exactly one unique index for ${item.table} constraint ${constraintName}`);
     }
   }
+  if (expected.checkConstraints?.length) {
+    const createSql = catalog.find((entry) => entry.type === "table" && entry.name === item.table)?.sql;
+    assert.ok(createSql, `Missing sqlite_master CREATE TABLE SQL for ${item.table}`);
+    const normalizeSql = (value) => String(value).replace(/\\s+/g, " ").toLowerCase();
+    const normalizedCreateSql = normalizeSql(createSql);
+    for (const fragment of expected.checkConstraints) {
+      assert.ok(
+        normalizedCreateSql.includes(normalizeSql(fragment)),
+        `Missing CHECK constraint fragment on ${item.table}: ${fragment}`
+      );
+    }
+  }
 }
 
 function normalizeAction(value) {
