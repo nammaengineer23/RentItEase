@@ -61,7 +61,15 @@ for (const table of propertyTables) {
     `SELECT json_group_array(json_object('seq', seq, 'name', name, 'unique', "unique", 'origin', origin, 'partial', partial)) AS rows FROM pragma_index_list('${table}')`,
     "rows"
   );
-  graph.push({ table, columns, foreignKeys, indexes });
+  const indexColumns = {};
+  for (const index of indexes) {
+    const details = jsonRows(
+      `SELECT json_group_array(json_object('seqno', seqno, 'cid', cid, 'name', name)) AS rows FROM pragma_index_info('${index.name}')`,
+      "rows"
+    ).sort((a, b) => a.seqno - b.seqno);
+    indexColumns[index.name] = details.map((column) => column.name);
+  }
+  graph.push({ table, columns, foreignKeys, indexes, indexColumns });
 }
 
 for (const item of graph) {
@@ -74,6 +82,22 @@ for (const item of graph) {
     .filter((name) => !name.startsWith("sqlite_autoindex_"))
     .sort();
   assert.deepEqual(namedIndexes, [...expected.indexes].sort(), `Named index inventory differs for ${item.table}`);
+  if (expected.indexColumns) {
+    for (const [name, columns] of Object.entries(expected.indexColumns)) {
+      assert.deepEqual(item.indexColumns[name], columns, `Index column/order mismatch for ${item.table}.${name}`);
+    }
+  }
+  if (expected.primaryKeyColumns) {
+    const primaryKey = item.columns.filter((column) => column.pk > 0).sort((a, b) => a.pk - b.pk).map((column) => column.name);
+    assert.deepEqual(primaryKey, expected.primaryKeyColumns, `Primary-key column/order mismatch for ${item.table}`);
+  }
+  if (expected.uniqueIndexes) {
+    for (const [name, columns] of Object.entries(expected.uniqueIndexes)) {
+      const uniqueIndex = item.indexes.find((index) => index.name === name && index.unique === 1);
+      assert.ok(uniqueIndex, `Missing unique index ${item.table}.${name}`);
+      assert.deepEqual(item.indexColumns[name], columns, `Unique-index column/order mismatch for ${item.table}.${name}`);
+    }
+  }
 }
 
 function normalizeAction(value) {
