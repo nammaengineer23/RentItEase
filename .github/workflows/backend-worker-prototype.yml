@@ -42,6 +42,72 @@ jobs:
         run: npm run check
       - name: Apply isolated Prisma probe migration to local D1
         run: npx wrangler d1 migrations apply rentitease-worker-prototype-local --local --force
+      - name: Verify Wrangler SQL migration failure rollback and retry on isolated local D1
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe_root="$(mktemp -d /tmp/rentitease-migration-runner.XXXXXX)"
+          probe_config="$probe_root/wrangler.jsonc"
+          probe_state="$probe_root/state"
+          probe_migrations="$probe_root/migrations"
+          mkdir -p "$probe_migrations"
+          trap 'rm -rf "$probe_root"' EXIT
+          cat > "$probe_config" <<'EOF'
+          {
+            "name": "rentitease-migration-runner-probe",
+            "compatibility_date": "2026-12-03",
+            "d1_databases": [{
+              "binding": "DB",
+              "database_name": "rentitease-migration-runner-probe-local",
+              "database_id": "00000000-0000-0000-0000-000000000099",
+              "migrations_dir": "migrations"
+            }]
+          }
+          EOF
+          cat > "$probe_migrations/0001_success.sql" <<'EOF'
+          CREATE TABLE migration_probe_parent (id INTEGER PRIMARY KEY, label TEXT NOT NULL UNIQUE);
+          CREATE TABLE migration_probe_child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES migration_probe_parent(id) ON DELETE CASCADE);
+          INSERT INTO migration_probe_parent (id, label) VALUES (1, 'parent-preserved');
+          INSERT INTO migration_probe_child (id, parent_id) VALUES (1, 1);
+          EOF
+          cat > "$probe_migrations/0002_failure.sql" <<'EOF'
+          CREATE TABLE migration_probe_partial_ddl (id INTEGER PRIMARY KEY, value TEXT NOT NULL);
+          INSERT INTO migration_probe_partial_ddl (id, value) VALUES (1, 'must-rollback');
+          INSERT INTO migration_probe_partial_ddl (id, value) VALUES (1, 'deliberate-failure');
+          EOF
+          if npx wrangler d1 migrations apply rentitease-migration-runner-probe-local --local --config "$probe_config" --persist-to "$probe_state" > "$probe_root/failed-apply.log" 2>&1; then
+            cat "$probe_root/failed-apply.log"
+            echo "Expected the deliberately invalid migration to fail"
+            exit 1
+          fi
+          cat "$probe_root/failed-apply.log"
+          npx wrangler d1 execute rentitease-migration-runner-probe-local --local --config "$probe_config" --persist-to "$probe_state" --command "SELECT name FROM d1_migrations ORDER BY name; SELECT COUNT(*) AS parent_count FROM migration_probe_parent; SELECT COUNT(*) AS child_count FROM migration_probe_child; SELECT COUNT(*) AS partial_table_count FROM sqlite_master WHERE type='table' AND name='migration_probe_partial_ddl';" > "$probe_root/after-failure.log"
+          cat "$probe_root/after-failure.log"
+          grep -q '0001_success.sql' "$probe_root/after-failure.log"
+          if grep -q '0002_failure.sql' "$probe_root/after-failure.log"; then
+            echo "Failed migration was incorrectly recorded as applied"
+            exit 1
+          fi
+          grep -q 'parent_count.*1\|1.*parent_count' "$probe_root/after-failure.log"
+          grep -q 'child_count.*1\|1.*child_count' "$probe_root/after-failure.log"
+          grep -q 'partial_table_count.*0\|0.*partial_table_count' "$probe_root/after-failure.log"
+          cat > "$probe_migrations/0002_failure.sql" <<'EOF'
+          CREATE TABLE migration_probe_partial_ddl (id INTEGER PRIMARY KEY, value TEXT NOT NULL);
+          INSERT INTO migration_probe_partial_ddl (id, value) VALUES (1, 'retry-succeeded');
+          EOF
+          npx wrangler d1 migrations apply rentitease-migration-runner-probe-local --local --config "$probe_config" --persist-to "$probe_state" > "$probe_root/retry.log" 2>&1
+          cat "$probe_root/retry.log"
+          npx wrangler d1 migrations apply rentitease-migration-runner-probe-local --local --config "$probe_config" --persist-to "$probe_state" > "$probe_root/idempotent.log" 2>&1
+          cat "$probe_root/idempotent.log"
+          npx wrangler d1 execute rentitease-migration-runner-probe-local --local --config "$probe_config" --persist-to "$probe_state" --command "SELECT name FROM d1_migrations ORDER BY name; SELECT COUNT(*) AS parent_count FROM migration_probe_parent; SELECT COUNT(*) AS child_count FROM migration_probe_child; SELECT COUNT(*) AS retry_row_count FROM migration_probe_partial_ddl WHERE value='retry-succeeded'; PRAGMA foreign_key_check;" > "$probe_root/final-state.log"
+          cat "$probe_root/final-state.log"
+          grep -q '0001_success.sql' "$probe_root/final-state.log"
+          grep -q '0002_failure.sql' "$probe_root/final-state.log"
+          grep -q 'parent_count.*1\|1.*parent_count' "$probe_root/final-state.log"
+          grep -q 'child_count.*1\|1.*child_count' "$probe_root/final-state.log"
+          grep -q 'retry_row_count.*1\|1.*retry_row_count' "$probe_root/final-state.log"
+          grep -q 'No migrations to apply' "$probe_root/idempotent.log"
+          echo "Wrangler migration runner rollback, failed-history exclusion, retry, and idempotency verified on isolated synthetic D1."
       - name: Start local Worker and verify health and Prisma D1 query
         shell: bash
         run: |
