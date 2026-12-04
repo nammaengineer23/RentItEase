@@ -7,7 +7,8 @@
     "dev": "wrangler dev --local",
     "prisma:generate": "prisma generate --schema prisma/schema.prisma",
     "prisma:validate": "prisma validate --schema prisma/schema.prisma",
-    "check": "npm run prisma:validate && npm run prisma:generate && wrangler deploy --dry-run --outdir=dist"
+    "check": "npm run prisma:validate && npm run schema:parity && npm run prisma:generate && wrangler deploy --dry-run --outdir=dist",
+    "schema:parity": "node scripts/verify-property-parity-manifest.mjs"
   },
   "dependencies": {
     "@prisma/adapter-d1": "6.19.3",
