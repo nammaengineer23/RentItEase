@@ -67,7 +67,7 @@ for (const table of propertyTables) {
 for (const item of graph) {
   const expected = manifest.currentD1PropertyGraph.catalogExpectations?.[item.table];
   assert.ok(expected, `Missing catalog expectations for ${item.table}`);
-  assert.equal(item.columns.length, expected.columnCount, `Unexpected column count for ${item.table}`);
+  assert.deepEqual(item.columns.map((column) => column.name), expected.columns, `Column order/name inventory differs for ${item.table}`);
   assert.equal(item.foreignKeys.length, expected.foreignKeyCount, `Unexpected foreign-key count for ${item.table}`);
   const namedIndexes = item.indexes
     .map((index) => index.name)
