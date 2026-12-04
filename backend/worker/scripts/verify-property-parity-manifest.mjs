@@ -23,13 +23,13 @@ for (const model of dependencyModels) {
 }
 const actualDependencyEdges = [];
 for (const model of modelBlocks.filter((item) => dependencyModels.has(item[1]))) {
-  for (const line of model[2].split("\\n")) {
-    const field = line.match(/^\\s*(\\w+)\\s+([\\w]+)\\??\\s+@relation/);
-    const relation = line.match(/@relation(?:\\("([^"]+)"\\))?\\((.*)\\)/);
+  for (const line of model[2].split("\n")) {
+    const field = line.match(/^\s*(\w+)\s+([\w]+)\??\s+@relation/);
+    const relation = line.match(/@relation(?:\("([^"]+)"\))?\((.*)\)/);
     if (!field || !relation) continue;
     const args = relation[2];
-    const fields = args.match(/fields:\\s*\\[([^\\]]+)\\]/)?.[1]?.replace(/\\s/g, "").split(",") ?? [];
-    const references = args.match(/references:\\s*\\[([^\\]]+)\\]/)?.[1]?.replace(/\\s/g, "").split(",") ?? [];
+    const fields = args.match(/fields:\s*\[([^\]]+)\]/)?.[1]?.replace(/\s/g, "").split(",") ?? [];
+    const references = args.match(/references:\s*\[([^\]]+)\]/)?.[1]?.replace(/\s/g, "").split(",") ?? [];
     if (!fields.length || !references.length) continue;
     actualDependencyEdges.push({
       model: model[1],
@@ -38,8 +38,8 @@ for (const model of modelBlocks.filter((item) => dependencyModels.has(item[1])))
       relationName: relation[1] ?? null,
       fields,
       references,
-      onDelete: args.match(/onDelete:\\s*(\\w+)/)?.[1] ?? "DEFAULT",
-      onUpdate: args.match(/onUpdate:\\s*(\\w+)/)?.[1] ?? "DEFAULT"
+      onDelete: args.match(/onDelete:\s*(\w+)/)?.[1] ?? "DEFAULT",
+      onUpdate: args.match(/onUpdate:\s*(\w+)/)?.[1] ?? "DEFAULT"
     });
   }
 }
