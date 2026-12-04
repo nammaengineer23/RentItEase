@@ -319,3 +319,33 @@ earlier rename/drop probe, but it is not a production migration guarantee.
 
 Do not treat this experiment as authorization to author or apply the actual
 Property rebuild migration. Keep the existing migration design gate in force.
+
+
+### Empirical Wrangler migration-runner failure/retry result (2026-12-04)
+
+The Worker Prototype CI also runs an isolated Wrangler 4.169.1 migration-runner
+experiment using a temporary config, temporary migrations directory and a
+separate local D1 persistence directory. It does not use the Worker prototype
+database or any remote D1 database.
+
+The experiment applies a successful synthetic parent/child migration, then
+attempts a second migration that creates a table and deliberately violates a
+primary key. CI verifies that the failing migration is not recorded in
+`d1_migrations`, the earlier parent/child data remains, and the table created
+by the failed migration is absent. It then replaces the deliberately failing
+fixture with a corrected migration, retries it, applies migrations a second
+time, and verifies the retry row exists, both migrations are recorded, the
+second apply reports no migrations to apply, and `PRAGMA foreign_key_check`
+is clean.
+
+The Worker Prototype workflow completed successfully on
+`87d4e985a3392aaa475c2a54b8e53967ab66e746`, including this migration-runner
+step. This supports the tested local Wrangler migration-runner behavior:
+failed migration DDL/data changes were rolled back, the failed migration was
+not marked applied, a corrected migration could be retried, and a subsequent
+apply was a no-op.
+
+This remains a bounded local experiment. It does not simulate process
+termination, runner crash between SQL completion and history recording,
+network ambiguity, remote D1 behavior, concurrent writes, or restoration from
+backup. It also does not make a real Property migration safe by itself.
