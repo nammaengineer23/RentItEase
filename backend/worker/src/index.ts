@@ -4711,7 +4711,12 @@ app.post('/db/property-graph-shadow-rebuild-test', async (context) => {
     `rt_pg_terms_property_accepted_${suffix}`,
     `rt_pg_image_property_order_${suffix}`,
   ];
-  const tables = [
+
+  const shadowIndexNames = [
+    `rt_pg_property_owner_created_new_${suffix}`,
+    `rt_pg_terms_property_accepted_new_${suffix}`,
+    `rt_pg_image_property_order_new_${suffix}`,
+  ];  const tables = [
     names.amenityLink, names.terms, names.image,
     names.amenityLinkNew, names.termsNew, names.imageNew,
     names.property, names.propertyNew, names.user, names.amenity,
@@ -4813,9 +4818,9 @@ app.post('/db/property-graph-shadow-rebuild-test', async (context) => {
     await db.prepare(`INSERT INTO "${names.imageNew}" SELECT * FROM "${names.image}"`).run();
 
     // Recreate indexes against shadow tables before the swap.
-    await db.prepare(`CREATE INDEX "${indexNames[0]}" ON "${names.propertyNew}"("ownerId","createdAt")`).run();
-    await db.prepare(`CREATE INDEX "${indexNames[1]}" ON "${names.termsNew}"("propertyId","acceptedAt")`).run();
-    await db.prepare(`CREATE INDEX "${indexNames[2]}" ON "${names.imageNew}"("propertyId","displayOrder")`).run();
+    await db.prepare(`CREATE INDEX "${shadowIndexNames[0]}" ON "${names.propertyNew}"("ownerId","createdAt")`).run();
+    await db.prepare(`CREATE INDEX "${shadowIndexNames[1]}" ON "${names.termsNew}"("propertyId","acceptedAt")`).run();
+    await db.prepare(`CREATE INDEX "${shadowIndexNames[2]}" ON "${names.imageNew}"("propertyId","displayOrder")`).run();
 
     const beforeCounts = await Promise.all([
       db.prepare(`SELECT COUNT(*) AS count FROM "${names.propertyNew}"`).first<{count:number}>(),
@@ -4833,6 +4838,14 @@ app.post('/db/property-graph-shadow-rebuild-test', async (context) => {
     await db.prepare(`ALTER TABLE "${names.amenityLinkNew}" RENAME TO "${names.amenityLink}"`).run();
     await db.prepare(`ALTER TABLE "${names.termsNew}" RENAME TO "${names.terms}"`).run();
     await db.prepare(`ALTER TABLE "${names.imageNew}" RENAME TO "${names.image}"`).run();
+    // Drop temporary index names and recreate canonical indexes after old
+    // indexes have disappeared with their original tables.
+    for (const index of shadowIndexNames) {
+      await db.prepare(`DROP INDEX "${index}"`).run();
+    }
+    await db.prepare(`CREATE INDEX "${indexNames[0]}" ON "${names.property}"("ownerId","createdAt")`).run();
+    await db.prepare(`CREATE INDEX "${indexNames[1]}" ON "${names.terms}"("propertyId","acceptedAt")`).run();
+    await db.prepare(`CREATE INDEX "${indexNames[2]}" ON "${names.image}"("propertyId","displayOrder")`).run();
 
     const property = await db.prepare(`SELECT "title","pricePaise","transactionType","ownerId","latitudeMicrodegrees","schemaMarker" FROM "${names.property}" WHERE "id"=?`).bind(ids.property).first<{title:string;pricePaise:number;transactionType:string;ownerId:string;latitudeMicrodegrees:number;schemaMarker:string|null}>();
     const terms = await db.prepare(`SELECT "id","termsVersion","acceptedAt" FROM "${names.terms}" WHERE "propertyId"=? ORDER BY "acceptedAt"`).bind(ids.property).all<{id:string;termsVersion:string;acceptedAt:string}>();
@@ -4894,7 +4907,7 @@ app.post('/db/property-graph-shadow-rebuild-test', async (context) => {
     for (const table of tables) {
       await db.prepare(`DROP TABLE IF EXISTS "${table}"`).run().catch(() => undefined);
     }
-    for (const index of indexNames) {
+    for (const index of [...indexNames, ...shadowIndexNames]) {
       await db.prepare(`DROP INDEX IF EXISTS "${index}"`).run().catch(() => undefined);
     }
   }
