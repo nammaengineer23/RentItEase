@@ -4559,3 +4559,117 @@ app.post('/db/foreign-key-shadow-rebuild-test', async (context) => {
     }
   }
 });
+
+
+// Verifies whether a failed D1 batch rolls back each destructive stage of the
+// synthetic shadow-graph rebuild, including DDL. This never touches app tables.
+app.post('/db/foreign-key-shadow-rebuild-rollback-test', async (context) => {
+  const db = context.env.DB;
+  const stages = [
+    'drop-child-a',
+    'drop-child-b',
+    'drop-parent',
+    'rename-parent',
+    'rename-child-a',
+    'rename-child-b',
+  ] as const;
+  const outcomes: Array<{ stage: string; batchFailed: boolean; originalsRestored: boolean; foreignKeyCheckClean: boolean }> = [];
+
+  for ( (const stage of stages) ) {
+    const suffix = crypto.randomUUID().replace(/-/g, '');
+    const parent = `rt_rb_parent_${suffix}`;
+    const shadowParent = `rt_rb_parent_new_${suffix}`;
+    const external = `rt_rb_external_${suffix}`;
+    const childA = `rt_rb_child_a_${suffix}`;
+    const childB = `rt_rb_child_b_${suffix}`;
+    const shadowA = `rt_rb_child_a_new_${suffix}`;
+    const shadowB = `rt_rb_child_b_new_${suffix}`;
+    const sentinel = `rt_rb_sentinel_${suffix}`;
+    const parentId = `parent-${suffix}`;
+    const childAId = `a-${suffix}`;
+    const childBId = `b-${suffix}`;
+    let setupComplete = false;
+
+    try {
+      const fkState = await db.prepare('PRAGMA foreign_keys').first<{ foreign_keys: number }>();
+      if (fkState?.foreign_keys !== 1) throw new Error('Foreign-key enforcement is not enabled');
+
+      await db.prepare(`CREATE TABLE "${external}" ("id" TEXT PRIMARY KEY NOT NULL)`).run();
+      await db.prepare(`CREATE TABLE "${parent}" ("id" TEXT PRIMARY KEY NOT NULL, "externalId" TEXT NOT NULL, FOREIGN KEY ("externalId") REFERENCES "${external}"("id") ON DELETE CASCADE ON UPDATE CASCADE)`).run();
+      await db.prepare(`CREATE TABLE "${childA}" ("id" TEXT PRIMARY KEY NOT NULL, "parentId" TEXT NOT NULL, FOREIGN KEY ("parentId") REFERENCES "${parent}"("id") ON DELETE CASCADE ON UPDATE CASCADE)`).run();
+      await db.prepare(`CREATE TABLE "${childB}" ("id" TEXT PRIMARY KEY NOT NULL, "parentId" TEXT NOT NULL, FOREIGN KEY ("parentId") REFERENCES "${parent}"("id") ON DELETE CASCADE ON UPDATE CASCADE)`).run();
+      await db.prepare(`CREATE TABLE "${shadowParent}" ("id" TEXT PRIMARY KEY NOT NULL, "externalId" TEXT NOT NULL, "newField" TEXT, FOREIGN KEY ("externalId") REFERENCES "${external}"("id") ON DELETE CASCADE ON UPDATE CASCADE)`).run();
+      await db.prepare(`CREATE TABLE "${shadowA}" ("id" TEXT PRIMARY KEY NOT NULL, "parentId" TEXT NOT NULL, FOREIGN KEY ("parentId") REFERENCES "${shadowParent}"("id") ON DELETE CASCADE ON UPDATE CASCADE)`).run();
+      await db.prepare(`CREATE TABLE "${shadowB}" ("id" TEXT PRIMARY KEY NOT NULL, "parentId" TEXT NOT NULL, FOREIGN KEY ("parentId") REFERENCES "${shadowParent}"("id") ON DELETE CASCADE ON UPDATE CASCADE)`).run();
+      await db.prepare(`CREATE TABLE "${sentinel}" ("id" TEXT PRIMARY KEY NOT NULL)`).run();
+      await db.prepare(`INSERT INTO "${external}" VALUES (?)`).bind(`external-${suffix}`).run();
+      await db.prepare(`INSERT INTO "${parent}" VALUES (?, ?)`).bind(parentId, `external-${suffix}`).run();
+      await db.prepare(`INSERT INTO "${childA}" VALUES (?, ?)`).bind(childAId, parentId).run();
+      await db.prepare(`INSERT INTO "${childB}" VALUES (?, ?)`).bind(childBId, parentId).run();
+      await db.prepare(`INSERT INTO "${shadowParent}" SELECT "id", "externalId", NULL FROM "${parent}"`).run();
+      await db.prepare(`INSERT INTO "${shadowA}" SELECT * FROM "${childA}"`).run();
+      await db.prepare(`INSERT INTO "${shadowB}" SELECT * FROM "${childB}"`).run();
+      await db.prepare(`INSERT INTO "${sentinel}" VALUES ('duplicate')`).run();
+      setupComplete = true;
+
+      const destructive = [
+        db.prepare(`DROP TABLE "${childA}"`),
+        db.prepare(`DROP TABLE "${childB}"`),
+        db.prepare(`DROP TABLE "${parent}"`),
+        db.prepare(`ALTER TABLE "${shadowParent}" RENAME TO "${parent}"`),
+        db.prepare(`ALTER TABLE "${shadowA}" RENAME TO "${childA}"`),
+        db.prepare(`ALTER TABLE "${shadowB}" RENAME TO "${childB}"`),
+      ];
+      const failAfter = stages.indexOf(stage);
+      const batchStatements = [
+        ...destructive.slice(0, failAfter + 1),
+        db.prepare(`INSERT INTO "${sentinel}" VALUES ('duplicate')`),
+        ...destructive.slice(failAfter + 1),
+      ];
+      let batchFailed = false;
+      try {
+        await db.batch(batchStatements);
+      } catch {
+        batchFailed = true;
+      }
+
+      const originalParent = await db.prepare(`SELECT COUNT(*) AS count FROM "${parent}" WHERE "id" = ?`).bind(parentId).first<{ count: number }>();
+      const originalA = await db.prepare(`SELECT COUNT(*) AS count FROM "${childA}" WHERE "id" = ? AND "parentId" = ?`).bind(childAId, parentId).first<{ count: number }>();
+      const originalB = await db.prepare(`SELECT COUNT(*) AS count FROM "${childB}" WHERE "id" = ? AND "parentId" = ?`).bind(childBId, parentId).first<{ count: number }>();
+      const fkA = await db.prepare(`PRAGMA foreign_key_list("${childA}")`).all<{ table: string }>();
+      const fkB = await db.prepare(`PRAGMA foreign_key_list("${childB}")`).all<{ table: string }>();
+      const fkCheck = await db.prepare('PRAGMA foreign_key_check').all<Record<string, unknown>>();
+      const originalsRestored = originalParent?.count === 1 && originalA?.count === 1 && originalB?.count === 1 &&
+        fkA.results?.some((row) => row.table === parent) === true &&
+        fkB.results?.some((row) => row.table === parent) === true;
+      const foreignKeyCheckClean = (fkCheck.results?.length ?? 0) === 0;
+      outcomes.push({ stage, batchFailed, originalsRestored, foreignKeyCheckClean });
+      if (!batchFailed || !originalsRestored || !foreignKeyCheckClean) {
+        throw new Error(`Rollback invariant failed at ${stage}: ${JSON.stringify(outcomes[outcomes.length - 1])}`);
+      }
+    } finally {
+      if (setupComplete) {
+        for (const table of [childA, childB, shadowA, shadowB, parent, shadowParent, external, sentinel]) {
+          await db.prepare(`DROP TABLE IF EXISTS "${table}"`).run().catch(() => undefined);
+        }
+      } else {
+        for (const table of [childA, childB, shadowA, shadowB, parent, shadowParent, external, sentinel]) {
+          await db.prepare(`DROP TABLE IF EXISTS "${table}"`).run().catch(() => undefined);
+        }
+      }
+    }
+  }
+
+  const verified = outcomes.length === stages.length && outcomes.every((item) =>
+    item.batchFailed && item.originalsRestored && item.foreignKeyCheckClean
+  );
+  return context.json({
+    status: verified ? 'ok' : 'failed',
+    test: 'd1-foreign-key-shadow-rebuild-batch-rollback',
+    failureStagesTested: outcomes.length,
+    allDestructiveStagesRolledBack: verified,
+    outcomes,
+    syntheticTablesOnly: true,
+    verified,
+  }, verified ? 200 : 500);
+});
