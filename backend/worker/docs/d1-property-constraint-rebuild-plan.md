@@ -260,3 +260,62 @@ D1 batch semantics, unique/index preservation, and injected failures before
 any migration file is authored. A test must compare every synthetic row and
 run `PRAGMA foreign_key_check` after the operation. The production Property
 tables and migrations remain untouched.
+
+
+## Empirical local D1 shadow-graph and batch-rollback results (2026-12-04)
+
+The Wrangler 4.169.1 local-D1 Worker CI probe
+`d1-foreign-key-shadow-graph-rebuild` successfully exercised the candidate
+sequence against uniquely named synthetic tables with
+`PRAGMA foreign_keys = 1`:
+
+- Built a replacement parent and two replacement children while the original
+  graph remained intact.
+- Preserved a parent-to-external FK and a child-to-external/shared-parent FK.
+- Copied and checked all synthetic parent and child rows.
+- Dropped original child tables before the original parent.
+- Renamed the replacement parent and children to their canonical names.
+- Verified the final FK targets and CASCADE actions with
+  `PRAGMA foreign_key_list`.
+- Verified `PRAGMA foreign_key_check` returned no violations and the shared
+  external parent row remained present.
+
+The follow-on probe
+`d1-foreign-key-shadow-rebuild-batch-rollback` injected a deliberate duplicate
+primary-key insert failure inside one D1 `batch()` after each of these six
+destructive stages: drop child A, drop child B, drop old parent, rename new
+parent, rename child A, and rename child B. In all six cases, D1 rejected the
+batch, restored the original parent and both child rows, restored the original
+child-to-parent FK targets, and left `PRAGMA foreign_key_check` clean.
+
+The Worker Prototype CI run on commit
+`87d4e985a3392aaa475c2a54b8e53967ab66e746` passed the six-stage assertions.
+Backend CI, Flutter Fast Check and CI/CD Configuration Audit also passed on
+that commit. All test tables were synthetic; the probe's cleanup drops them.
+No Property tables, D1 remote databases, migrations, R2 objects or application
+data were touched.
+
+**Evidence-supported conclusion:** for the tested local Wrangler/D1 runtime,
+the candidate shadow dependency-graph rebuild sequence can preserve the
+synthetic graph, and the tested D1 batch rolls back the tested DDL operations
+when a later statement fails. This is materially stronger evidence than the
+earlier rename/drop probe, but it is not a production migration guarantee.
+
+**Remaining limitations before authoring a Property migration:**
+
+- The fixture is deliberately small. It does not yet reproduce every Property
+  column, constraint, index, trigger, dependent row volume or actual schema
+  introspection result.
+- It does not test a Wrangler SQL migration file's own execution/recording
+  behavior, interruption outside a single `batch()`, worker/process crash,
+  timeout, concurrent application writes, backup restoration or recovery after
+  an ambiguous client/network failure.
+- It does not establish safe D1 deployment/remote behavior or prove parity with
+  every D1 runtime version.
+- A future migration still needs full schema inventory, row-count and
+  row-value comparisons, index/unique checks, FK checks, backup/export and
+  concurrency/write-freeze strategy, plus a disposable end-to-end migration
+  runner test.
+
+Do not treat this experiment as authorization to author or apply the actual
+Property rebuild migration. Keep the existing migration design gate in force.
