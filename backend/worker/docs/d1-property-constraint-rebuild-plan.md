@@ -349,3 +349,41 @@ This remains a bounded local experiment. It does not simulate process
 termination, runner crash between SQL completion and history recording,
 network ambiguity, remote D1 behavior, concurrent writes, or restoration from
 backup. It also does not make a real Property migration safe by itself.
+
+
+### Property-shaped dependency graph probe result (2026-12-04)
+
+The Worker Prototype CI passed the synthetic
+`d1-property-shaped-shadow-dependency-graph-rebuild` probe on commit
+`156d6a03f7a9333f63b6f2aa98728d1065bb3639`. The fixture represents the
+dependency patterns relevant to Property migration design; it is intentionally
+not a generated copy of the complete current Prisma schema.
+
+The fixture included:
+- A Property-like parent row with owner FK to an external/shared User table,
+  numeric price, transaction type CHECK, availability, timestamps and a
+  coordinate value.
+- A Property/Amenity join table with composite primary key and CASCADE FKs to
+  both Property and shared Amenity.
+- Two terms-acceptance history rows for distinct terms versions and timestamps,
+  with Property and User FKs.
+- Two image metadata rows containing private R2-style object keys, primary
+  flags, display order and section CHECK values.
+- Three indexes across the Property, acceptance and image tables.
+
+The probe copied the graph into replacement tables, added a nullable schema
+marker to the replacement Property table, removed dependent originals before
+the old Property parent, swapped the replacement tables into canonical names,
+and verified row values, amenity linkage, both acceptance records, both
+private object keys, all three indexes, shared User/Amenity parent rows, FK
+targets and CASCADE actions. `PRAGMA foreign_key_check` returned no violations.
+CI captured the result as `verified: true`.
+
+This validates a representative dependency pattern and the mechanics of the
+tested local D1 rebuild. It does **not** claim parity with the actual current
+RentItEase Prisma Property schema: the fixture is hand-authored, has only one
+row per graph edge except the two history/image rows, and does not include every
+real Property relation, enum, unique constraint, trigger, index, or production
+data distribution. Before a real migration design can be approved, the
+candidate schema must be generated from and reconciled against the exact Prisma
+schema/migration history, including all dependent models and relation actions.
