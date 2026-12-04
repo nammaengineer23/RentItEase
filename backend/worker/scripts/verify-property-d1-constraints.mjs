@@ -14,6 +14,26 @@ function execute(sql) {
     "wrangler", "d1", "execute", database, "--local", "--command", sql
   ], { cwd: workerRoot, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 4 * 1024 * 1024 });
 }
+function queryJsonRows(sql, field) {
+  const stdout = execFileSync("npx", [
+    "wrangler", "d1", "execute", database, "--local", "--json", "--command", sql
+  ], { cwd: workerRoot, encoding: "utf8", maxBuffer: 4 * 1024 * 1024 });
+  const parsed = JSON.parse(stdout);
+  const collect = (value, output = []) => {
+    if (Array.isArray(value)) {
+      if (value.length && value.every((item) => item && typeof item === "object" && !Array.isArray(item))) output.push(...value);
+      for (const item of value) collect(item, output);
+    } else if (value && typeof value === "object") {
+      for (const child of Object.values(value)) collect(child, output);
+    }
+    return output;
+  };
+  const rows = collect(parsed);
+  const encoded = rows.find((row) => typeof row[field] === "string")?.[field];
+  assert.equal(typeof encoded, "string", `Expected JSON result field '${field}' for SQL: ${sql}`);
+  return JSON.parse(encoded);
+}
+
 function expectConstraintFailure(label, sql) {
   let failed = false;
   try {
@@ -43,12 +63,52 @@ function propertyInsert(id, overrides = {}) {
 execute(`INSERT INTO "User" ("id","fullName","email","updatedAt","passwordHash") VALUES ('${userId}','Parity Fixture','${userId}@example.invalid','2026-12-04T00:00:00.000Z','synthetic-only')`);
 try {
   execute(propertyInsert(propertyId));
+  const propertyDefaults = queryJsonRows(
+    `SELECT json_group_array(json_object(
+      'transactionType', "transactionType",
+      'documentReviewStatus', "documentReviewStatus",
+      'priceNegotiable', "priceNegotiable",
+      'dailyRentEnabled', "dailyRentEnabled",
+      'balconies', "balconies",
+      'floor', "floor",
+      'totalFloors', "totalFloors",
+      'parking', "parking",
+      'petFriendly', "petFriendly",
+      'isAvailable', "isAvailable",
+      'isVerified', "isVerified",
+      'lifecycleStatus', "lifecycleStatus",
+      'displayOrder', "displayOrder",
+      'viewCount', "viewCount"
+    )) AS rows FROM "Property" WHERE "id" = '${propertyId}'`,
+    "rows"
+  );
+  assert.deepEqual(propertyDefaults, [{
+    transactionType: "RENT",
+    documentReviewStatus: "NOT_SUBMITTED",
+    priceNegotiable: 0,
+    dailyRentEnabled: 0,
+    balconies: 0,
+    floor: 0,
+    totalFloors: 0,
+    parking: 0,
+    petFriendly: 0,
+    isAvailable: 1,
+    isVerified: 0,
+    lifecycleStatus: "DRAFT",
+    displayOrder: 0,
+    viewCount: 0
+  }], "Property database defaults differ from the canonical D1 contract");
   expectConstraintFailure("invalid Property transactionType", propertyInsert(`${propertyId}-bad-type`, { transactionType: "NOT_A_TRANSACTION" }));
   expectConstraintFailure("Property pricePaise upper bound", propertyInsert(`${propertyId}-bad-price`, { pricePaise: 10000000000 }));
   expectConstraintFailure("Property latitudeMicrodegrees upper bound", propertyInsert(`${propertyId}-bad-latitude`, { latitudeMicrodegrees: 90000001 }));
   expectConstraintFailure("Property owner foreign key", propertyInsert(`${propertyId}-bad-owner`, { ownerId: "missing-user-fixture" }));
 
   execute(`INSERT INTO "PropertyImage" ("id","objectKey","propertyId") VALUES ('${propertyId}-image','${objectKey}','${propertyId}')`);
+  const imageDefaults = queryJsonRows(
+    `SELECT json_group_array(json_object('isPrimary', "isPrimary", 'displayOrder', "displayOrder", 'section', "section")) AS rows FROM "PropertyImage" WHERE "id" = '${propertyId}-image'`,
+    "rows"
+  );
+  assert.deepEqual(imageDefaults, [{ isPrimary: 0, displayOrder: 0, section: "OTHER" }], "PropertyImage database defaults differ from the canonical D1 contract");
   expectConstraintFailure(
     "PropertyImage section enum",
     `INSERT INTO "PropertyImage" ("id","objectKey","propertyId","section") VALUES ('${propertyId}-bad-section','properties/parity/bad-section.webp','${propertyId}','NOT_A_SECTION')`
@@ -67,7 +127,8 @@ try {
       "Property latitudeMicrodegrees upper bound",
       "Property owner foreign key",
       "PropertyImage section enum",
-      "PropertyImage unique objectKey"
+      "PropertyImage unique objectKey",
+      "Property and PropertyImage database defaults"
     ]
   }, null, 2));
 } finally {
