@@ -28,7 +28,7 @@ for (const table of [
   const prismaColumns = model[2].split("\n").flatMap((line) => {
     const field = line.match(/^\s*(\w+)\s+([\w]+)(?:\?)?(?:\s|$)/);
     if (!field || field[1].startsWith("@@")) return [];
-    if (workerModelNames.has(field[2]) || workerEnumNames.has(field[2])) return [];
+    if (workerModelNames.has(field[2])) return [];
     return [field[1]];
   });
   const expectedColumns = manifest.currentD1PropertyGraph.catalogExpectations[table].columns;
