@@ -103,7 +103,7 @@ for (const item of graph) {
   if (expected.checkConstraints?.length) {
     const createSql = catalog.find((entry) => entry.type === "table" && entry.name === item.table)?.sql;
     assert.ok(createSql, `Missing sqlite_master CREATE TABLE SQL for ${item.table}`);
-    const normalizeSql = (value) => String(value).replace(/\\s+/g, " ").toLowerCase();
+    const normalizeSql = (value) => String(value).replace(/\s+/g, " ").toLowerCase();
     const normalizedCreateSql = normalizeSql(createSql);
     for (const fragment of expected.checkConstraints) {
       assert.ok(
