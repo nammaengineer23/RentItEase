@@ -158,13 +158,53 @@
           "viewCount",
           "videoUrl",
           "videoPublicId"
-        ]
+        ],
+        "indexColumns": {
+          "Property_dailyRentEnabled_idx": [
+            "dailyRentEnabled"
+          ],
+          "Property_transactionType_isAvailable_createdAt_idx": [
+            "transactionType",
+            "isAvailable",
+            "createdAt"
+          ],
+          "Property_transactionType_city_isAvailable_idx": [
+            "transactionType",
+            "city",
+            "isAvailable"
+          ],
+          "Property_isVerified_isAvailable_createdAt_idx": [
+            "isVerified",
+            "isAvailable",
+            "createdAt"
+          ],
+          "Property_isVerified_isAvailable_city_createdAt_idx": [
+            "isVerified",
+            "isAvailable",
+            "city",
+            "createdAt"
+          ],
+          "Property_ownerId_createdAt_idx": [
+            "ownerId",
+            "createdAt"
+          ],
+          "Property_latitudeMicrodegrees_longitudeMicrodegrees_isVerified_isAvailable_idx": [
+            "latitudeMicrodegrees",
+            "longitudeMicrodegrees",
+            "isVerified",
+            "isAvailable"
+          ]
+        }
       },
       "PropertyAmenity": {
         "columnCount": 2,
         "indexes": [],
         "foreignKeyCount": 2,
         "columns": [
+          "propertyId",
+          "amenityId"
+        ],
+        "primaryKeyColumns": [
           "propertyId",
           "amenityId"
         ]
@@ -182,7 +222,17 @@
           "ownerId",
           "termsVersion",
           "acceptedAt"
-        ]
+        ],
+        "indexColumns": {
+          "PropertyTermsAcceptance_propertyId_acceptedAt_idx": [
+            "propertyId",
+            "acceptedAt"
+          ],
+          "PropertyTermsAcceptance_ownerId_acceptedAt_idx": [
+            "ownerId",
+            "acceptedAt"
+          ]
+        }
       },
       "PropertyImage": {
         "columnCount": 7,
@@ -198,7 +248,18 @@
           "propertyId",
           "createdAt",
           "section"
-        ]
+        ],
+        "indexColumns": {
+          "PropertyImage_propertyId_displayOrder_idx": [
+            "propertyId",
+            "displayOrder"
+          ]
+        },
+        "uniqueIndexes": {
+          "PropertyImage_objectKey_key": [
+            "objectKey"
+          ]
+        }
       }
     }
   },
