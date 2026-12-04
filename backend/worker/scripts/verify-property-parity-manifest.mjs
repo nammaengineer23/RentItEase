@@ -7,6 +7,7 @@ const backendRoot = path.resolve(workerRoot, "..");
 const manifestPath = path.join(workerRoot, "docs/d1-prisma-property-parity-manifest.json");
 const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
 const prismaSchema = await readFile(path.join(backendRoot, "prisma/schema.prisma"), "utf8");
+const workerPrismaSchema = await readFile(path.join(workerRoot, "prisma/schema.prisma"), "utf8");
 const migrationDir = path.join(workerRoot, "migrations");
 const migrationFiles = (await readdir(migrationDir)).filter((name) => name.endsWith(".sql")).sort();
 const migrationSql = await Promise.all(migrationFiles.map((name) => readFile(path.join(migrationDir, name), "utf8")));
@@ -15,6 +16,24 @@ const allMigrationSql = migrationSql.join("\n");
 assert.equal(manifest.status, "prototype_inventory_not_migration_approval");
 assert.equal(manifest.manifestVersion, 1);
 
+const workerModelBlocks = [...workerPrismaSchema.matchAll(/^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm)];
+const workerModelNames = new Set(workerModelBlocks.map((match) => match[1]));
+const workerEnumNames = new Set([...workerPrismaSchema.matchAll(/^enum\s+(\w+)\s*\{/gm)].map((match) => match[1]));
+for (const table of [
+  manifest.currentD1PropertyGraph.parent.table,
+  ...manifest.currentD1PropertyGraph.dependants.map((item) => item.table)
+]) {
+  const model = workerModelBlocks.find((match) => match[1] === table);
+  assert.ok(model, `Worker Prisma schema is missing D1 table model: ${table}`);
+  const prismaColumns = model[2].split("\n").flatMap((line) => {
+    const field = line.match(/^\s*(\w+)\s+([\w]+)(?:\?)?(?:\s|$)/);
+    if (!field || field[1].startsWith("@@")) return [];
+    if (workerModelNames.has(field[2]) || workerEnumNames.has(field[2])) return [];
+    return [field[1]];
+  });
+  const expectedColumns = manifest.currentD1PropertyGraph.catalogExpectations[table].columns;
+  assert.deepEqual(prismaColumns, expectedColumns, `Worker Prisma scalar fields differ from D1 catalog for ${table}`);
+}
 const modelBlocks = [...prismaSchema.matchAll(/^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm)];
 const prismaModels = new Set(modelBlocks.map((match) => match[1]));
 const dependencyModels = new Set(manifest.prismaPropertyDependencyGraph.models);
