@@ -15,7 +15,12 @@ const allMigrationSql = migrationSql.join("\n");
 assert.equal(manifest.status, "prototype_inventory_not_migration_approval");
 assert.equal(manifest.manifestVersion, 1);
 
-const prismaModels = new Set([...prismaSchema.matchAll(/^model\s+(\w+)\s*\{/gm)].map((match) => match[1]));
+const modelBlocks = [...prismaSchema.matchAll(/^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm)];
+const prismaModels = new Set(modelBlocks.map((match) => match[1]));
+const actualDirectPropertyDependants = modelBlocks
+  .filter((match) => match[1] !== "Property" && /^\s*\w+\s+Property\??\s+@relation/m.test(match[2]))
+  .map((match) => match[1])
+  .sort();
 const currentTables = [
   manifest.currentD1PropertyGraph.parent.table,
   ...manifest.currentD1PropertyGraph.dependants.map((item) => item.table),
@@ -27,6 +32,16 @@ for (const source of manifest.sources.currentD1PropertyMigrations) {
   const fileName = path.basename(source);
   assert.ok(migrationFiles.includes(fileName), `Missing migration source: ${fileName}`);
 }
+
+const declaredDirectPropertyDependants = [
+  ...manifest.currentD1PropertyGraph.dependants.map((item) => item.table),
+  ...manifest.prismaPropertyDirectDependantsNotYetCreatedByCurrentWorkerMigrations,
+].sort();
+assert.deepEqual(
+  declaredDirectPropertyDependants,
+  actualDirectPropertyDependants,
+  "Update the manifest when the Prisma Property direct-dependency graph changes"
+);
 
 const prismaOnlyModels = [
   ...manifest.prismaPropertyDirectDependantsNotYetCreatedByCurrentWorkerMigrations,
