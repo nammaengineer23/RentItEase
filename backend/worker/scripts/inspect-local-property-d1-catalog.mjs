@@ -64,6 +64,18 @@ for (const table of propertyTables) {
   graph.push({ table, columns, foreignKeys, indexes });
 }
 
+for (const item of graph) {
+  const expected = manifest.currentD1PropertyGraph.catalogExpectations?.[item.table];
+  assert.ok(expected, `Missing catalog expectations for ${item.table}`);
+  assert.equal(item.columns.length, expected.columnCount, `Unexpected column count for ${item.table}`);
+  assert.equal(item.foreignKeys.length, expected.foreignKeyCount, `Unexpected foreign-key count for ${item.table}`);
+  const namedIndexes = item.indexes
+    .map((index) => index.name)
+    .filter((name) => !name.startsWith("sqlite_autoindex_"))
+    .sort();
+  assert.deepEqual(namedIndexes, [...expected.indexes].sort(), `Named index inventory differs for ${item.table}`);
+}
+
 function normalizeAction(value) {
   return String(value ?? "").toUpperCase().replace(/\\s+/g, " ");
 }
