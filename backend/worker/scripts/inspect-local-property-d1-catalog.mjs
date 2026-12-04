@@ -92,10 +92,12 @@ for (const item of graph) {
     assert.deepEqual(primaryKey, expected.primaryKeyColumns, `Primary-key column/order mismatch for ${item.table}`);
   }
   if (expected.uniqueIndexes) {
-    for (const [name, columns] of Object.entries(expected.uniqueIndexes)) {
-      const uniqueIndex = item.indexes.find((index) => index.name === name && index.unique === 1);
-      assert.ok(uniqueIndex, `Missing unique index ${item.table}.${name}`);
-      assert.deepEqual(item.indexColumns[name], columns, `Unique-index column/order mismatch for ${item.table}.${name}`);
+    for (const [constraintName, columns] of Object.entries(expected.uniqueIndexes)) {
+      const matchingIndexes = item.indexes.filter((index) =>
+        index.unique === 1 &&
+        JSON.stringify(item.indexColumns[index.name]) === JSON.stringify(columns)
+      );
+      assert.equal(matchingIndexes.length, 1, `Expected exactly one unique index for ${item.table} constraint ${constraintName}`);
     }
   }
 }
