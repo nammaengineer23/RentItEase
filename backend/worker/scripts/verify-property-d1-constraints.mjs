@@ -117,6 +117,41 @@ try {
     "PropertyImage unique objectKey",
     `INSERT INTO "PropertyImage" ("id","objectKey","propertyId") VALUES ('${propertyId}-duplicate-image','${objectKey}','${propertyId}')`
   );
+
+  // Every submission/resubmission is an append-only acceptance event.
+  execute(`INSERT INTO "PropertyTermsAcceptance" ("id","propertyId","ownerId","termsVersion","acceptedAt") VALUES
+    ('${propertyId}-terms-v1','${propertyId}','${userId}','terms-2026-01','2026-12-04T10:00:00.000Z'),
+    ('${propertyId}-terms-v2','${propertyId}','${userId}','terms-2026-02','2026-12-04T10:05:00.000Z')`);
+  const acceptanceHistory = queryJsonRows(
+    `SELECT json_group_array(json_object('termsVersion', "termsVersion", 'acceptedAt', "acceptedAt")) AS rows
+     FROM (SELECT "termsVersion", "acceptedAt" FROM "PropertyTermsAcceptance"
+       WHERE "propertyId" = '${propertyId}' ORDER BY "acceptedAt" ASC)`,
+    "rows"
+  );
+  assert.deepEqual(acceptanceHistory, [
+    { termsVersion: "terms-2026-01", acceptedAt: "2026-12-04T10:00:00.000Z" },
+    { termsVersion: "terms-2026-02", acceptedAt: "2026-12-04T10:05:00.000Z" }
+  ], "PropertyTermsAcceptance must preserve each terms version and acceptance timestamp");
+
+  // Property-owned records cascade; the shared owner User must remain.
+  execute(`DELETE FROM "Property" WHERE "id" = '${propertyId}'`);
+  const cascadedChildren = queryJsonRows(
+    `SELECT json_object(
+      'termsAcceptances', (SELECT COUNT(*) FROM "PropertyTermsAcceptance" WHERE "propertyId" = '${propertyId}'),
+      'images', (SELECT COUNT(*) FROM "PropertyImage" WHERE "propertyId" = '${propertyId}')
+    ) AS rows`,
+    "rows"
+  );
+  assert.deepEqual(cascadedChildren, {
+    termsAcceptances: 0,
+    images: 0
+  }, "Deleting Property must cascade its terms acceptance history and image metadata");
+  const retainedOwner = queryJsonRows(
+    `SELECT json_array(json_object('id', "id")) AS rows FROM "User" WHERE "id" = '${userId}'`,
+    "rows"
+  );
+  assert.deepEqual(retainedOwner, [{ id: userId }], "Deleting Property must not delete the shared owner User");
+
   console.log(JSON.stringify({
     status: "ok",
     database: "isolated local Wrangler D1 only",
@@ -128,7 +163,9 @@ try {
       "Property owner foreign key",
       "PropertyImage section enum",
       "PropertyImage unique objectKey",
-      "Property and PropertyImage database defaults"
+      "Property and PropertyImage database defaults",
+      "append-only PropertyTermsAcceptance version/timestamp history",
+      "Property-owned child cascade with shared User retention"
     ]
   }, null, 2));
 } finally {
