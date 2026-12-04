@@ -4673,3 +4673,229 @@ app.post('/db/foreign-key-shadow-rebuild-rollback-test', async (context) => {
     verified,
   }, verified ? 200 : 500);
 });
+
+
+// Exercises the shadow rebuild against a Property-shaped dependency graph:
+// shared User/Amenity parents, amenity join rows, acceptance history and
+// private image object keys. All identifiers are unique synthetic names.
+app.post('/db/property-graph-shadow-rebuild-test', async (context) => {
+  const db = context.env.DB;
+  const suffix = crypto.randomUUID().replace(/-/g, '');
+  const names = {
+    user: `rt_pg_user_${suffix}`,
+    amenity: `rt_pg_amenity_${suffix}`,
+    property: `rt_pg_property_${suffix}`,
+    propertyNew: `rt_pg_property_new_${suffix}`,
+    amenityLink: `rt_pg_amenity_link_${suffix}`,
+    amenityLinkNew: `rt_pg_amenity_link_new_${suffix}`,
+    terms: `rt_pg_terms_${suffix}`,
+    termsNew: `rt_pg_terms_new_${suffix}`,
+    image: `rt_pg_image_${suffix}`,
+    imageNew: `rt_pg_image_new_${suffix}`,
+  };
+  const ids = {
+    user: `user-${suffix}`,
+    amenity: `amenity-${suffix}`,
+    property: `property-${suffix}`,
+    acceptance1: `acceptance-1-${suffix}`,
+    acceptance2: `acceptance-2-${suffix}`,
+    image1: `image-1-${suffix}`,
+    image2: `image-2-${suffix}`,
+  };
+  const objectKeys = [
+    `properties/${ids.property}/images/front-${suffix}.webp`,
+    `properties/${ids.property}/images/kitchen-${suffix}.webp`,
+  ];
+  const indexNames = [
+    `rt_pg_property_owner_created_${suffix}`,
+    `rt_pg_terms_property_accepted_${suffix}`,
+    `rt_pg_image_property_order_${suffix}`,
+  ];
+  const tables = [
+    names.amenityLink, names.terms, names.image,
+    names.amenityLinkNew, names.termsNew, names.imageNew,
+    names.property, names.propertyNew, names.user, names.amenity,
+  ];
+  try {
+    const fkState = await db.prepare('PRAGMA foreign_keys').first<{ foreign_keys: number }>();
+    if (fkState?.foreign_keys !== 1) throw new Error('Foreign-key enforcement is not enabled');
+
+    await db.prepare(`CREATE TABLE "${names.user}" ("id" TEXT PRIMARY KEY NOT NULL, "email" TEXT NOT NULL UNIQUE)`).run();
+    await db.prepare(`CREATE TABLE "${names.amenity}" ("id" TEXT PRIMARY KEY NOT NULL, "name" TEXT NOT NULL UNIQUE)`).run();
+    await db.prepare(`CREATE TABLE "${names.property}" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "title" TEXT NOT NULL,
+      "pricePaise" BIGINT NOT NULL CHECK ("pricePaise" BETWEEN -9999999999 AND 9999999999),
+      "transactionType" TEXT NOT NULL CHECK ("transactionType" IN ('RENT','LEASE','SALE')),
+      "isAvailable" BOOLEAN NOT NULL DEFAULT 1,
+      "ownerId" TEXT NOT NULL,
+      "createdAt" DATETIME NOT NULL,
+      "latitudeMicrodegrees" INTEGER,
+      CONSTRAINT "owner_fk" FOREIGN KEY ("ownerId") REFERENCES "${names.user}"("id") ON DELETE CASCADE ON UPDATE CASCADE
+    )`).run();
+    await db.prepare(`CREATE TABLE "${names.amenityLink}" (
+      "propertyId" TEXT NOT NULL,
+      "amenityId" TEXT NOT NULL,
+      PRIMARY KEY ("propertyId", "amenityId"),
+      FOREIGN KEY ("propertyId") REFERENCES "${names.property}"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+      FOREIGN KEY ("amenityId") REFERENCES "${names.amenity}"("id") ON DELETE CASCADE ON UPDATE CASCADE
+    )`).run();
+    await db.prepare(`CREATE TABLE "${names.terms}" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "propertyId" TEXT NOT NULL,
+      "ownerId" TEXT NOT NULL,
+      "termsVersion" TEXT NOT NULL,
+      "acceptedAt" DATETIME NOT NULL,
+      FOREIGN KEY ("propertyId") REFERENCES "${names.property}"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+      FOREIGN KEY ("ownerId") REFERENCES "${names.user}"("id") ON DELETE CASCADE ON UPDATE CASCADE
+    )`).run();
+    await db.prepare(`CREATE TABLE "${names.image}" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "objectKey" TEXT NOT NULL UNIQUE,
+      "isPrimary" BOOLEAN NOT NULL DEFAULT 0,
+      "displayOrder" INTEGER NOT NULL DEFAULT 0,
+      "propertyId" TEXT NOT NULL,
+      "section" TEXT NOT NULL CHECK ("section" IN ('EXTERIOR','KITCHEN','OTHER')),
+      FOREIGN KEY ("propertyId") REFERENCES "${names.property}"("id") ON DELETE CASCADE ON UPDATE CASCADE
+    )`).run();
+    await db.prepare(`CREATE INDEX "${indexNames[0]}" ON "${names.property}"("ownerId", "createdAt")`).run();
+    await db.prepare(`CREATE INDEX "${indexNames[1]}" ON "${names.terms}"("propertyId", "acceptedAt")`).run();
+    await db.prepare(`CREATE INDEX "${indexNames[2]}" ON "${names.image}"("propertyId", "displayOrder")`).run();
+
+    await db.prepare(`INSERT INTO "${names.user}" VALUES (?, ?)`).bind(ids.user, `owner-${suffix}@example.invalid`).run();
+    await db.prepare(`INSERT INTO "${names.amenity}" VALUES (?, ?)`).bind(ids.amenity, `Shared amenity ${suffix}`).run();
+    await db.prepare(`INSERT INTO "${names.property}" ("id","title","pricePaise","transactionType","isAvailable","ownerId","createdAt","latitudeMicrodegrees") VALUES (?,?,?,?,?,?,?,?)`)
+      .bind(ids.property, 'Property row survives rebuild', 12500000, 'RENT', 1, ids.user, '2026-12-04T00:00:00.000Z', 129715000).run();
+    await db.prepare(`INSERT INTO "${names.amenityLink}" VALUES (?, ?)`).bind(ids.property, ids.amenity).run();
+    await db.prepare(`INSERT INTO "${names.terms}" VALUES (?, ?, ?, ?, ?)`)
+      .bind(ids.acceptance1, ids.property, ids.user, 'terms-v1', '2026-12-01T10:00:00.000Z').run();
+    await db.prepare(`INSERT INTO "${names.terms}" VALUES (?, ?, ?, ?, ?)`)
+      .bind(ids.acceptance2, ids.property, ids.user, 'terms-v2', '2026-12-04T10:00:00.000Z').run();
+    await db.prepare(`INSERT INTO "${names.image}" VALUES (?, ?, ?, ?, ?, ?)`)
+      .bind(ids.image1, objectKeys[0], 1, 0, ids.property, 'EXTERIOR').run();
+    await db.prepare(`INSERT INTO "${names.image}" VALUES (?, ?, ?, ?, ?, ?)`)
+      .bind(ids.image2, objectKeys[1], 0, 1, ids.property, 'KITCHEN').run();
+
+    // Construct the complete shadow graph, keeping shared User/Amenity tables intact.
+    await db.prepare(`CREATE TABLE "${names.propertyNew}" (
+      "id" TEXT NOT NULL PRIMARY KEY, "title" TEXT NOT NULL,
+      "pricePaise" BIGINT NOT NULL CHECK ("pricePaise" BETWEEN -9999999999 AND 9999999999),
+      "transactionType" TEXT NOT NULL CHECK ("transactionType" IN ('RENT','LEASE','SALE')),
+      "isAvailable" BOOLEAN NOT NULL DEFAULT 1, "ownerId" TEXT NOT NULL,
+      "createdAt" DATETIME NOT NULL, "latitudeMicrodegrees" INTEGER,
+      "schemaMarker" TEXT,
+      FOREIGN KEY ("ownerId") REFERENCES "${names.user}"("id") ON DELETE CASCADE ON UPDATE CASCADE
+    )`).run();
+    await db.prepare(`INSERT INTO "${names.propertyNew}" ("id","title","pricePaise","transactionType","isAvailable","ownerId","createdAt","latitudeMicrodegrees","schemaMarker") SELECT "id","title","pricePaise","transactionType","isAvailable","ownerId","createdAt","latitudeMicrodegrees",NULL FROM "${names.property}"`).run();
+
+    await db.prepare(`CREATE TABLE "${names.amenityLinkNew}" (
+      "propertyId" TEXT NOT NULL, "amenityId" TEXT NOT NULL,
+      PRIMARY KEY ("propertyId","amenityId"),
+      FOREIGN KEY ("propertyId") REFERENCES "${names.propertyNew}"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+      FOREIGN KEY ("amenityId") REFERENCES "${names.amenity}"("id") ON DELETE CASCADE ON UPDATE CASCADE
+    )`).run();
+    await db.prepare(`INSERT INTO "${names.amenityLinkNew}" SELECT * FROM "${names.amenityLink}"`).run();
+
+    await db.prepare(`CREATE TABLE "${names.termsNew}" (
+      "id" TEXT NOT NULL PRIMARY KEY, "propertyId" TEXT NOT NULL, "ownerId" TEXT NOT NULL,
+      "termsVersion" TEXT NOT NULL, "acceptedAt" DATETIME NOT NULL,
+      FOREIGN KEY ("propertyId") REFERENCES "${names.propertyNew}"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+      FOREIGN KEY ("ownerId") REFERENCES "${names.user}"("id") ON DELETE CASCADE ON UPDATE CASCADE
+    )`).run();
+    await db.prepare(`INSERT INTO "${names.termsNew}" SELECT * FROM "${names.terms}"`).run();
+
+    await db.prepare(`CREATE TABLE "${names.imageNew}" (
+      "id" TEXT NOT NULL PRIMARY KEY, "objectKey" TEXT NOT NULL UNIQUE,
+      "isPrimary" BOOLEAN NOT NULL DEFAULT 0, "displayOrder" INTEGER NOT NULL DEFAULT 0,
+      "propertyId" TEXT NOT NULL, "section" TEXT NOT NULL CHECK ("section" IN ('EXTERIOR','KITCHEN','OTHER')),
+      FOREIGN KEY ("propertyId") REFERENCES "${names.propertyNew}"("id") ON DELETE CASCADE ON UPDATE CASCADE
+    )`).run();
+    await db.prepare(`INSERT INTO "${names.imageNew}" SELECT * FROM "${names.image}"`).run();
+
+    // Recreate indexes against shadow tables before the swap.
+    await db.prepare(`CREATE INDEX "${indexNames[0]}" ON "${names.propertyNew}"("ownerId","createdAt")`).run();
+    await db.prepare(`CREATE INDEX "${indexNames[1]}" ON "${names.termsNew}"("propertyId","acceptedAt")`).run();
+    await db.prepare(`CREATE INDEX "${indexNames[2]}" ON "${names.imageNew}"("propertyId","displayOrder")`).run();
+
+    const beforeCounts = await Promise.all([
+      db.prepare(`SELECT COUNT(*) AS count FROM "${names.propertyNew}"`).first<{count:number}>(),
+      db.prepare(`SELECT COUNT(*) AS count FROM "${names.amenityLinkNew}"`).first<{count:number}>(),
+      db.prepare(`SELECT COUNT(*) AS count FROM "${names.termsNew}"`).first<{count:number}>(),
+      db.prepare(`SELECT COUNT(*) AS count FROM "${names.imageNew}"`).first<{count:number}>(),
+    ]);
+    if (beforeCounts.some((r) => r?.count === undefined)) throw new Error('Could not verify shadow graph row counts');
+
+    // Drop dependent tables first; external User/Amenity parents are not rebuilt.
+    for (const table of [names.amenityLink, names.terms, names.image, names.property]) {
+      await db.prepare(`DROP TABLE "${table}"`).run();
+    }
+    await db.prepare(`ALTER TABLE "${names.propertyNew}" RENAME TO "${names.property}"`).run();
+    await db.prepare(`ALTER TABLE "${names.amenityLinkNew}" RENAME TO "${names.amenityLink}"`).run();
+    await db.prepare(`ALTER TABLE "${names.termsNew}" RENAME TO "${names.terms}"`).run();
+    await db.prepare(`ALTER TABLE "${names.imageNew}" RENAME TO "${names.image}"`).run();
+
+    const property = await db.prepare(`SELECT "title","pricePaise","transactionType","ownerId","latitudeMicrodegrees","schemaMarker" FROM "${names.property}" WHERE "id"=?`).bind(ids.property).first<{title:string;pricePaise:number;transactionType:string;ownerId:string;latitudeMicrodegrees:number;schemaMarker:string|null}>();
+    const terms = await db.prepare(`SELECT "id","termsVersion","acceptedAt" FROM "${names.terms}" WHERE "propertyId"=? ORDER BY "acceptedAt"`).bind(ids.property).all<{id:string;termsVersion:string;acceptedAt:string}>();
+    const images = await db.prepare(`SELECT "id","objectKey","isPrimary","displayOrder","section" FROM "${names.image}" WHERE "propertyId"=? ORDER BY "displayOrder"`).bind(ids.property).all<{id:string;objectKey:string;isPrimary:number;displayOrder:number;section:string}>();
+    const amenityLink = await db.prepare(`SELECT "propertyId","amenityId" FROM "${names.amenityLink}" WHERE "propertyId"=?`).bind(ids.property).first<{propertyId:string;amenityId:string}>();
+    const fkTargets = await Promise.all([
+      db.prepare(`PRAGMA foreign_key_list("${names.property}")`).all<{table:string;on_delete:string}>(),
+      db.prepare(`PRAGMA foreign_key_list("${names.amenityLink}")`).all<{table:string;on_delete:string}>(),
+      db.prepare(`PRAGMA foreign_key_list("${names.terms}")`).all<{table:string;on_delete:string}>(),
+      db.prepare(`PRAGMA foreign_key_list("${names.image}")`).all<{table:string;on_delete:string}>(),
+    ]);
+    const fkCheck = await db.prepare('PRAGMA foreign_key_check').all<Record<string,unknown>>();
+    const indexes = await db.prepare(`SELECT name FROM sqlite_master WHERE type='index' AND name IN (?,?,?)`).bind(...indexNames).all<{name:string}>();
+    const userPreserved = (await db.prepare(`SELECT COUNT(*) AS count FROM "${names.user}" WHERE "id"=?`).bind(ids.user).first<{count:number}>())?.count === 1;
+    const amenityPreserved = (await db.prepare(`SELECT COUNT(*) AS count FROM "${names.amenity}" WHERE "id"=?`).bind(ids.amenity).first<{count:number}>())?.count === 1;
+    const foreignKeysPreserved =
+      fkTargets[0].results?.some((x) => x.table === names.user && x.on_delete.toUpperCase() === 'CASCADE') === true &&
+      fkTargets[1].results?.some((x) => x.table === names.property && x.on_delete.toUpperCase() === 'CASCADE') === true &&
+      fkTargets[1].results?.some((x) => x.table === names.amenity && x.on_delete.toUpperCase() === 'CASCADE') === true &&
+      fkTargets[2].results?.some((x) => x.table === names.property && x.on_delete.toUpperCase() === 'CASCADE') === true &&
+      fkTargets[2].results?.some((x) => x.table === names.user && x.on_delete.toUpperCase() === 'CASCADE') === true &&
+      fkTargets[3].results?.some((x) => x.table === names.property && x.on_delete.toUpperCase() === 'CASCADE') === true;
+    const acceptanceHistoryPreserved = terms.results?.length === 2 &&
+      terms.results[0]?.id === ids.acceptance1 && terms.results[0]?.termsVersion === 'terms-v1' &&
+      terms.results[1]?.id === ids.acceptance2 && terms.results[1]?.termsVersion === 'terms-v2';
+    const imageMetadataPreserved = images.results?.length === 2 &&
+      images.results[0]?.objectKey === objectKeys[0] && images.results[1]?.objectKey === objectKeys[1] &&
+      images.results.every((x) => x.id === ids.image1 || x.id === ids.image2);
+    const verified = property?.title === 'Property row survives rebuild' &&
+      property.pricePaise === 12500000 && property.transactionType === 'RENT' &&
+      property.ownerId === ids.user && property.latitudeMicrodegrees === 129715000 &&
+      property.schemaMarker === null && amenityLink?.amenityId === ids.amenity &&
+      acceptanceHistoryPreserved && imageMetadataPreserved &&
+      indexes.results?.length === 3 && foreignKeysPreserved &&
+      userPreserved && amenityPreserved && (fkCheck.results?.length ?? 0) === 0;
+    return context.json({
+      status: verified ? 'ok' : 'failed',
+      test: 'd1-property-shaped-shadow-dependency-graph-rebuild',
+      shadowRowCounts: beforeCounts.map((x) => x?.count ?? null),
+      propertyValuesPreserved: property !== null,
+      propertyAmenityLinkPreserved: amenityLink?.amenityId === ids.amenity,
+      termsAcceptanceHistoryPreserved: acceptanceHistoryPreserved,
+      privateImageObjectKeysPreserved: imageMetadataPreserved,
+      propertyIndexesPreserved: indexes.results?.length === 3,
+      userAndAmenityParentsPreserved: userPreserved && amenityPreserved,
+      allForeignKeyTargetsAndCascadeActionsPreserved: foreignKeysPreserved,
+      foreignKeyCheckClean: (fkCheck.results?.length ?? 0) === 0,
+      syntheticTablesOnly: true,
+      verified,
+    }, verified ? 200 : 500);
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'd1-property-shaped-shadow-dependency-graph-rebuild',
+      reason: error instanceof Error ? error.message : String(error),
+      syntheticTablesOnly: true,
+    }, 503);
+  } finally {
+    for (const table of tables) {
+      await db.prepare(`DROP TABLE IF EXISTS "${table}"`).run().catch(() => undefined);
+    }
+    for (const index of indexNames) {
+      await db.prepare(`DROP INDEX IF EXISTS "${index}"`).run().catch(() => undefined);
+    }
+  }
+});
