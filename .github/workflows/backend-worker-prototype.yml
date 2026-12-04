@@ -556,6 +556,14 @@ jobs:
           grep -q '"externalAndParentForeignKeysPreserved":true' /tmp/foreign-key-shadow-rebuild.json
           grep -q '"foreignKeyCheckClean":true' /tmp/foreign-key-shadow-rebuild.json
           grep -q '"syntheticTablesOnly":true' /tmp/foreign-key-shadow-rebuild.json
+          rollback_status=$(curl --silent --show-error --output /tmp/foreign-key-shadow-rollback.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/foreign-key-shadow-rebuild-rollback-test)
+          cat /tmp/foreign-key-shadow-rollback.json
+          test "$rollback_status" = "200"
+          grep -q '"status":"ok"' /tmp/foreign-key-shadow-rollback.json
+          grep -q '"test":"d1-foreign-key-shadow-rebuild-batch-rollback"' /tmp/foreign-key-shadow-rollback.json
+          grep -q '"failureStagesTested":6' /tmp/foreign-key-shadow-rollback.json
+          grep -q '"allDestructiveStagesRolledBack":true' /tmp/foreign-key-shadow-rollback.json
+          grep -q '"syntheticTablesOnly":true' /tmp/foreign-key-shadow-rollback.json
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8787/not-a-route)" = "404"
 
           # A normal Worker start must not expose diagnostics or synthetic test routes.
