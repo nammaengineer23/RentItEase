@@ -244,5 +244,562 @@
     "Does not assert that all Prisma Property dependants currently exist in Worker D1.",
     "Does not introspect or describe a remote/staging/production D1 database.",
     "Does not authorize a table rebuild, migration application, deployment, or architecture cutover."
-  ]
+  ],
+  "prismaPropertyDependencyGraph": {
+    "models": [
+      "Property",
+      "PropertyAmenity",
+      "PropertyImage",
+      "PropertyTermsAcceptance",
+      "SocialMarketingConsent",
+      "SocialMediaPost",
+      "Favorite",
+      "Review",
+      "PropertyVisit",
+      "Booking",
+      "PremiumListing",
+      "Lease",
+      "Conversation",
+      "PropertyEnquiry",
+      "Payment",
+      "Invoice",
+      "Message",
+      "SocialAnalyticsSnapshot"
+    ],
+    "edges": [
+      {
+        "model": "Booking",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Booking",
+        "field": "tenant",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "tenantId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Booking",
+        "field": "visit",
+        "target": "PropertyVisit",
+        "relationName": null,
+        "fields": [
+          "visitId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Conversation",
+        "field": "owner",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "ownerId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Conversation",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Conversation",
+        "field": "tenant",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "tenantId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Favorite",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Favorite",
+        "field": "user",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "userId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Invoice",
+        "field": "membership",
+        "target": "Membership",
+        "relationName": null,
+        "fields": [
+          "membershipId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "SetNull",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Invoice",
+        "field": "payment",
+        "target": "Payment",
+        "relationName": null,
+        "fields": [
+          "paymentId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "SetNull",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Invoice",
+        "field": "user",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "userId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Lease",
+        "field": "booking",
+        "target": "Booking",
+        "relationName": null,
+        "fields": [
+          "bookingId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Lease",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Lease",
+        "field": "tenant",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "tenantId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Message",
+        "field": "conversation",
+        "target": "Conversation",
+        "relationName": null,
+        "fields": [
+          "conversationId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Message",
+        "field": "sender",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "senderId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Payment",
+        "field": "booking",
+        "target": "Booking",
+        "relationName": null,
+        "fields": [
+          "bookingId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PremiumListing",
+        "field": "membership",
+        "target": "Membership",
+        "relationName": null,
+        "fields": [
+          "membershipId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "DEFAULT",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PremiumListing",
+        "field": "membershipPlan",
+        "target": "MembershipPlan",
+        "relationName": null,
+        "fields": [
+          "membershipPlanId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "DEFAULT",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PremiumListing",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PremiumListing",
+        "field": "user",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "userId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Property",
+        "field": "owner",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "ownerId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PropertyAmenity",
+        "field": "amenity",
+        "target": "Amenity",
+        "relationName": null,
+        "fields": [
+          "amenityId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PropertyAmenity",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PropertyEnquiry",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PropertyEnquiry",
+        "field": "sender",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "senderId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PropertyImage",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PropertyTermsAcceptance",
+        "field": "owner",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "ownerId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PropertyTermsAcceptance",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PropertyVisit",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PropertyVisit",
+        "field": "tenant",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "tenantId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Review",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Review",
+        "field": "user",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "userId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "SocialAnalyticsSnapshot",
+        "field": "post",
+        "target": "SocialMediaPost",
+        "relationName": null,
+        "fields": [
+          "postId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "SocialMarketingConsent",
+        "field": "owner",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "ownerId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "SocialMarketingConsent",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "SocialMediaPost",
+        "field": "consent",
+        "target": "SocialMarketingConsent",
+        "relationName": null,
+        "fields": [
+          "consentId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "DEFAULT",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "SocialMediaPost",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      }
+    ],
+    "scope": "direct Property dependants plus transitive Property-child dependants and their FK edges to shared parent models"
+  }
 }
