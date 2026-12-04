@@ -106,12 +106,68 @@
           "Property_ownerId_createdAt_idx",
           "Property_latitudeMicrodegrees_longitudeMicrodegrees_isVerified_isAvailable_idx"
         ],
-        "foreignKeyCount": 1
+        "foreignKeyCount": 1,
+        "columns": [
+          "id",
+          "title",
+          "description",
+          "pricePaise",
+          "transactionType",
+          "askingPricePaise",
+          "priceNegotiable",
+          "leaseTermMonths",
+          "leaseRenewalTerms",
+          "landArea",
+          "landAreaUnit",
+          "siteFrontage",
+          "siteFacing",
+          "roadAccess",
+          "zoning",
+          "layoutApprovalDetails",
+          "surveyReference",
+          "documentReviewStatus",
+          "dailyRentEnabled",
+          "dailyRentPaise",
+          "address",
+          "city",
+          "state",
+          "country",
+          "pincode",
+          "bedrooms",
+          "bathrooms",
+          "balconies",
+          "floor",
+          "totalFloors",
+          "area",
+          "propertyType",
+          "furnishing",
+          "parking",
+          "petFriendly",
+          "securityDepositPaise",
+          "isAvailable",
+          "isVerified",
+          "lifecycleStatus",
+          "ownerId",
+          "createdAt",
+          "updatedAt",
+          "landmark",
+          "latitudeMicrodegrees",
+          "locality",
+          "longitudeMicrodegrees",
+          "displayOrder",
+          "viewCount",
+          "videoUrl",
+          "videoPublicId"
+        ]
       },
       "PropertyAmenity": {
         "columnCount": 2,
         "indexes": [],
-        "foreignKeyCount": 2
+        "foreignKeyCount": 2,
+        "columns": [
+          "propertyId",
+          "amenityId"
+        ]
       },
       "PropertyTermsAcceptance": {
         "columnCount": 5,
@@ -119,14 +175,30 @@
           "PropertyTermsAcceptance_propertyId_acceptedAt_idx",
           "PropertyTermsAcceptance_ownerId_acceptedAt_idx"
         ],
-        "foreignKeyCount": 2
+        "foreignKeyCount": 2,
+        "columns": [
+          "id",
+          "propertyId",
+          "ownerId",
+          "termsVersion",
+          "acceptedAt"
+        ]
       },
       "PropertyImage": {
         "columnCount": 7,
         "indexes": [
           "PropertyImage_propertyId_displayOrder_idx"
         ],
-        "foreignKeyCount": 1
+        "foreignKeyCount": 1,
+        "columns": [
+          "id",
+          "objectKey",
+          "isPrimary",
+          "displayOrder",
+          "propertyId",
+          "createdAt",
+          "section"
+        ]
       }
     }
   },
