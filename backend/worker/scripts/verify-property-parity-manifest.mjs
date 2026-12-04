@@ -15,7 +15,7 @@ const allMigrationSql = migrationSql.join("\n");
 assert.equal(manifest.status, "prototype_inventory_not_migration_approval");
 assert.equal(manifest.manifestVersion, 1);
 
-const prismaModels = new Set([...prismaSchema.matchAll(/^model\\s+(\\w+)\\s*\\{/gm)].map((match) => match[1]));
+const prismaModels = new Set([...prismaSchema.matchAll(/^model\s+(\w+)\s*\{/gm)].map((match) => match[1]));
 const currentTables = [
   manifest.currentD1PropertyGraph.parent.table,
   ...manifest.currentD1PropertyGraph.dependants.map((item) => item.table),
