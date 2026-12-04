@@ -44,6 +44,8 @@ jobs:
         run: npx wrangler d1 migrations apply rentitease-worker-prototype-local --local --force
       - name: Inspect migrated Property catalog and foreign keys on isolated local D1
         run: node scripts/inspect-local-property-d1-catalog.mjs
+      - name: Exercise Property CHECK, UNIQUE, and foreign-key constraints on isolated local D1
+        run: node scripts/verify-property-d1-constraints.mjs
       - name: Verify Wrangler SQL migration failure rollback and retry on isolated local D1
         shell: bash
         run: |
