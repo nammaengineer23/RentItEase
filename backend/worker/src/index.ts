@@ -4575,7 +4575,7 @@ app.post('/db/foreign-key-shadow-rebuild-rollback-test', async (context) => {
   ] as const;
   const outcomes: Array<{ stage: string; batchFailed: boolean; originalsRestored: boolean; foreignKeyCheckClean: boolean }> = [];
 
-  for ( (const stage of stages) ) {
+  for (const stage of stages) {
     const suffix = crypto.randomUUID().replace(/-/g, '');
     const parent = `rt_rb_parent_${suffix}`;
     const shadowParent = `rt_rb_parent_new_${suffix}`;
