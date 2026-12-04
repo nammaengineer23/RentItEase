@@ -8,6 +8,7 @@ const database = "rentitease-worker-prototype-local";
 const userId = `parity-user-${randomUUID()}`;
 const propertyId = `parity-property-${randomUUID()}`;
 const objectKey = `properties/parity/${randomUUID()}.webp`;
+const amenityId = `parity-amenity-${randomUUID()}`;
 
 function execute(sql) {
   return execFileSync("npx", [
@@ -118,6 +119,16 @@ try {
     `INSERT INTO "PropertyImage" ("id","objectKey","propertyId") VALUES ('${propertyId}-duplicate-image','${objectKey}','${propertyId}')`
   );
 
+  // PropertyAmenity links a Property to a shared Amenity lookup row.
+  execute(`INSERT INTO "Amenity" ("id","name") VALUES ('${amenityId}','Parity Amenity ${amenityId}')`);
+  execute(`INSERT INTO "PropertyAmenity" ("propertyId","amenityId") VALUES ('${propertyId}','${amenityId}')`);
+  const amenityLink = queryJsonRows(
+    `SELECT json_group_array(json_object('propertyId', "propertyId", 'amenityId', "amenityId")) AS rows
+     FROM "PropertyAmenity" WHERE "propertyId" = '${propertyId}' AND "amenityId" = '${amenityId}'`,
+    "rows"
+  );
+  assert.deepEqual(amenityLink, [{ propertyId, amenityId }], "PropertyAmenity must preserve the Property/Amenity association");
+
   // Every submission/resubmission is an append-only acceptance event.
   execute(`INSERT INTO "PropertyTermsAcceptance" ("id","propertyId","ownerId","termsVersion","acceptedAt") VALUES
     ('${propertyId}-terms-v1','${propertyId}','${userId}','terms-2026-01','2026-12-04T10:00:00.000Z'),
@@ -138,19 +149,26 @@ try {
   const cascadedChildren = queryJsonRows(
     `SELECT json_object(
       'termsAcceptances', (SELECT COUNT(*) FROM "PropertyTermsAcceptance" WHERE "propertyId" = '${propertyId}'),
-      'images', (SELECT COUNT(*) FROM "PropertyImage" WHERE "propertyId" = '${propertyId}')
+      'images', (SELECT COUNT(*) FROM "PropertyImage" WHERE "propertyId" = '${propertyId}'),
+      'amenityLinks', (SELECT COUNT(*) FROM "PropertyAmenity" WHERE "propertyId" = '${propertyId}')
     ) AS rows`,
     "rows"
   );
   assert.deepEqual(cascadedChildren, {
     termsAcceptances: 0,
-    images: 0
+    images: 0,
+    amenityLinks: 0
   }, "Deleting Property must cascade its terms acceptance history and image metadata");
   const retainedOwner = queryJsonRows(
     `SELECT json_array(json_object('id', "id")) AS rows FROM "User" WHERE "id" = '${userId}'`,
     "rows"
   );
   assert.deepEqual(retainedOwner, [{ id: userId }], "Deleting Property must not delete the shared owner User");
+  const retainedAmenity = queryJsonRows(
+    `SELECT json_array(json_object('id', "id")) AS rows FROM "Amenity" WHERE "id" = '${amenityId}'`,
+    "rows"
+  );
+  assert.deepEqual(retainedAmenity, [{ id: amenityId }], "Deleting Property must not delete the shared Amenity lookup row");
 
   console.log(JSON.stringify({
     status: "ok",
@@ -165,10 +183,12 @@ try {
       "PropertyImage unique objectKey",
       "Property and PropertyImage database defaults",
       "append-only PropertyTermsAcceptance version/timestamp history",
-      "Property-owned child cascade with shared User retention"
+      "Property-owned child cascade with shared User and Amenity retention",
+      "PropertyAmenity association and cascade"
     ]
   }, null, 2));
 } finally {
   execute(`DELETE FROM "Property" WHERE "id" = '${propertyId}'`);
   execute(`DELETE FROM "User" WHERE "id" = '${userId}'`);
+  execute(`DELETE FROM "Amenity" WHERE "id" = '${amenityId}'`);
 }
