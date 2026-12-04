@@ -1,0 +1,141 @@
+{
+  "manifestVersion": 1,
+  "status": "prototype_inventory_not_migration_approval",
+  "scope": "Property dependency graph comparison between the current Worker D1 migration history and backend/prisma/schema.prisma",
+  "sources": {
+    "prismaSchema": "backend/prisma/schema.prisma",
+    "workerMigrationsDirectory": "backend/worker/migrations",
+    "currentD1PropertyMigrations": [
+      "backend/worker/migrations/0017_create_canonical_property.sql",
+      "backend/worker/migrations/0018_create_property_terms_acceptance.sql",
+      "backend/worker/migrations/0019_create_property_image.sql"
+    ]
+  },
+  "currentD1PropertyGraph": {
+    "parent": {
+      "table": "Property",
+      "references": [
+        {
+          "table": "User",
+          "column": "ownerId",
+          "targetColumn": "id",
+          "onDelete": "CASCADE",
+          "onUpdate": "CASCADE"
+        }
+      ]
+    },
+    "dependants": [
+      {
+        "table": "PropertyAmenity",
+        "migration": "0017_create_canonical_property.sql",
+        "foreignKeys": [
+          {
+            "column": "propertyId",
+            "target": "Property.id",
+            "onDelete": "CASCADE",
+            "onUpdate": "CASCADE"
+          },
+          {
+            "column": "amenityId",
+            "target": "Amenity.id",
+            "onDelete": "CASCADE",
+            "onUpdate": "CASCADE"
+          }
+        ],
+        "preserve": [
+          "composite primary key",
+          "all property/amenity links"
+        ],
+        "sharedParent": "Amenity"
+      },
+      {
+        "table": "PropertyTermsAcceptance",
+        "migration": "0018_create_property_terms_acceptance.sql",
+        "foreignKeys": [
+          {
+            "column": "propertyId",
+            "target": "Property.id",
+            "onDelete": "CASCADE",
+            "onUpdate": "CASCADE"
+          },
+          {
+            "column": "ownerId",
+            "target": "User.id",
+            "onDelete": "CASCADE",
+            "onUpdate": "CASCADE"
+          }
+        ],
+        "preserve": [
+          "every acceptance id",
+          "ownerId",
+          "termsVersion",
+          "acceptedAt"
+        ]
+      },
+      {
+        "table": "PropertyImage",
+        "migration": "0019_create_property_image.sql",
+        "foreignKeys": [
+          {
+            "column": "propertyId",
+            "target": "Property.id",
+            "onDelete": "CASCADE",
+            "onUpdate": "CASCADE"
+          }
+        ],
+        "preserve": [
+          "every image id",
+          "private objectKey",
+          "isPrimary",
+          "displayOrder",
+          "createdAt",
+          "section"
+        ]
+      }
+    ],
+    "note": "This describes tables created by the current Worker migration history, not a claim about any remote or live D1 database catalog."
+  },
+  "prismaPropertyDirectDependantsNotYetCreatedByCurrentWorkerMigrations": [
+    "Booking",
+    "Conversation",
+    "Favorite",
+    "Lease",
+    "PremiumListing",
+    "PropertyEnquiry",
+    "PropertyVisit",
+    "Review",
+    "SocialMarketingConsent",
+    "SocialMediaPost"
+  ],
+  "prismaPropertyTransitiveDependantsNotYetCreatedByCurrentWorkerMigrations": [
+    "AnalyticsSnapshot",
+    "Invoice",
+    "Message",
+    "Payment"
+  ],
+  "representationDifferences": [
+    {
+      "area": "money",
+      "prisma": "Decimal currency columns",
+      "workerD1": "integer paise in BigInt columns",
+      "requiredParity": "exact decimal parsing, bounds, nullable semantics, and API JSON number contract"
+    },
+    {
+      "area": "property images",
+      "prisma": "PropertyImage imageUrl and optional publicId in the inspected NestJS schema",
+      "workerD1": "private R2 objectKey",
+      "requiredParity": "preserve private object identity; do not expose permanent public media URLs"
+    },
+    {
+      "area": "coordinates",
+      "prisma": "Decimal latitude/longitude",
+      "workerD1": "signed integer microdegrees",
+      "requiredParity": "document precision and round-trip conversion"
+    }
+  ],
+  "explicitNonGoals": [
+    "Does not assert that all Prisma Property dependants currently exist in Worker D1.",
+    "Does not introspect or describe a remote/staging/production D1 database.",
+    "Does not authorize a table rebuild, migration application, deployment, or architecture cutover."
+  ]
+}
