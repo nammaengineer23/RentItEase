@@ -17,6 +17,38 @@ assert.equal(manifest.manifestVersion, 1);
 
 const modelBlocks = [...prismaSchema.matchAll(/^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm)];
 const prismaModels = new Set(modelBlocks.map((match) => match[1]));
+const dependencyModels = new Set(manifest.prismaPropertyDependencyGraph.models);
+for (const model of dependencyModels) {
+  assert.ok(prismaModels.has(model), `Dependency graph references missing Prisma model: ${model}`);
+}
+const actualDependencyEdges = [];
+for (const model of modelBlocks.filter((item) => dependencyModels.has(item[1]))) {
+  for (const line of model[2].split("\\n")) {
+    const field = line.match(/^\\s*(\\w+)\\s+([\\w]+)\\??\\s+@relation/);
+    const relation = line.match(/@relation(?:\\("([^"]+)"\\))?\\((.*)\\)/);
+    if (!field || !relation) continue;
+    const args = relation[2];
+    const fields = args.match(/fields:\\s*\\[([^\\]]+)\\]/)?.[1]?.replace(/\\s/g, "").split(",") ?? [];
+    const references = args.match(/references:\\s*\\[([^\\]]+)\\]/)?.[1]?.replace(/\\s/g, "").split(",") ?? [];
+    if (!fields.length || !references.length) continue;
+    actualDependencyEdges.push({
+      model: model[1],
+      field: field[1],
+      target: field[2],
+      relationName: relation[1] ?? null,
+      fields,
+      references,
+      onDelete: args.match(/onDelete:\\s*(\\w+)/)?.[1] ?? "DEFAULT",
+      onUpdate: args.match(/onUpdate:\\s*(\\w+)/)?.[1] ?? "DEFAULT"
+    });
+  }
+}
+actualDependencyEdges.sort((a, b) => (a.model + "." + a.field).localeCompare(b.model + "." + b.field));
+assert.deepEqual(
+  actualDependencyEdges,
+  manifest.prismaPropertyDependencyGraph.edges,
+  "Update the manifest when the Prisma Property dependency graph changes"
+);
 const actualDirectPropertyDependants = modelBlocks
   .filter((match) => match[1] !== "Property" && /^\s*\w+\s+Property\??\s+@relation/m.test(match[2]))
   .map((match) => match[1])
