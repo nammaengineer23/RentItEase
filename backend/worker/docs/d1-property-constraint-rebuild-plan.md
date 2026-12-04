@@ -444,3 +444,37 @@ against the actual target D1 `sqlite_master`, `PRAGMA table_info`,
 the synthetic test to the complete connected dependency graph, including
 cycles and transitive children. Preserve every row, unique constraint,
 composite key, index, CHECK/default, FK target and referential action.
+
+
+### Current Worker D1 migration inventory versus Prisma schema
+
+A separate inspection of the committed Worker migrations shows that the current
+prototype D1 schema has a much smaller Property dependency graph than the
+complete Prisma model graph above:
+
+- `0017_create_canonical_property.sql` creates `Property` and
+  `PropertyAmenity`; Property references `User`, and PropertyAmenity
+  references both Property and Amenity.
+- `0018_create_property_terms_acceptance.sql` creates
+  `PropertyTermsAcceptance`, referencing Property and User.
+- `0019_create_property_image.sql` creates `PropertyImage`, referencing
+  Property and storing a unique private `objectKey`.
+- No Worker migration in the current `backend/worker/migrations` directory
+  creates the other direct Property dependants from the full Prisma schema
+  (Booking, PropertyVisit, Lease, Conversation, Favorite, Review,
+  PremiumListing, social publishing records, PropertyEnquiry, etc.).
+
+Thus, for the **currently migrated Worker D1 prototype**, the direct Property
+child set is PropertyAmenity, PropertyTermsAcceptance and PropertyImage.
+The wider Prisma graph is a future parity/dependency concern, not evidence that
+those tables currently exist in this D1 migration history. Before any rebuild,
+inspect the actual target database catalog rather than assuming either schema
+is the live target.
+
+There are also intentional representation differences that must be resolved
+by the schema-parity plan, not by a blind table copy: Prisma uses Decimal
+currency fields while Worker D1 stores integer paise; Prisma PropertyImage
+uses `imageUrl`/optional `publicId` while Worker D1 uses private `objectKey`;
+and coordinates are Prisma Decimal values but Worker D1 integer
+microdegrees. The migration design must preserve these explicit conversions
+and private-media semantics.
