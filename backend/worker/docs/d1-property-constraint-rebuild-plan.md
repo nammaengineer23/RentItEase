@@ -387,3 +387,60 @@ real Property relation, enum, unique constraint, trigger, index, or production
 data distribution. Before a real migration design can be approved, the
 candidate schema must be generated from and reconciled against the exact Prisma
 schema/migration history, including all dependent models and relation actions.
+
+
+## Current Prisma Property dependency inventory (2026-12-04)
+
+Reviewed `backend/prisma/schema.prisma` at source blob
+`64b99d38c73684e25ecc46740217da08878d8c33`. This is a source-level
+dependency inventory, not a live D1 schema inspection.
+
+### Property's direct relation fields
+
+| Prisma model | Property relation | Other important dependencies / notes |
+|---|---|---|
+| PropertyAmenity | `propertyId -> Property.id`, CASCADE | `amenityId -> Amenity.id`, CASCADE; composite key |
+| PropertyImage | `propertyId -> Property.id`, CASCADE | imageUrl, optional publicId, primary/order/section metadata |
+| PropertyTermsAcceptance | `propertyId -> Property.id`, CASCADE | `ownerId -> User.id`, CASCADE; version + acceptedAt history |
+| SocialMarketingConsent | `propertyId -> Property.id`, CASCADE | unique propertyId; ownerId -> User; child posts |
+| SocialMediaPost | `propertyId -> Property.id`, CASCADE | optional consentId -> SocialMarketingConsent; child analytics snapshots |
+| Favorite | `propertyId -> Property.id`, CASCADE | userId -> User, CASCADE |
+| Review | `propertyId -> Property.id`, CASCADE | userId -> User, CASCADE |
+| PropertyVisit | `propertyId -> Property.id`, CASCADE | tenantId -> User; optional Booking points back to visit |
+| Booking | `propertyId -> Property.id`, CASCADE | tenantId -> User; visitId -> PropertyVisit (unique); child Lease and Payment |
+| PremiumListing | `propertyId -> Property.id`, CASCADE | userId -> User; optional Membership and MembershipPlan links |
+| Lease | `propertyId -> Property.id`, CASCADE | bookingId -> Booking (unique); tenantId -> User |
+| Conversation | `propertyId -> Property.id`, CASCADE | ownerId and tenantId -> User; child Message |
+| PropertyEnquiry | `propertyId -> Property.id`, CASCADE | senderId -> User, CASCADE |
+
+### Transitive dependants to include in a complete rebuild graph
+
+- `Booking` -> `Payment` and `Lease`; `Payment` -> `Invoice`; `Lease`
+  also references `Booking`.
+- `PropertyVisit` is referenced by `Booking.visitId` (unique), so the
+  PropertyVisit/Booking edge is not a simple one-way leaf.
+- `Conversation` -> `Message`.
+- `SocialMarketingConsent` -> `SocialMediaPost` -> `SocialAnalyticsSnapshot`.
+- `NotificationOutbox` has a relation to `Notification`, and its deliveries
+  reference both outbox events and UserDevice; these are not direct Property
+  children but may be affected by wider rebuild boundaries.
+- Shared parent tables include `User`, `Amenity`, `Membership`,
+  `MembershipPlan`, and other referenced entities. They must not be dropped
+  as part of a Property-only graph rebuild.
+
+### Important mismatch with the current synthetic probe
+
+The current Property-shaped probe covers Property, PropertyAmenity,
+PropertyTermsAcceptance, PropertyImage, and shared User/Amenity parents. It
+does not cover the other direct Property dependants listed above, their
+transitive children, the PropertyVisit/Booking relation cycle, or all
+constraints/indexes/defaults/enum mappings in Prisma. Therefore it is not
+sufficient evidence to execute a real Property table rebuild.
+
+Before any migration is authored, generate a machine-readable dependency
+manifest from the exact Prisma schema and migration history. Reconcile it
+against the actual target D1 `sqlite_master`, `PRAGMA table_info`,
+`PRAGMA foreign_key_list`, `PRAGMA index_list` and index SQL; then extend
+the synthetic test to the complete connected dependency graph, including
+cycles and transitive children. Preserve every row, unique constraint,
+composite key, index, CHECK/default, FK target and referential action.
