@@ -153,6 +153,14 @@ try {
     "Amenity unique name",
     `INSERT INTO "Amenity" ("id","name") VALUES ('${amenityId}-duplicate','Parity Amenity ${amenityId}')`
   );
+  execute(`DELETE FROM "Amenity" WHERE "id" = '${amenityId}'`);
+  const amenityDeleteCascade = queryJsonRows(
+    `SELECT json_object('links', COUNT(*)) AS rows FROM "PropertyAmenity" WHERE "propertyId" = '${propertyId}' AND "amenityId" = '${amenityId}'`,
+    "rows"
+  );
+  assert.deepEqual(amenityDeleteCascade, { links: 0 }, "Deleting an Amenity must cascade its PropertyAmenity link");
+  execute(`INSERT INTO "Amenity" ("id","name") VALUES ('${amenityId}','Parity Amenity ${amenityId}')`);
+  execute(`INSERT INTO "PropertyAmenity" ("propertyId","amenityId") VALUES ('${propertyId}','${amenityId}')`);
 
   // Every submission/resubmission is an append-only acceptance event.
   execute(`INSERT INTO "PropertyTermsAcceptance" ("id","propertyId","ownerId","termsVersion","acceptedAt") VALUES
