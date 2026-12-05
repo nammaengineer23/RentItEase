@@ -76,6 +76,7 @@ for (const item of graph) {
   const expected = manifest.currentD1PropertyGraph.catalogExpectations?.[item.table];
   assert.ok(expected, `Missing catalog expectations for ${item.table}`);
   assert.deepEqual(item.columns.map((column) => column.name), expected.columns, `Column order/name inventory differs for ${item.table}`);
+  assert.equal(item.columns.length, expected.columnCount, `Column count differs for ${item.table}`);
   if (expected.columnContracts) {
     for (const [name, contract] of Object.entries(expected.columnContracts)) {
       const actual = item.columns.find((column) => column.name === name);
