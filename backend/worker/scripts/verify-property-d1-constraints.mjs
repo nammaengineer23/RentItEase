@@ -57,7 +57,7 @@ function propertyInsert(id, overrides = {}) {
     ...overrides
   };
   const columns = Object.keys(values);
-  const sqlValue = (value) => typeof value === "number" ? (Number.isFinite(value) ? String(value) : value > 0 ? "1e999" : "-1e999") : `'${String(value).replace(/'/g, "''")}'`;
+  const sqlValue = (value) => value === null ? "NULL" : typeof value === "number" ? (Number.isFinite(value) ? String(value) : value > 0 ? "1e999" : "-1e999") : "'" + String(value).replace(/'/g, "''") + "'";
   return `INSERT INTO "Property" (${columns.map((name) => `"${name}"`).join(", ")}) VALUES (${columns.map((name) => sqlValue(values[name])).join(", ")})`;
 }
 
@@ -108,30 +108,66 @@ try {
   const nullablePropertyId = `${propertyId}-nullable-numerics`;
   execute(propertyInsert(nullablePropertyId, {
     askingPricePaise: null,
-    dailyRentPaise: null,
+    leaseTermMonths: null,
+    leaseRenewalTerms: null,
     landArea: null,
+    landAreaUnit: null,
     siteFrontage: null,
+    siteFacing: null,
+    roadAccess: null,
+    zoning: null,
+    layoutApprovalDetails: null,
+    surveyReference: null,
+    dailyRentPaise: null,
+    landmark: null,
     latitudeMicrodegrees: null,
-    longitudeMicrodegrees: null
+    locality: null,
+    longitudeMicrodegrees: null,
+    videoUrl: null,
+    videoPublicId: null
   }));
   const nullableNumericValues = queryJsonRows(
     `SELECT json_object(
       'askingPricePaise', "askingPricePaise",
-      'dailyRentPaise', "dailyRentPaise",
+      'leaseTermMonths', "leaseTermMonths",
+      'leaseRenewalTerms', "leaseRenewalTerms",
       'landArea', "landArea",
+      'landAreaUnit', "landAreaUnit",
       'siteFrontage', "siteFrontage",
+      'siteFacing', "siteFacing",
+      'roadAccess', "roadAccess",
+      'zoning', "zoning",
+      'layoutApprovalDetails', "layoutApprovalDetails",
+      'surveyReference', "surveyReference",
+      'dailyRentPaise', "dailyRentPaise",
+      'landmark', "landmark",
       'latitudeMicrodegrees', "latitudeMicrodegrees",
-      'longitudeMicrodegrees', "longitudeMicrodegrees"
+      'locality', "locality",
+      'longitudeMicrodegrees', "longitudeMicrodegrees",
+      'videoUrl', "videoUrl",
+      'videoPublicId', "videoPublicId"
     ) AS rows FROM "Property" WHERE "id" = '${nullablePropertyId}'`,
     "rows"
   );
   assert.deepEqual(nullableNumericValues, {
     askingPricePaise: null,
-    dailyRentPaise: null,
+    leaseTermMonths: null,
+    leaseRenewalTerms: null,
     landArea: null,
+    landAreaUnit: null,
     siteFrontage: null,
+    siteFacing: null,
+    roadAccess: null,
+    zoning: null,
+    layoutApprovalDetails: null,
+    surveyReference: null,
+    dailyRentPaise: null,
+    landmark: null,
     latitudeMicrodegrees: null,
-    longitudeMicrodegrees: null
+    locality: null,
+    longitudeMicrodegrees: null,
+    videoUrl: null,
+    videoPublicId: null
   }, "Nullable Property numeric fields must preserve explicit SQL NULL values");
   execute(`DELETE FROM "Property" WHERE "id" = '${nullablePropertyId}'`);
   // Exercise both sides of every explicit numeric CHECK boundary in the migration.
