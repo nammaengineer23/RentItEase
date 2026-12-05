@@ -228,6 +228,22 @@ try {
     termsPropertyId: updatedPropertyId
   }, "Updating Property.id must cascade to PropertyImage and PropertyTermsAcceptance");
 
+  // Updating a shared User primary key must propagate to Property and terms history.
+  const updatedUserId = `${userId}-updated`;
+  execute(`UPDATE "User" SET "id" = '${updatedUserId}' WHERE "id" = '${userId}'`);
+  const userUpdateCascade = queryJsonRows(
+    `SELECT json_object(
+      'propertyOwnerId', (SELECT "ownerId" FROM "Property" WHERE "id" = '${updatedPropertyId}'),
+      'termsOwnerId', (SELECT "ownerId" FROM "PropertyTermsAcceptance" WHERE "id" = '${ownerCascadePropertyId}-terms')
+    ) AS rows`,
+    "rows"
+  );
+  assert.deepEqual(userUpdateCascade, {
+    propertyOwnerId: updatedUserId,
+    termsOwnerId: updatedUserId
+  }, "Updating User.id must cascade to Property.ownerId and PropertyTermsAcceptance.ownerId");
+  execute(`UPDATE "User" SET "id" = '${userId}' WHERE "id" = '${updatedUserId}'`);
+
   execute(`DELETE FROM "User" WHERE "id" = '${userId}'`);
   const ownerCascade = queryJsonRows(
     `SELECT json_object(
