@@ -205,10 +205,12 @@ try {
 
   execute(`INSERT INTO "PropertyImage" ("id","objectKey","propertyId") VALUES ('${propertyId}-image','${objectKey}','${propertyId}')`);
   const imageDefaults = queryJsonRows(
-    `SELECT json_group_array(json_object('isPrimary', "isPrimary", 'displayOrder', "displayOrder", 'section', "section")) AS rows FROM "PropertyImage" WHERE "id" = '${propertyId}-image'`,
+    `SELECT json_group_array(json_object('isPrimary', "isPrimary", 'displayOrder', "displayOrder", 'section', "section", 'createdAt', "createdAt")) AS rows FROM "PropertyImage" WHERE "id" = '${propertyId}-image'`,
     "rows"
   );
   assert.deepEqual(imageDefaults, [{ isPrimary: 0, displayOrder: 0, section: "OTHER" }], "PropertyImage database defaults differ from the canonical D1 contract");
+  assert.equal(typeof imageDefaults[0].createdAt, "string", "PropertyImage.createdAt must have a database timestamp default");
+  assert.ok(Number.isFinite(Date.parse(imageDefaults[0].createdAt)), "PropertyImage.createdAt default must be a valid timestamp");
   expectConstraintFailure(
     "PropertyImage section enum",
     `INSERT INTO "PropertyImage" ("id","objectKey","propertyId","section") VALUES ('${propertyId}-bad-section','properties/parity/bad-section.webp','${propertyId}','NOT_A_SECTION')`
@@ -275,6 +277,15 @@ try {
     { termsVersion: "terms-2026-01", acceptedAt: "2026-12-04T10:00:00.000Z" },
     { termsVersion: "terms-2026-02", acceptedAt: "2026-12-04T10:05:00.000Z" }
   ], "PropertyTermsAcceptance must preserve each terms version and acceptance timestamp");
+  execute(`INSERT INTO "PropertyTermsAcceptance" ("id","propertyId","ownerId","termsVersion") VALUES
+    ('${propertyId}-terms-default-time','${propertyId}','${userId}','terms-default-time')`);
+  const defaultAcceptanceTime = queryJsonRows(
+    `SELECT json_object('acceptedAt', "acceptedAt") AS rows FROM "PropertyTermsAcceptance"
+     WHERE "id" = '${propertyId}-terms-default-time'`,
+    "rows"
+  );
+  assert.equal(typeof defaultAcceptanceTime.acceptedAt, "string", "PropertyTermsAcceptance.acceptedAt must default in the database");
+  assert.ok(Number.isFinite(Date.parse(defaultAcceptanceTime.acceptedAt)), "PropertyTermsAcceptance.acceptedAt default must be a valid timestamp");
 
   // Property-owned records cascade; the shared owner User must remain.
   execute(`DELETE FROM "Property" WHERE "id" = '${propertyId}'`);
