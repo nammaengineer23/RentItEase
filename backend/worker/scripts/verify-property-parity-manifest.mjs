@@ -125,7 +125,7 @@ for (const table of d1Tables) {
       "D1 SQL declared type differs from Worker Prisma type for " + table + "." + name);
     assert.equal(sql.optional, field.optional,
       "D1 SQL nullability differs from Worker Prisma for " + table + "." + name);
-    const defaultMatch = field.attributes.match(/@default\((.*?)\)/);
+    const defaultMatch = field.attributes.match(/@default\((now\(\)|cuid\(\)|uuid\(\)|"[^"]*"|[^()]*)\)/);
     let expectedDefault = null;
     if (defaultMatch) {
       const value = defaultMatch[1].trim();
