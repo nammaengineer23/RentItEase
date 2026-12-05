@@ -205,12 +205,16 @@ try {
 
   execute(`INSERT INTO "PropertyImage" ("id","objectKey","propertyId") VALUES ('${propertyId}-image','${objectKey}','${propertyId}')`);
   const imageDefaults = queryJsonRows(
-    `SELECT json_group_array(json_object('isPrimary', "isPrimary", 'displayOrder', "displayOrder", 'section', "section", 'createdAt', "createdAt")) AS rows FROM "PropertyImage" WHERE "id" = '${propertyId}-image'`,
+    `SELECT json_group_array(json_object('isPrimary', "isPrimary", 'displayOrder', "displayOrder", 'section', "section")) AS rows FROM "PropertyImage" WHERE "id" = '${propertyId}-image'`,
     "rows"
   );
   assert.deepEqual(imageDefaults, [{ isPrimary: 0, displayOrder: 0, section: "OTHER" }], "PropertyImage database defaults differ from the canonical D1 contract");
-  assert.equal(typeof imageDefaults[0].createdAt, "string", "PropertyImage.createdAt must have a database timestamp default");
-  assert.ok(Number.isFinite(Date.parse(imageDefaults[0].createdAt)), "PropertyImage.createdAt default must be a valid timestamp");
+  const imageCreatedAt = queryJsonRows(
+    `SELECT json_object('createdAt', "createdAt") AS rows FROM "PropertyImage" WHERE "id" = '${propertyId}-image'`,
+    "rows"
+  );
+  assert.equal(typeof imageCreatedAt.createdAt, "string", "PropertyImage.createdAt must have a database timestamp default");
+  assert.ok(Number.isFinite(Date.parse(imageCreatedAt.createdAt)), "PropertyImage.createdAt default must be a valid timestamp");
   expectConstraintFailure(
     "PropertyImage section enum",
     `INSERT INTO "PropertyImage" ("id","objectKey","propertyId","section") VALUES ('${propertyId}-bad-section','properties/parity/bad-section.webp','${propertyId}','NOT_A_SECTION')`
