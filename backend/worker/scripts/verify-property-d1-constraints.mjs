@@ -210,12 +210,30 @@ try {
     ('${ownerCascadePropertyId}-image','properties/parity/${ownerCascadePropertyId}.webp','${ownerCascadePropertyId}')`);
   execute(`INSERT INTO "PropertyTermsAcceptance" ("id","propertyId","ownerId","termsVersion") VALUES
     ('${ownerCascadePropertyId}-terms','${ownerCascadePropertyId}','${userId}','terms-owner-cascade')`);
+
+  // Updating a Property primary key must propagate to every dependent row.
+  const updatedPropertyId = `${ownerCascadePropertyId}-updated`;
+  execute(`UPDATE "Property" SET "id" = '${updatedPropertyId}' WHERE "id" = '${ownerCascadePropertyId}'`);
+  const propertyUpdateCascade = queryJsonRows(
+    `SELECT json_object(
+      'propertyId', (SELECT "id" FROM "Property" WHERE "id" = '${updatedPropertyId}'),
+      'imagePropertyId', (SELECT "propertyId" FROM "PropertyImage" WHERE "id" = '${ownerCascadePropertyId}-image'),
+      'termsPropertyId', (SELECT "propertyId" FROM "PropertyTermsAcceptance" WHERE "id" = '${ownerCascadePropertyId}-terms')
+    ) AS rows`,
+    "rows"
+  );
+  assert.deepEqual(propertyUpdateCascade, {
+    propertyId: updatedPropertyId,
+    imagePropertyId: updatedPropertyId,
+    termsPropertyId: updatedPropertyId
+  }, "Updating Property.id must cascade to PropertyImage and PropertyTermsAcceptance");
+
   execute(`DELETE FROM "User" WHERE "id" = '${userId}'`);
   const ownerCascade = queryJsonRows(
     `SELECT json_object(
-      'properties', (SELECT COUNT(*) FROM "Property" WHERE "id" = '${ownerCascadePropertyId}'),
-      'images', (SELECT COUNT(*) FROM "PropertyImage" WHERE "propertyId" = '${ownerCascadePropertyId}'),
-      'termsAcceptances', (SELECT COUNT(*) FROM "PropertyTermsAcceptance" WHERE "propertyId" = '${ownerCascadePropertyId}')
+      'properties', (SELECT COUNT(*) FROM "Property" WHERE "id" = '${updatedPropertyId}'),
+      'images', (SELECT COUNT(*) FROM "PropertyImage" WHERE "propertyId" = '${updatedPropertyId}'),
+      'termsAcceptances', (SELECT COUNT(*) FROM "PropertyTermsAcceptance" WHERE "propertyId" = '${updatedPropertyId}')
     ) AS rows`,
     "rows"
   );
