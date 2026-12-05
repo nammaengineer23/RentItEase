@@ -78,8 +78,8 @@ for (const table of [
 
 
 function sqlColumnsForTable(sql, table) {
-  const escaped = table.replace(/[.*+?^\${}()|[\]\\]/g, "\\
-const modelBlocks = [...prismaSchema.matchAll");
+  assert.match(table, /^[A-Za-z0-9_]+$/, "Unexpected D1 table identifier");
+  const escaped = table;
   const create = sql.match(new RegExp('CREATE\\s+TABLE\\s+"?' + escaped + '"?\\s*\\(([\\s\\S]*?)\\n\\);', "i"));
   assert.ok(create, "Missing CREATE TABLE statement for " + table);
   return new Map(create[1].split("\n").flatMap((line) => {
