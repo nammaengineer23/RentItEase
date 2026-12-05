@@ -104,6 +104,36 @@ try {
   expectConstraintFailure("invalid Property propertyType", propertyInsert(`${propertyId}-bad-property-type`, { propertyType: "NOT_A_PROPERTY_TYPE" }));
   expectConstraintFailure("invalid Property furnishing", propertyInsert(`${propertyId}-bad-furnishing`, { furnishing: "NOT_A_FURNISHING" }));
   expectConstraintFailure("invalid Property lifecycleStatus", propertyInsert(`${propertyId}-bad-lifecycle`, { lifecycleStatus: "NOT_A_LIFECYCLE" }));
+  // Nullable Prisma fields must preserve SQL NULL rather than coercing it to zero.
+  const nullablePropertyId = `${propertyId}-nullable-numerics`;
+  execute(propertyInsert(nullablePropertyId, {
+    askingPricePaise: null,
+    dailyRentPaise: null,
+    landArea: null,
+    siteFrontage: null,
+    latitudeMicrodegrees: null,
+    longitudeMicrodegrees: null
+  }));
+  const nullableNumericValues = queryJsonRows(
+    `SELECT json_object(
+      'askingPricePaise', "askingPricePaise",
+      'dailyRentPaise', "dailyRentPaise",
+      'landArea', "landArea",
+      'siteFrontage', "siteFrontage",
+      'latitudeMicrodegrees', "latitudeMicrodegrees",
+      'longitudeMicrodegrees', "longitudeMicrodegrees"
+    ) AS rows FROM "Property" WHERE "id" = '${nullablePropertyId}'`,
+    "rows"
+  );
+  assert.deepEqual(nullableNumericValues, {
+    askingPricePaise: null,
+    dailyRentPaise: null,
+    landArea: null,
+    siteFrontage: null,
+    latitudeMicrodegrees: null,
+    longitudeMicrodegrees: null
+  }, "Nullable Property numeric fields must preserve explicit SQL NULL values");
+  execute(`DELETE FROM "Property" WHERE "id" = '${nullablePropertyId}'`);
   // Exercise both sides of every explicit numeric CHECK boundary in the migration.
   expectConstraintFailure("Property pricePaise upper bound", propertyInsert(`${propertyId}-bad-price-high`, { pricePaise: 10000000000 }));
   expectConstraintFailure("Property pricePaise lower bound", propertyInsert(`${propertyId}-bad-price-low`, { pricePaise: -10000000000 }));
