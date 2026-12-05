@@ -16,6 +16,48 @@ const allMigrationSql = migrationSql.join("\n");
 assert.equal(manifest.status, "prototype_inventory_not_migration_approval");
 assert.equal(manifest.manifestVersion, 1);
 
+
+function scalarFields(schema, modelName) {
+  const modelNames = new Set([...schema.matchAll(/^model\\s+(\\w+)\\s*\\{/gm)].map((match) => match[1]));
+  const block = schema.match(new RegExp("^model\\\\s+" + modelName + "\\\\s*\\\\{([\\\\s\\\\S]*?)^\\\\}", "m"));
+  assert.ok(block, `Missing Prisma model: ${modelName}`);
+  return new Map(block[1].split("\\n").flatMap((line) => {
+    const field = line.match(/^\\s*(\\w+)\\s+([\\w]+)(\\?)?(?:\\s|$)/);
+    if (!field || modelNames.has(field[2])) return [];
+    return [[field[1], { name: field[1], type: field[2], optional: Boolean(field[3]) }]];
+  }));
+}
+
+const canonicalPropertyFields = scalarFields(prismaSchema, "Property");
+const workerPropertyFields = scalarFields(workerPrismaSchema, "Property");
+const declaredMappings = manifest.propertyScalarParity?.renamedFields ?? [];
+const canonicalMapped = new Set(declaredMappings.map((item) => item.canonical));
+const workerMapped = new Set(declaredMappings.map((item) => item.worker));
+const canonicalOnly = [...canonicalPropertyFields.keys()].filter((name) => !workerPropertyFields.has(name));
+const workerOnly = [...workerPropertyFields.keys()].filter((name) => !canonicalPropertyFields.has(name));
+assert.deepEqual(canonicalOnly.sort(), [...canonicalMapped].sort(),
+  "Canonical Property scalar fields changed; update explicit scalar parity mappings");
+assert.deepEqual(workerOnly.sort(), [...workerMapped].sort(),
+  "Worker Property scalar fields changed; update explicit scalar parity mappings");
+
+for (const [name, canonical] of canonicalPropertyFields) {
+  if (workerPropertyFields.has(name)) {
+    const worker = workerPropertyFields.get(name);
+    assert.equal(worker.optional, canonical.optional,
+      `Property nullability drift for shared field ${name}`);
+  }
+}
+for (const mapping of declaredMappings) {
+  const canonical = canonicalPropertyFields.get(mapping.canonical);
+  const worker = workerPropertyFields.get(mapping.worker);
+  assert.ok(canonical, `Mapped canonical Property field is missing: ${mapping.canonical}`);
+  assert.ok(worker, `Mapped Worker Property field is missing: ${mapping.worker}`);
+  assert.equal(canonical.type, mapping.canonicalType, `Canonical type changed for ${mapping.canonical}`);
+  assert.equal(worker.type, mapping.workerType, `Worker type changed for ${mapping.worker}`);
+  assert.equal(canonical.optional, mapping.optional, `Canonical nullability changed for ${mapping.canonical}`);
+  assert.equal(worker.optional, mapping.optional, `Worker nullability changed for ${mapping.worker}`);
+}
+
 const workerModelBlocks = [...workerPrismaSchema.matchAll(/^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm)];
 const workerModelNames = new Set(workerModelBlocks.map((match) => match[1]));
 for (const table of [
@@ -111,6 +153,7 @@ console.log(JSON.stringify({
   status: "ok",
   manifest: path.relative(workerRoot, manifestPath),
   currentD1PropertyTables: currentTables,
+  propertyScalarParity: { canonicalScalarFields: canonicalPropertyFields.size, workerScalarFields: workerPropertyFields.size, renamedFields: declaredMappings.length, sharedNullabilityChecked: canonicalPropertyFields.size - canonicalOnly.length },
   PrismaPropertyDependantsNotInWorkerMigrationHistory: prismaOnlyModels,
   migrationsInspected: migrationFiles.length,
   schemaModelsInspected: prismaModels.size,
