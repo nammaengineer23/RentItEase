@@ -75,6 +75,57 @@ for (const table of [
   const expectedColumns = manifest.currentD1PropertyGraph.catalogExpectations[table].columns;
   assert.deepEqual(prismaColumns, expectedColumns, `Worker Prisma scalar fields differ from D1 catalog for ${table}`);
 }
+
+
+function sqlColumnsForTable(sql, table) {
+  const escaped = table.replace(/[.*+?^\${}()|[\]\\]/g, "\\
+const modelBlocks = [...prismaSchema.matchAll");
+  const create = sql.match(new RegExp('CREATE\\s+TABLE\\s+"?' + escaped + '"?\\s*\\(([\\s\\S]*?)\\n\\);', "i"));
+  assert.ok(create, "Missing CREATE TABLE statement for " + table);
+  return new Map(create[1].split("\n").flatMap((line) => {
+    const column = line.match(/^\s*"([^"]+)"\s+([A-Z]+)\b(.*)$/i);
+    if (!column) return [];
+    return [[column[1], {
+      type: column[2].toUpperCase(),
+      optional: !/\bNOT\s+NULL\b/i.test(column[3])
+    }]];
+  }));
+}
+
+function expectedSqlType(prismaType, enumNames) {
+  if (enumNames.has(prismaType)) return "TEXT";
+  return ({
+    String: "TEXT",
+    BigInt: "BIGINT",
+    Boolean: "BOOLEAN",
+    Int: "INTEGER",
+    Float: "REAL",
+    DateTime: "DATETIME",
+    Json: "TEXT"
+  })[prismaType] ?? null;
+}
+
+const enumNames = new Set([...workerPrismaSchema.matchAll(/^enum\s+(\w+)\s*\{/gm)].map((match) => match[1]));
+const d1Tables = [
+  manifest.currentD1PropertyGraph.parent.table,
+  ...manifest.currentD1PropertyGraph.dependants.map((item) => item.table)
+];
+for (const table of d1Tables) {
+  const prismaFields = scalarFields(workerPrismaSchema, table);
+  const sqlFields = sqlColumnsForTable(allMigrationSql, table);
+  assert.deepEqual([...sqlFields.keys()], [...prismaFields.keys()],
+    "D1 migration column inventory differs from Worker Prisma model for " + table);
+  for (const [name, field] of prismaFields) {
+    const sql = sqlFields.get(name);
+    const expectedType = expectedSqlType(field.type, enumNames);
+    assert.ok(expectedType, "Add SQL type mapping for Prisma type " + field.type + " (" + table + "." + name + ")");
+    assert.equal(sql.type, expectedType,
+      "D1 SQL declared type differs from Worker Prisma type for " + table + "." + name);
+    assert.equal(sql.optional, field.optional,
+      "D1 SQL nullability differs from Worker Prisma for " + table + "." + name);
+  }
+}
+
 const modelBlocks = [...prismaSchema.matchAll(/^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm)];
 const prismaModels = new Set(modelBlocks.map((match) => match[1]));
 const dependencyModels = new Set(manifest.prismaPropertyDependencyGraph.models);
