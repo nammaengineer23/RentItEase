@@ -212,22 +212,26 @@
           "id": {
             "type": "TEXT",
             "notnull": 1,
-            "pk": 1
+            "pk": 1,
+            "default": null
           },
           "pricePaise": {
             "type": "BIGINT",
             "notnull": 1,
-            "pk": 0
+            "pk": 0,
+            "default": null
           },
           "transactionType": {
             "type": "TEXT",
             "notnull": 1,
-            "pk": 0
+            "pk": 0,
+            "default": "'RENT'"
           },
           "ownerId": {
             "type": "TEXT",
             "notnull": 1,
-            "pk": 0
+            "pk": 0,
+            "default": null
           }
         }
       },
@@ -289,7 +293,8 @@
           "acceptedAt": {
             "type": "DATETIME",
             "notnull": 1,
-            "pk": 0
+            "pk": 0,
+            "default": "CURRENT_TIMESTAMP"
           }
         }
       },
@@ -336,22 +341,26 @@
           "isPrimary": {
             "type": "BOOLEAN",
             "notnull": 1,
-            "pk": 0
+            "pk": 0,
+            "default": "0"
           },
           "displayOrder": {
             "type": "INTEGER",
             "notnull": 1,
-            "pk": 0
+            "pk": 0,
+            "default": "0"
           },
           "createdAt": {
             "type": "DATETIME",
             "notnull": 1,
-            "pk": 0
+            "pk": 0,
+            "default": "CURRENT_TIMESTAMP"
           },
           "section": {
             "type": "TEXT",
             "notnull": 1,
-            "pk": 0
+            "pk": 0,
+            "default": "'OTHER'"
           }
         }
       }
