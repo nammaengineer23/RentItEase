@@ -24,7 +24,7 @@ function scalarFields(schema, modelName) {
   return new Map(block[1].split("\n").flatMap((line) => {
     const field = line.match(/^\s*(\w+)\s+([\w]+)(\?)?(?:\s|$)/);
     if (!field || modelNames.has(field[2])) return [];
-    return [[field[1], { name: field[1], type: field[2], optional: Boolean(field[3]) }]];
+    return [[field[1], { name: field[1], type: field[2], optional: Boolean(field[3]), attributes: line.slice(field[0].length).trim() }]];
   }));
 }
 
@@ -87,7 +87,9 @@ function sqlColumnsForTable(sql, table) {
     if (!column) return [];
     return [[column[1], {
       type: column[2].toUpperCase(),
-      optional: !/\bNOT\s+NULL\b/i.test(column[3])
+      optional: !/\bNOT\s+NULL\b/i.test(column[3]),
+      primaryKey: /\bPRIMARY\s+KEY\b/i.test(column[3]),
+      defaultValue: column[3].match(/\bDEFAULT\s+('(?:''|[^'])*'|[^\s,]+)/i)?.[1] ?? null
     }]];
   }));
 }
@@ -123,6 +125,25 @@ for (const table of d1Tables) {
       "D1 SQL declared type differs from Worker Prisma type for " + table + "." + name);
     assert.equal(sql.optional, field.optional,
       "D1 SQL nullability differs from Worker Prisma for " + table + "." + name);
+    const defaultMatch = field.attributes.match(/@default\((.*?)\)/);
+    let expectedDefault = null;
+    if (defaultMatch) {
+      const value = defaultMatch[1].trim();
+      if (value === "now()") expectedDefault = "CURRENT_TIMESTAMP";
+      else if (value === "true") expectedDefault = "1";
+      else if (value === "false") expectedDefault = "0";
+      else if (/^-?\d+(?:\.\d+)?$/.test(value)) expectedDefault = value;
+      else if (/^"[^"]*"$/.test(value)) expectedDefault = "'" + value.slice(1, -1).replace(/'/g, "''") + "'";
+      else if (/^[A-Za-z_]\w*$/.test(value)) expectedDefault = "'" + value + "'";
+      else if (value !== "cuid()" && value !== "uuid()") {
+        assert.fail("Add explicit D1 default mapping for " + table + "." + name + ": " + value);
+      }
+    }
+    assert.equal(sql.defaultValue, expectedDefault,
+      "D1 SQL default differs from Worker Prisma for " + table + "." + name);
+    const isSingleColumnPrimaryKey = /@id\b/.test(field.attributes);
+    assert.equal(sql.primaryKey, isSingleColumnPrimaryKey,
+      "D1 inline primary-key declaration differs from Worker Prisma for " + table + "." + name);
   }
 }
 
