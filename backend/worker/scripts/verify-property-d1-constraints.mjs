@@ -203,6 +203,25 @@ try {
   );
   assert.deepEqual(retainedAmenity, [{ id: amenityId }], "Deleting Property must not delete the shared Amenity lookup row");
 
+  // Deleting the owning User intentionally cascades through its Property graph.
+  const ownerCascadePropertyId = `${propertyId}-owner-cascade`;
+  execute(propertyInsert(ownerCascadePropertyId));
+  execute(`INSERT INTO "PropertyImage" ("id","objectKey","propertyId") VALUES
+    ('${ownerCascadePropertyId}-image','properties/parity/${ownerCascadePropertyId}.webp','${ownerCascadePropertyId}')`);
+  execute(`INSERT INTO "PropertyTermsAcceptance" ("id","propertyId","ownerId","termsVersion") VALUES
+    ('${ownerCascadePropertyId}-terms','${ownerCascadePropertyId}','${userId}','terms-owner-cascade')`);
+  execute(`DELETE FROM "User" WHERE "id" = '${userId}'`);
+  const ownerCascade = queryJsonRows(
+    `SELECT json_object(
+      'properties', (SELECT COUNT(*) FROM "Property" WHERE "id" = '${ownerCascadePropertyId}'),
+      'images', (SELECT COUNT(*) FROM "PropertyImage" WHERE "propertyId" = '${ownerCascadePropertyId}'),
+      'termsAcceptances', (SELECT COUNT(*) FROM "PropertyTermsAcceptance" WHERE "propertyId" = '${ownerCascadePropertyId}')
+    ) AS rows`,
+    "rows"
+  );
+  assert.deepEqual(ownerCascade, { properties: 0, images: 0, termsAcceptances: 0 },
+    "Deleting an owner User must cascade through its Property and Property-owned records");
+
   console.log(JSON.stringify({
     status: "ok",
     database: "isolated local Wrangler D1 only",
