@@ -207,7 +207,29 @@
           "\"lifecycleStatus\" IN ('DRAFT','SUBMITTED','VERIFIED','PUBLISHED','BOOKED','OCCUPIED','UNAVAILABLE','ARCHIVED')",
           "\"latitudeMicrodegrees\" IS NULL OR \"latitudeMicrodegrees\" BETWEEN -90000000 AND 90000000",
           "\"longitudeMicrodegrees\" IS NULL OR \"longitudeMicrodegrees\" BETWEEN -180000000 AND 180000000"
-        ]
+        ],
+        "columnContracts": {
+          "id": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 1
+          },
+          "pricePaise": {
+            "type": "BIGINT",
+            "notnull": 1,
+            "pk": 0
+          },
+          "transactionType": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 0
+          },
+          "ownerId": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 0
+          }
+        }
       },
       "PropertyAmenity": {
         "columnCount": 2,
@@ -220,7 +242,19 @@
         "primaryKeyColumns": [
           "propertyId",
           "amenityId"
-        ]
+        ],
+        "columnContracts": {
+          "propertyId": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 1
+          },
+          "amenityId": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 2
+          }
+        }
       },
       "PropertyTermsAcceptance": {
         "columnCount": 5,
@@ -245,6 +279,18 @@
             "ownerId",
             "acceptedAt"
           ]
+        },
+        "columnContracts": {
+          "id": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 1
+          },
+          "acceptedAt": {
+            "type": "DATETIME",
+            "notnull": 1,
+            "pk": 0
+          }
         }
       },
       "PropertyImage": {
@@ -275,7 +321,39 @@
         },
         "checkConstraints": [
           "\"section\" IN ('HALL','KITCHEN','BEDROOM','BATHROOM','BALCONY','DINING','LIVING_ROOM','EXTERIOR','PARKING','OTHER')"
-        ]
+        ],
+        "columnContracts": {
+          "id": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 1
+          },
+          "objectKey": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 0
+          },
+          "isPrimary": {
+            "type": "BOOLEAN",
+            "notnull": 1,
+            "pk": 0
+          },
+          "displayOrder": {
+            "type": "INTEGER",
+            "notnull": 1,
+            "pk": 0
+          },
+          "createdAt": {
+            "type": "DATETIME",
+            "notnull": 1,
+            "pk": 0
+          },
+          "section": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 0
+          }
+        }
       }
     }
   },
