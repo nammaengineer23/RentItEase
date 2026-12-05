@@ -47,7 +47,7 @@ function cacheFor(fetcher: typeof fetch): FirebaseJwksCache {
 
 function jwksTtlMilliseconds(response: Response): number {
   const cacheControl = response.headers.get('cache-control') ?? '';
-  const maxAge = /(?:^|,)\\s*max-age=(\\d+)\\s*(?:,|$)/i.exec(cacheControl);
+  const maxAge = /(?:^|,)\s*max-age=(\d+)\s*(?:,|$)/i.exec(cacheControl);
   if (!maxAge) return DEFAULT_JWKS_TTL_MS;
   return Math.min(Number(maxAge[1]) * 1000, MAX_JWKS_TTL_MS);
 }
