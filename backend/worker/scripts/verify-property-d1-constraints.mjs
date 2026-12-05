@@ -118,6 +118,19 @@ try {
     "PropertyImage unique objectKey",
     `INSERT INTO "PropertyImage" ("id","objectKey","propertyId") VALUES ('${propertyId}-duplicate-image','${objectKey}','${propertyId}')`
   );
+  expectConstraintFailure(
+    "PropertyImage Property foreign key",
+    `INSERT INTO "PropertyImage" ("id","objectKey","propertyId") VALUES ('${propertyId}-orphan-image','properties/parity/orphan-image.webp','missing-property-fixture')`
+  );
+
+  expectConstraintFailure(
+    "PropertyTermsAcceptance Property foreign key",
+    `INSERT INTO "PropertyTermsAcceptance" ("id","propertyId","ownerId","termsVersion") VALUES ('${propertyId}-orphan-property-terms','missing-property-fixture','${userId}','terms-test')`
+  );
+  expectConstraintFailure(
+    "PropertyTermsAcceptance owner foreign key",
+    `INSERT INTO "PropertyTermsAcceptance" ("id","propertyId","ownerId","termsVersion") VALUES ('${propertyId}-orphan-owner-terms','${propertyId}','missing-user-fixture','terms-test')`
+  );
 
   // PropertyAmenity links a Property to a shared Amenity lookup row.
   execute(`INSERT INTO "Amenity" ("id","name") VALUES ('${amenityId}','Parity Amenity ${amenityId}')`);
