@@ -1043,5 +1043,53 @@
       }
     ],
     "scope": "direct Property dependants plus transitive Property-child dependants and their FK edges to shared parent models"
+  },
+  "propertyScalarParity": {
+    "description": "Canonical NestJS Property scalar fields compared with Worker Property scalar fields. Shared names must retain nullability; renamed representations are explicitly mapped and type/nullability checked.",
+    "renamedFields": [
+      {
+        "canonical": "price",
+        "worker": "pricePaise",
+        "canonicalType": "Decimal",
+        "workerType": "BigInt",
+        "optional": false
+      },
+      {
+        "canonical": "askingPrice",
+        "worker": "askingPricePaise",
+        "canonicalType": "Decimal",
+        "workerType": "BigInt",
+        "optional": true
+      },
+      {
+        "canonical": "dailyRent",
+        "worker": "dailyRentPaise",
+        "canonicalType": "Decimal",
+        "workerType": "BigInt",
+        "optional": true
+      },
+      {
+        "canonical": "securityDeposit",
+        "worker": "securityDepositPaise",
+        "canonicalType": "Decimal",
+        "workerType": "BigInt",
+        "optional": false
+      },
+      {
+        "canonical": "latitude",
+        "worker": "latitudeMicrodegrees",
+        "canonicalType": "Decimal",
+        "workerType": "Int",
+        "optional": true
+      },
+      {
+        "canonical": "longitude",
+        "worker": "longitudeMicrodegrees",
+        "canonicalType": "Decimal",
+        "workerType": "Int",
+        "optional": true
+      }
+    ],
+    "note": "This static check verifies field inventory, mapped types, and nullability only; it does not prove conversion correctness, range equivalence, API serialization parity, or D1 runtime catalog parity."
   }
 }
