@@ -100,6 +100,10 @@ try {
     viewCount: 0
   }], "Property database defaults differ from the canonical D1 contract");
   expectConstraintFailure("invalid Property transactionType", propertyInsert(`${propertyId}-bad-type`, { transactionType: "NOT_A_TRANSACTION" }));
+  expectConstraintFailure("invalid Property documentReviewStatus", propertyInsert(`${propertyId}-bad-review-status`, { documentReviewStatus: "NOT_A_STATUS" }));
+  expectConstraintFailure("invalid Property propertyType", propertyInsert(`${propertyId}-bad-property-type`, { propertyType: "NOT_A_PROPERTY_TYPE" }));
+  expectConstraintFailure("invalid Property furnishing", propertyInsert(`${propertyId}-bad-furnishing`, { furnishing: "NOT_A_FURNISHING" }));
+  expectConstraintFailure("invalid Property lifecycleStatus", propertyInsert(`${propertyId}-bad-lifecycle`, { lifecycleStatus: "NOT_A_LIFECYCLE" }));
   expectConstraintFailure("Property pricePaise upper bound", propertyInsert(`${propertyId}-bad-price`, { pricePaise: 10000000000 }));
   expectConstraintFailure("Property latitudeMicrodegrees upper bound", propertyInsert(`${propertyId}-bad-latitude`, { latitudeMicrodegrees: 90000001 }));
   expectConstraintFailure("Property owner foreign key", propertyInsert(`${propertyId}-bad-owner`, { ownerId: "missing-user-fixture" }));
