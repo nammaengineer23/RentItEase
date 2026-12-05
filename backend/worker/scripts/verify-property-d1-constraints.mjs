@@ -120,6 +120,30 @@ try {
   expectConstraintFailure("Property area non-finite upper bound", propertyInsert(`${propertyId}-bad-area-infinite`, { area: 1e309 }));
   expectConstraintFailure("Property landArea non-finite upper bound", propertyInsert(`${propertyId}-bad-land-area-infinite`, { landArea: 1e309 }));
   expectConstraintFailure("Property siteFrontage non-finite upper bound", propertyInsert(`${propertyId}-bad-frontage-infinite`, { siteFrontage: 1e309 }));
+  // Inclusive endpoints must remain valid; these fixtures catch accidentally narrowed CHECK bounds.
+  execute(propertyInsert(`${propertyId}-numeric-upper-inclusive`, {
+    pricePaise: 9999999999,
+    askingPricePaise: 999999999999,
+    dailyRentPaise: 9999999999,
+    securityDepositPaise: 9999999999,
+    latitudeMicrodegrees: 90000000,
+    longitudeMicrodegrees: 180000000,
+    area: 1.7976931348623157e308,
+    landArea: 1.7976931348623157e308,
+    siteFrontage: 1.7976931348623157e308
+  }));
+  execute(propertyInsert(`${propertyId}-numeric-lower-inclusive`, {
+    pricePaise: -9999999999,
+    askingPricePaise: -999999999999,
+    dailyRentPaise: -9999999999,
+    securityDepositPaise: -9999999999,
+    latitudeMicrodegrees: -90000000,
+    longitudeMicrodegrees: -180000000,
+    area: -1.7976931348623157e308,
+    landArea: -1.7976931348623157e308,
+    siteFrontage: -1.7976931348623157e308
+  }));
+  execute(`DELETE FROM "Property" WHERE "id" IN ('${propertyId}-numeric-upper-inclusive','${propertyId}-numeric-lower-inclusive')`);
   expectConstraintFailure("Property owner foreign key", propertyInsert(`${propertyId}-bad-owner`, { ownerId: "missing-user-fixture" }));
 
   execute(`INSERT INTO "PropertyImage" ("id","objectKey","propertyId") VALUES ('${propertyId}-image','${objectKey}','${propertyId}')`);
