@@ -232,6 +232,84 @@
             "notnull": 1,
             "pk": 0,
             "default": null
+          },
+          "priceNegotiable": {
+            "type": "BOOLEAN",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          },
+          "documentReviewStatus": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 0,
+            "default": "'NOT_SUBMITTED'"
+          },
+          "dailyRentEnabled": {
+            "type": "BOOLEAN",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          },
+          "balconies": {
+            "type": "INTEGER",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          },
+          "floor": {
+            "type": "INTEGER",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          },
+          "totalFloors": {
+            "type": "INTEGER",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          },
+          "parking": {
+            "type": "BOOLEAN",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          },
+          "petFriendly": {
+            "type": "BOOLEAN",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          },
+          "isAvailable": {
+            "type": "BOOLEAN",
+            "notnull": 1,
+            "pk": 0,
+            "default": "1"
+          },
+          "isVerified": {
+            "type": "BOOLEAN",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          },
+          "lifecycleStatus": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 0,
+            "default": "'DRAFT'"
+          },
+          "displayOrder": {
+            "type": "INTEGER",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          },
+          "viewCount": {
+            "type": "INTEGER",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
           }
         }
       },
