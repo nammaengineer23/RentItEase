@@ -83,6 +83,9 @@ for (const item of graph) {
       assert.equal(String(actual.type).toUpperCase(), contract.type, `Declared type mismatch for ${item.table}.${name}`);
       assert.equal(actual.notnull, contract.notnull, `Nullability mismatch for ${item.table}.${name}`);
       assert.equal(actual.pk, contract.pk, `Primary-key ordinal mismatch for ${item.table}.${name}`);
+      if (Object.hasOwn(contract, "default")) {
+        assert.equal(actual.dflt_value, contract.default, `Default value mismatch for ${item.table}.${name}`);
+      }
     }
   }
   assert.equal(item.foreignKeys.length, expected.foreignKeyCount, `Unexpected foreign-key count for ${item.table}`);
