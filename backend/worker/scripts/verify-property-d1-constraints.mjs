@@ -104,8 +104,22 @@ try {
   expectConstraintFailure("invalid Property propertyType", propertyInsert(`${propertyId}-bad-property-type`, { propertyType: "NOT_A_PROPERTY_TYPE" }));
   expectConstraintFailure("invalid Property furnishing", propertyInsert(`${propertyId}-bad-furnishing`, { furnishing: "NOT_A_FURNISHING" }));
   expectConstraintFailure("invalid Property lifecycleStatus", propertyInsert(`${propertyId}-bad-lifecycle`, { lifecycleStatus: "NOT_A_LIFECYCLE" }));
-  expectConstraintFailure("Property pricePaise upper bound", propertyInsert(`${propertyId}-bad-price`, { pricePaise: 10000000000 }));
-  expectConstraintFailure("Property latitudeMicrodegrees upper bound", propertyInsert(`${propertyId}-bad-latitude`, { latitudeMicrodegrees: 90000001 }));
+  // Exercise both sides of every explicit numeric CHECK boundary in the migration.
+  expectConstraintFailure("Property pricePaise upper bound", propertyInsert(`${propertyId}-bad-price-high`, { pricePaise: 10000000000 }));
+  expectConstraintFailure("Property pricePaise lower bound", propertyInsert(`${propertyId}-bad-price-low`, { pricePaise: -10000000000 }));
+  expectConstraintFailure("Property askingPricePaise upper bound", propertyInsert(`${propertyId}-bad-asking-price-high`, { askingPricePaise: 1000000000000 }));
+  expectConstraintFailure("Property askingPricePaise lower bound", propertyInsert(`${propertyId}-bad-asking-price-low`, { askingPricePaise: -1000000000000 }));
+  expectConstraintFailure("Property dailyRentPaise upper bound", propertyInsert(`${propertyId}-bad-daily-rent-high`, { dailyRentPaise: 10000000000 }));
+  expectConstraintFailure("Property dailyRentPaise lower bound", propertyInsert(`${propertyId}-bad-daily-rent-low`, { dailyRentPaise: -10000000000 }));
+  expectConstraintFailure("Property securityDepositPaise upper bound", propertyInsert(`${propertyId}-bad-deposit-high`, { securityDepositPaise: 10000000000 }));
+  expectConstraintFailure("Property securityDepositPaise lower bound", propertyInsert(`${propertyId}-bad-deposit-low`, { securityDepositPaise: -10000000000 }));
+  expectConstraintFailure("Property latitudeMicrodegrees upper bound", propertyInsert(`${propertyId}-bad-latitude-high`, { latitudeMicrodegrees: 90000001 }));
+  expectConstraintFailure("Property latitudeMicrodegrees lower bound", propertyInsert(`${propertyId}-bad-latitude-low`, { latitudeMicrodegrees: -90000001 }));
+  expectConstraintFailure("Property longitudeMicrodegrees upper bound", propertyInsert(`${propertyId}-bad-longitude-high`, { longitudeMicrodegrees: 180000001 }));
+  expectConstraintFailure("Property longitudeMicrodegrees lower bound", propertyInsert(`${propertyId}-bad-longitude-low`, { longitudeMicrodegrees: -180000001 }));
+  expectConstraintFailure("Property area non-finite upper bound", propertyInsert(`${propertyId}-bad-area-infinite`, { area: 1e309 }));
+  expectConstraintFailure("Property landArea non-finite upper bound", propertyInsert(`${propertyId}-bad-land-area-infinite`, { landArea: 1e309 }));
+  expectConstraintFailure("Property siteFrontage non-finite upper bound", propertyInsert(`${propertyId}-bad-frontage-infinite`, { siteFrontage: 1e309 }));
   expectConstraintFailure("Property owner foreign key", propertyInsert(`${propertyId}-bad-owner`, { ownerId: "missing-user-fixture" }));
 
   execute(`INSERT INTO "PropertyImage" ("id","objectKey","propertyId") VALUES ('${propertyId}-image','${objectKey}','${propertyId}')`);
