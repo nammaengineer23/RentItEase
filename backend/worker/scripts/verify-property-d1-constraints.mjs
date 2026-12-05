@@ -128,6 +128,18 @@ try {
     "rows"
   );
   assert.deepEqual(amenityLink, [{ propertyId, amenityId }], "PropertyAmenity must preserve the Property/Amenity association");
+  expectConstraintFailure(
+    "PropertyAmenity composite primary key",
+    `INSERT INTO "PropertyAmenity" ("propertyId","amenityId") VALUES ('${propertyId}','${amenityId}')`
+  );
+  expectConstraintFailure(
+    "PropertyAmenity Amenity foreign key",
+    `INSERT INTO "PropertyAmenity" ("propertyId","amenityId") VALUES ('${propertyId}','missing-amenity-fixture')`
+  );
+  expectConstraintFailure(
+    "Amenity unique name",
+    `INSERT INTO "Amenity" ("id","name") VALUES ('${amenityId}-duplicate','Parity Amenity ${amenityId}')`
+  );
 
   // Every submission/resubmission is an append-only acceptance event.
   execute(`INSERT INTO "PropertyTermsAcceptance" ("id","propertyId","ownerId","termsVersion","acceptedAt") VALUES
@@ -184,7 +196,10 @@ try {
       "Property and PropertyImage database defaults",
       "append-only PropertyTermsAcceptance version/timestamp history",
       "Property-owned child cascade with shared User and Amenity retention",
-      "PropertyAmenity association and cascade"
+      "PropertyAmenity association and cascade",
+      "PropertyAmenity composite primary key",
+      "PropertyAmenity Amenity foreign key",
+      "Amenity unique name"
     ]
   }, null, 2));
 } finally {
