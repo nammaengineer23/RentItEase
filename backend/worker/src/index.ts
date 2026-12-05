@@ -3707,6 +3707,19 @@ app.post('/db/firebase-id-token-test', async (context) => {
     await verifyFirebaseIdToken(validToken, { projectId, fetcher, nowSeconds });
     const cacheReused = fetchCount === 1;
 
+    // max-age=0 must not be mistaken for an absent directive (default one-hour TTL).
+    let noCacheFetchCount = 0;
+    const noCacheFetcher: typeof fetch = async () => {
+      noCacheFetchCount += 1;
+      return new Response(
+        JSON.stringify({ keys: [signingJwk] }),
+        { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=0' } },
+      );
+    };
+    await verifyFirebaseIdToken(validToken, { projectId, fetcher: noCacheFetcher, nowSeconds });
+    await verifyFirebaseIdToken(validToken, { projectId, fetcher: noCacheFetcher, nowSeconds });
+    const zeroMaxAgeNotCached = noCacheFetchCount === 2;
+
     let rotationFetchCount = 0;
     const rotatingFetcher: typeof fetch = async () => {
       rotationFetchCount += 1;
@@ -3773,6 +3786,7 @@ app.post('/db/firebase-id-token-test', async (context) => {
       identity.emailVerified === true &&
       identity.expiresAt === nowSeconds + 3480 &&
       cacheReused &&
+      zeroMaxAgeNotCached &&
       keyRotationRefreshed &&
       unknownKidFailsClosed &&
       wrongAudienceRejected &&
@@ -3807,6 +3821,7 @@ app.post('/db/firebase-id-token-test', async (context) => {
       wrongIssuerRejected: 'verified',
       futureIssuedAtRejected: 'verified',
       jwksCacheReused: 'verified',
+      zeroMaxAgeCacheDirective: 'verified',
       unknownKeyTriggersRotationRefresh: 'verified',
       unknownKeyAfterRefreshRejected: 'verified',
       syntheticKeypairOnly: true,
