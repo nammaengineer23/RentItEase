@@ -76,6 +76,15 @@ for (const item of graph) {
   const expected = manifest.currentD1PropertyGraph.catalogExpectations?.[item.table];
   assert.ok(expected, `Missing catalog expectations for ${item.table}`);
   assert.deepEqual(item.columns.map((column) => column.name), expected.columns, `Column order/name inventory differs for ${item.table}`);
+  if (expected.columnContracts) {
+    for (const [name, contract] of Object.entries(expected.columnContracts)) {
+      const actual = item.columns.find((column) => column.name === name);
+      assert.ok(actual, `Missing contracted column ${item.table}.${name}`);
+      assert.equal(String(actual.type).toUpperCase(), contract.type, `Declared type mismatch for ${item.table}.${name}`);
+      assert.equal(actual.notnull, contract.notnull, `Nullability mismatch for ${item.table}.${name}`);
+      assert.equal(actual.pk, contract.pk, `Primary-key ordinal mismatch for ${item.table}.${name}`);
+    }
+  }
   assert.equal(item.foreignKeys.length, expected.foreignKeyCount, `Unexpected foreign-key count for ${item.table}`);
   const namedIndexes = item.indexes
     .map((index) => index.name)
