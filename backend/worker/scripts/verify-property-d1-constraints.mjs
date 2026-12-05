@@ -57,7 +57,7 @@ function propertyInsert(id, overrides = {}) {
     ...overrides
   };
   const columns = Object.keys(values);
-  const sqlValue = (value) => typeof value === "number" ? String(value) : `'${String(value).replace(/'/g, "''")}'`;
+  const sqlValue = (value) => typeof value === "number" ? (Number.isFinite(value) ? String(value) : value > 0 ? "1e999" : "-1e999") : `'${String(value).replace(/'/g, "''")}'`;
   return `INSERT INTO "Property" (${columns.map((name) => `"${name}"`).join(", ")}) VALUES (${columns.map((name) => sqlValue(values[name])).join(", ")})`;
 }
 
