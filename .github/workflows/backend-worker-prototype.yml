@@ -1112,6 +1112,8 @@ jobs:
           grep -q '"status":"ok"' /tmp/public-property-home-route.json
           grep -q '"featuredLatestAndLocalitiesReturned":true' /tmp/public-property-home-route.json
           grep -q '"allHomeSectionsQueried":true' /tmp/public-property-home-route.json
+          grep -q '"mostFavoritedCountReturned":true' /tmp/public-property-home-route.json
+          grep -q '"topRatedAverageAndSortReturned":true' /tmp/public-property-home-route.json
           public_home_response=$(curl --silent --show-error --output /tmp/public-property-home.json --write-out '%{http_code}' http://127.0.0.1:8787/properties/home)
           test "$public_home_response" = "200"
           grep -q '"success":true' /tmp/public-property-home.json
