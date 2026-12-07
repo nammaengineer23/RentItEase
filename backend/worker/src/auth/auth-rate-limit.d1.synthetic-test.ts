@@ -1,4 +1,5 @@
-import { consumeAuthRateLimit, type AuthRateLimitD1, type AuthRateLimitStatement } from './auth-rate-limit.d1';
+import { consumeAuthRateLimit, createAuthRateLimitMiddleware, type AuthRateLimitD1, type AuthRateLimitStatement } from './auth-rate-limit.d1';
+import { Hono } from 'hono';
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`D1 auth rate-limit test failed: ${message}`);
@@ -46,6 +47,27 @@ export async function runAuthRateLimitSyntheticTests(): Promise<Record<string, b
   let failedClosed = false;
   try { await consumeAuthRateLimit(db, '/auth/login', '203.0.113.12', now); } catch { failedClosed = true; }
   assert(failedClosed, 'D1 failure propagates for fail-closed route behavior');
+
+  const app = new Hono();
+  app.use('/login', createAuthRateLimitMiddleware(() => db, '/auth/login'));
+  app.post('/login', (context) => context.json({ status: 'ok' }));
+  const headers = { 'CF-Connecting-IP': '203.0.113.20' };
+  let allowedCount = 0;
+  for (let i = 0; i < 10; i++) {
+    const response = await app.request('/login', { method: 'POST', headers });
+    if (response.status === 200) allowedCount++;
+  }
+  const limitedResponse = await app.request('/login', { method: 'POST', headers });
+  assert(allowedCount === 10 && limitedResponse.status === 429, 'middleware blocks the eleventh request');
+  assert(Boolean(limitedResponse.headers.get('Retry-After')), 'middleware returns Retry-After');
+  const missingIp = await app.request('/login', { method: 'POST' });
+  assert(missingIp.status === 503, 'missing trusted Cloudflare IP fails closed');
+  db.fail = true;
+  const unavailable = await app.request('/login', {
+    method: 'POST',
+    headers: { 'CF-Connecting-IP': '203.0.113.21' },
+  });
+  assert(unavailable.status === 503, 'middleware fails closed on D1 outage');
   return {
     firstRequestAllowed: true,
     tenthRequestAllowed: true,
@@ -55,5 +77,9 @@ export async function runAuthRateLimitSyntheticTests(): Promise<Record<string, b
     expiredWindowReset: true,
     rawIpNotPersisted: true,
     storageFailurePropagates: true,
+    middlewareEnforcesEleventhRequest: true,
+    middlewareReturnsRetryAfter: true,
+    missingTrustedIpFailsClosed: true,
+    middlewareD1OutageFailsClosed: true,
   };
 }
