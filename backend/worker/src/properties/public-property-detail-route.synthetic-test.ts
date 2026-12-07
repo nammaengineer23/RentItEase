@@ -13,7 +13,8 @@ export async function runPublicPropertyDetailSyntheticTests():Promise<Record<str
  const found=await app.request('/properties/published-1');const body=await found.json() as any;const p=body.property;
  const safe=found.status===200&&p.views===7&&p.price===12000&&!('surveyReference'in p)&&!('videoUrl'in p)&&!('videoPublicId'in p)&&
   !('objectKey'in p.images[0])&&!('imageUrl'in p.images[0])&&!('publicId'in p.images[0]);
+ const requestedPublishedId=requested==='published-1';
  const missing=await app.request('/properties/draft-1');
  const missingHidden=missing.status===404;
- return {publishedDetailReturnsSafeProperty:safe,privateOrMissingPropertyIsHidden:missingHidden,requestedIdPassedToStore:requested==='published-1'};
+ return {publishedDetailReturnsSafeProperty:safe,privateOrMissingPropertyIsHidden:missingHidden,requestedIdPassedToStore:requestedPublishedId};
 }
