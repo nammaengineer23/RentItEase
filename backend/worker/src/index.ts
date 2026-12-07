@@ -116,6 +116,9 @@ import { runNotificationOutboxD1IntegrationTests } from './notifications/notific
 import { D1NotificationsRepository } from './notifications/notifications.d1-repository';
 import { createDeleteNotificationHandler, createListNotificationsHandler, createMarkAllNotificationsReadHandler, createMarkNotificationReadHandler, createUnreadNotificationCountHandler } from './notifications/notifications-route';
 import { runNotificationsSyntheticTests } from './notifications/notifications-route.synthetic-test';
+import { D1PushDevicesRepository } from './notifications/push-devices.d1-repository';
+import { createRegisterPushDeviceHandler, createUnregisterPushDeviceHandler } from './notifications/push-devices-route';
+import { runPushDevicesSyntheticTests } from './notifications/push-devices-route.synthetic-test';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -582,6 +585,22 @@ app.post('/db/notifications-route-test', async (context) => {
   const passed = Object.values(checks).every((value) => value === true);
   return context.json({ status: passed ? 'ok' : 'failed', test: 'notifications-route', ...checks }, passed ? 200 : 500);
 });
+ 
+// Push device registration is tied to the canonical user; no FCM send is performed by these routes.
+async function withPushDevices(context: any, handler: (store: D1PushDevicesRepository) => (context: any) => Promise<Response>) {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try { return await handler(new D1PushDevicesRepository(prisma as never))(context); }
+  finally { await prisma.$disconnect(); }
+}
+app.post('/push-notifications/register', propertyVisitAuth, (context) => withPushDevices(context, createRegisterPushDeviceHandler));
+app.delete('/push-notifications/unregister', propertyVisitAuth, (context) => withPushDevices(context, createUnregisterPushDeviceHandler));
+app.post('/db/push-devices-route-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  const checks = await runPushDevicesSyntheticTests();
+  const passed = Object.values(checks).every((value) => value === true);
+  return context.json({ status: passed ? 'ok' : 'failed', test: 'push-devices-route', ...checks }, passed ? 200 : 500);
+});
+
 
 
 
