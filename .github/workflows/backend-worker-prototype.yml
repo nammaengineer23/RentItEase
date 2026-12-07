@@ -1096,6 +1096,8 @@ jobs:
           grep -q '"filtersArePassedToStore":true' /tmp/public-property-list-route.json
           grep -q '"sortFieldIsAllowlisted":true' /tmp/public-property-list-route.json
           grep -q '"transactionTypeIsValidated":true' /tmp/public-property-list-route.json
+          grep -q '"invertedRangeRejected":true' /tmp/public-property-list-route.json
+          grep -q '"fractionalPaginationRejected":true' /tmp/public-property-list-route.json
           public_catalog_status=$(curl --silent --show-error --output /tmp/public-catalog.json --write-out '%{http_code}' http://127.0.0.1:8787/properties)
           test "$public_catalog_status" = "200"
           grep -q '"success":true' /tmp/public-catalog.json
