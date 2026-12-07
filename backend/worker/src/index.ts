@@ -118,6 +118,13 @@ app.post('/auth/login',
   },
 );
 
+// Match the existing NestJS refresh endpoint policy (20 requests per minute).
+app.use('/auth/refresh', createAuthRateLimitMiddleware(
+  (context) => context.env.DB as never,
+  '/auth/refresh',
+  20,
+));
+
 // Refresh-token rotation: validate the JWT, match its bcrypt-backed D1 session,
  // then atomically replace that exact session before releasing new credentials.
 app.post('/auth/refresh', async (context) => {
