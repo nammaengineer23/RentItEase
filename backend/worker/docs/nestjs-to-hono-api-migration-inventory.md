@@ -248,3 +248,15 @@ The new D1 adapter is implemented but the public `POST /auth/login` route is not
 - Mounted the same persistent limiter on `POST /auth/refresh` with the existing NestJS policy of 20 requests per minute; route-specific limits are supported by the reusable middleware.
 - Synthetic tests cover both the 10/minute login and 20/minute refresh thresholds, trusted-IP absence, D1 outage fail-closed behavior, and Retry-After.
 - CI was triggered for these changes; the latest Worker prototype run has not yet reported a completed result. This is branch-only prototype work; no production deployment or data migration occurred.
+
+
+### Email OTP registration port (2026-12-07)
+
+- Added a provider-neutral Hono handler for `POST /auth/register/email-otp/request` and `POST /auth/register/email-otp/verify`; neither route is publicly mounted yet.
+- Request handler normalizes email, rejects an existing account, generates a cryptographically secure uniformly distributed six-digit code, stores only a bcrypt cost-10 hash, and applies the existing 10-minute expiry.
+- Verification handler enforces six-digit input, increments failed attempts, atomically consumes a valid challenge, rejects expired/replayed challenges, and returns an HS256 verification JWT with the exact NestJS claims (`type: SIGNUP_EMAIL`, normalized email, 10-minute expiry).
+- Added a D1 adapter for the canonical `AuthOtpChallenge` table and local-D1 integration coverage for email lookup, challenge persistence, bcrypt verification, attempt updates, consumption, and expiry.
+- Extended the reusable D1 rate limiter to configurable windows and added the NestJS limits: request 3 per 10 minutes; verify 5 per 10 minutes.
+- Added synthetic probes, local-D1 CI assertions, and checks that diagnostics return 404 when `PROTOTYPE_TEST_MODE` is not enabled.
+- **Public route mounting is intentionally blocked** until a Workers-compatible email delivery provider is selected and configured. The existing NestJS Nodemailer SMTP transport cannot be assumed to run unchanged in Workers. The sender remains an explicit adapter; no OTP is issued to the user until delivery is operational.
+- Registration itself and Firebase phone-OTP login remain separate follow-up ports. No switch to Google-only authentication is being made.
