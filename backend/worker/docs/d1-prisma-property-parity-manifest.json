@@ -91,7 +91,9 @@
           "isPrimary",
           "displayOrder",
           "createdAt",
-          "section"
+          "section",
+          "verified contentType",
+          "verified byteSize"
         ]
       },
       {
@@ -432,7 +434,7 @@
         }
       },
       "PropertyImage": {
-        "columnCount": 7,
+        "columnCount": 9,
         "indexes": [
           "PropertyImage_propertyId_displayOrder_idx"
         ],
@@ -444,7 +446,9 @@
           "displayOrder",
           "propertyId",
           "createdAt",
-          "section"
+          "section",
+          "contentType",
+          "byteSize"
         ],
         "indexColumns": {
           "PropertyImage_propertyId_displayOrder_idx": [
@@ -494,6 +498,16 @@
             "notnull": 1,
             "pk": 0,
             "default": "'OTHER'"
+          },
+          "contentType": {
+            "type": "TEXT",
+            "notnull": 0,
+            "pk": 0
+          },
+          "byteSize": {
+            "type": "BIGINT",
+            "notnull": 0,
+            "pk": 0
           }
         }
       },
