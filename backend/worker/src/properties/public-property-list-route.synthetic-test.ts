@@ -19,5 +19,7 @@ export async function runPublicPropertyListSyntheticTests():Promise<Record<strin
  const query=(seen.input as any)?.city==='Bengaluru'&&(seen.input as any)?.transactionType==='RENT';
  let invalidRejected=false;try{parsePublicPropertyQuery('https://example.invalid/properties?sortBy=ownerId');}catch{invalidRejected=true;}
  let invalidEnumRejected=false;try{parsePublicPropertyQuery('https://example.invalid/properties?transactionType=UNKNOWN');}catch{invalidEnumRejected=true;}
- return {publishedPropertyListReturnsSafeSerializedRows:safe,filtersArePassedToStore:query,sortFieldIsAllowlisted:invalidRejected,transactionTypeIsValidated:invalidEnumRejected};
+ let invertedRangeRejected=false;try{parsePublicPropertyQuery('https://example.invalid/properties?minPrice=500&maxPrice=100');}catch{invertedRangeRejected=true;}
+ let fractionalPaginationRejected=false;try{parsePublicPropertyQuery('https://example.invalid/properties?page=1.5');}catch{fractionalPaginationRejected=true;}
+ return {publishedPropertyListReturnsSafeSerializedRows:safe,filtersArePassedToStore:query,sortFieldIsAllowlisted:invalidRejected,transactionTypeIsValidated:invalidEnumRejected,invertedRangeRejected,fractionalPaginationRejected};
 }
