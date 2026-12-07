@@ -434,6 +434,19 @@ jobs:
           grep -q '"deletedOrMissingAccountRejected":true' /tmp/auth-me-route.json
           grep -q '"databaseFailureFailsClosed":true' /tmp/auth-me-route.json
           grep -q '"missingBearerRejected":true' /tmp/auth-me-route.json
+          profile_update_status=$(curl --silent --show-error --output /tmp/auth-profile-update-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-profile-update-route-test)
+          cat /tmp/auth-profile-update-route.json
+          test "$profile_update_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-profile-update-route.json
+          grep -q '"authenticatedProfileUpdateSucceeds":true' /tmp/auth-profile-update-route.json
+          grep -q '"fullNameTrimmedAndPhoneUpdated":true' /tmp/auth-profile-update-route.json
+          grep -q '"canonicalEmailAndRolePreserved":true' /tmp/auth-profile-update-route.json
+          grep -q '"privatePhotoKeyNotExposed":true' /tmp/auth-profile-update-route.json
+          grep -q '"invalidIndianPhoneRejected":true' /tmp/auth-profile-update-route.json
+          grep -q '"blankFullNameRejected":true' /tmp/auth-profile-update-route.json
+          grep -q '"callerCannotSetRole":true' /tmp/auth-profile-update-route.json
+          grep -q '"malformedJsonRejected":true' /tmp/auth-profile-update-route.json
+          grep -q '"duplicatePhoneMapsToConflict":true' /tmp/auth-profile-update-route.json
           auth_logout_status=$(curl --silent --show-error --output /tmp/auth-logout-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-logout-route-test)
           cat /tmp/auth-logout-route.json
           test "$auth_logout_status" = "200"
