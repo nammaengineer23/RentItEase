@@ -3,8 +3,7 @@ import { ApiError } from '../http/api-error';
 
 type Principal = { id: string; role: string };
 type PropertyInput = Record<string, unknown>;
-type PropertyCreateRecord = {
-  id: string; title: string; description: string; price: number; transactionType: string;
+type PropertyCreateRecord = { title: string; description: string; price: number; transactionType: string;
   askingPrice?: number|null; priceNegotiable?: boolean; leaseTermMonths?: number|null;
   leaseRenewalTerms?: string|null; landArea?: number|null; landAreaUnit?: string|null;
   siteFrontage?: number|null; siteFacing?: string|null; roadAccess?: boolean|null;
