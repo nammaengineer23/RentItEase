@@ -382,3 +382,12 @@ The Worker prototype now mounts authenticated `GET /properties/my-properties`, s
 Security boundary: this endpoint deliberately strips legacy `imageUrl`, storage `publicId`, and private `surveyReference` values. It does not return a permanent public media URL or expose an R2 object key. Short-lived image URLs will be added only after the private R2 authorization/signing path is implemented.
 
 Synthetic coverage checks canonical owner scoping, returned listing count, review aggregation, private survey-reference removal, and legacy media URL/key withholding. CI verifies the test-only probe is inaccessible in normal Worker mode. Property deletion, dedicated amenity update, public discovery/detail, and media signing remain outstanding.
+
+
+## Property deletion port — 2026-12-07
+
+The Worker prototype now mounts authenticated `DELETE /properties/:id`. The owner may delete their own property and ADMIN may delete any property; unrelated users are denied and missing properties return not found. The Prisma D1 delete relies on the schema's cascading relational cleanup and preserves the NestJS response contract.
+
+Media cleanup is intentionally not copied from the old NestJS Firebase/GCS path. This migration is R2-only for property media: the Worker deletes the property/database references first and does not issue Firebase/GCS deletion calls or delete an R2 object before an R2 inventory/reference-safe cleanup workflow exists. R2 orphan reconciliation remains outstanding.
+
+Synthetic tests cover owner deletion, cross-owner denial, admin deletion, and missing-property handling. CI probes the test endpoint and verifies it is hidden in normal Worker mode. No production data or media was modified.
