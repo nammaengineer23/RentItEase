@@ -447,6 +447,20 @@ jobs:
           grep -q '"callerCannotSetRole":true' /tmp/auth-profile-update-route.json
           grep -q '"malformedJsonRejected":true' /tmp/auth-profile-update-route.json
           grep -q '"duplicatePhoneMapsToConflict":true' /tmp/auth-profile-update-route.json
+          change_password_status=$(curl --silent --show-error --output /tmp/auth-change-password-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-change-password-route-test)
+          cat /tmp/auth-change-password-route.json
+          test "$change_password_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-change-password-route.json
+          grep -q '"authenticatedPasswordChangeSucceeds":true' /tmp/auth-change-password-route.json
+          grep -q '"bcryptCostTenHashAccepted":true' /tmp/auth-change-password-route.json
+          grep -q '"newPasswordStoredAndOldPasswordRejected":true' /tmp/auth-change-password-route.json
+          grep -q '"allRefreshSessionsRevoked":true' /tmp/auth-change-password-route.json
+          grep -q '"incorrectOldPasswordRejected":true' /tmp/auth-change-password-route.json
+          grep -q '"shortNewPasswordRejected":true' /tmp/auth-change-password-route.json
+          grep -q '"callerCannotChooseAccount":true' /tmp/auth-change-password-route.json
+          grep -q '"missingBearerRejected":true' /tmp/auth-change-password-route.json
+          grep -q '"invalidAttemptsDoNotCommit":true' /tmp/auth-change-password-route.json
+          grep -q '"passwordlessAccountRejected":true' /tmp/auth-change-password-route.json
           auth_logout_status=$(curl --silent --show-error --output /tmp/auth-logout-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-logout-route-test)
           cat /tmp/auth-logout-route.json
           test "$auth_logout_status" = "200"
@@ -733,6 +747,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/http-foundation-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-me-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-profile-update-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-change-password-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-logout-route-test)" = "404"
           kill "$guard_worker_pid"
           cat /tmp/health.json
