@@ -1142,6 +1142,8 @@ jobs:
           test "$property_visit_lifecycle_status" = "200"
           grep -q '"status":"ok"' /tmp/property-visit-lifecycle-route.json
           grep -q '"ownerCanApprovePending":true' /tmp/property-visit-lifecycle-route.json
+          grep -q '"approvalNotificationQueuedForTenant":true' /tmp/property-visit-lifecycle-route.json
+          grep -q '"cancellationNotificationQueuedForOwner":true' /tmp/property-visit-lifecycle-route.json
           grep -q '"tenantCannotApprove":true' /tmp/property-visit-lifecycle-route.json
           grep -q '"ownerCanRejectPending":true' /tmp/property-visit-lifecycle-route.json
           grep -q '"ownerCanCompleteApproved":true' /tmp/property-visit-lifecycle-route.json
@@ -1155,6 +1157,7 @@ jobs:
           test "$property_visits_status" = "200"
           grep -q '"status":"ok"' /tmp/property-visits-route.json
           grep -q '"tenantCanCreateVisit":true' /tmp/property-visits-route.json
+          grep -q '"visitRequestNotificationQueuedForOwner":true' /tmp/property-visits-route.json
           grep -q '"unknownFieldsRejected":true' /tmp/property-visits-route.json
           grep -q '"tenantHistoryScoped":true' /tmp/property-visits-route.json
           grep -q '"ownerInboxAvailable":true' /tmp/property-visits-route.json
@@ -1184,6 +1187,12 @@ jobs:
           cat /tmp/notification-outbox-d1.json
           test "$notification_outbox_status" = "200"
           grep -q '"status":"ok"' /tmp/notification-outbox-d1.json
+          grep -q '"inAppAndOutboxUseOneAtomicBatch":true' /tmp/notification-outbox-d1.json
+          grep -q '"outboxUsesStableNotificationIdempotencyKey":true' /tmp/notification-outbox-d1.json
+          grep -q '"pushPayloadIncludesBusinessContext":true' /tmp/notification-outbox-d1.json
+          grep -q '"outboxDeliveryDelayedFiveSeconds":true' /tmp/notification-outbox-d1.json
+          grep -q '"failedAtomicBatchIsSurfaced":true' /tmp/notification-outbox-d1.json
+          grep -q '"invalidInputRejectedBeforeDatabaseWrite":true' /tmp/notification-outbox-d1.json
           grep -q '"realD1OutboxCreatedWithPendingDefaults":true' /tmp/notification-outbox-d1.json
           grep -q '"realD1OutboxLinksInAppNotification":true' /tmp/notification-outbox-d1.json
           grep -q '"realD1PerDeviceDeliveryDefaults":true' /tmp/notification-outbox-d1.json
