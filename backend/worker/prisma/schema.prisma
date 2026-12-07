@@ -419,6 +419,8 @@ model PropertyImage {
   propertyId   String
   createdAt    DateTime             @default(now())
   section      PropertyImageSection @default(OTHER)
+  contentType  String?
+  byteSize     BigInt?
   property     Property             @relation(fields: [propertyId], references: [id], onDelete: Cascade)
 
   @@index([propertyId, displayOrder])
