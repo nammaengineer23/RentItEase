@@ -48,6 +48,7 @@ export async function runAuthRateLimitSyntheticTests(): Promise<Record<string, b
   try { await consumeAuthRateLimit(db, '/auth/login', '203.0.113.12', now); } catch { failedClosed = true; }
   assert(failedClosed, 'D1 failure propagates for fail-closed route behavior');
 
+  db.fail = false;
   const app = new Hono();
   app.use('/login', createAuthRateLimitMiddleware(() => db, '/auth/login'));
   app.post('/login', (context) => context.json({ status: 'ok' }));
