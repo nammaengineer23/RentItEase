@@ -4,6 +4,9 @@ import { Hono } from 'hono';
 import { createR2PresignedGetUrl } from './storage/r2-presigner';
 import { verifyFirebaseIdToken } from './auth/firebase-id-token';
 import { createFirebasePhoneTokenVerifier } from './auth/auth-verified-registration-route';
+import { D1FirebaseGoogleLoginRepository } from './auth/auth-firebase-google-login.d1-repository';
+import { createFirebaseGoogleLoginHandler } from './auth/auth-firebase-google-login-route';
+import { runFirebaseGoogleLoginSyntheticTests } from './auth/auth-firebase-google-login-route.synthetic-test';
 import { D1PhoneOtpLoginRepository } from './auth/auth-phone-otp-login.d1-repository';
 import { createPhoneOtpLoginHandler } from './auth/auth-phone-otp-login-route';
 import { runPhoneOtpLoginSyntheticTests } from './auth/auth-phone-otp-login-route.synthetic-test';
@@ -153,6 +156,25 @@ app.post('/auth/login/phone-otp',
       repository,
       createFirebasePhoneTokenVerifier(projectId),
     )(context);
+  },
+);
+
+// Preserve the existing optional Firebase Google sign-in exchange.
+app.post('/auth/firebase-login',
+  createAuthRateLimitMiddleware(
+    (context) => context.env.DB as never,
+    '/auth/firebase-login',
+    10,
+  ),
+  async (context) => {
+    const accessSecret = context.env.JWT_ACCESS_SECRET;
+    const refreshSecret = context.env.JWT_REFRESH_SECRET;
+    const projectId = context.env.FIREBASE_PROJECT_ID;
+    if (!accessSecret || !refreshSecret || !projectId) return context.json({ status: 'unavailable' }, 503);
+    const repository = new D1FirebaseGoogleLoginRepository(context.env.DB as never, accessSecret, refreshSecret);
+    return createFirebaseGoogleLoginHandler(repository, {
+      verify: (idToken) => verifyFirebaseIdToken(idToken, { projectId }),
+    })(context);
   },
 );
 
@@ -3110,6 +3132,16 @@ app.post('/db/firebase-id-token-synthetic-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'firebase-id-token', ...checks, syntheticOnly: true }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'failed', test: 'firebase-id-token', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+app.post('/db/auth-firebase-google-login-route-test', async (context) => {
+  try {
+    const checks = await runFirebaseGoogleLoginSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'auth-firebase-google-login-route', ...checks, syntheticOnly: true }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'auth-firebase-google-login-route', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
 
