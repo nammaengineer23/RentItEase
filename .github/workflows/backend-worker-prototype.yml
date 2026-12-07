@@ -429,6 +429,8 @@ jobs:
           grep -q '"profileUsesCanonicalDatabaseValues":true' /tmp/auth-me-route.json
           grep -q '"tokenClaimsCannotOverrideCanonicalRole":true' /tmp/auth-me-route.json
           grep -q '"responseOmitsPasswordHash":true' /tmp/auth-me-route.json
+          grep -q '"profileIncludesCanonicalPhone":true' /tmp/auth-me-route.json
+          grep -q '"privateFirebaseObjectKeyIsNotExposed":true' /tmp/auth-me-route.json
           grep -q '"deletedOrMissingAccountRejected":true' /tmp/auth-me-route.json
           grep -q '"databaseFailureFailsClosed":true' /tmp/auth-me-route.json
           grep -q '"missingBearerRejected":true' /tmp/auth-me-route.json
