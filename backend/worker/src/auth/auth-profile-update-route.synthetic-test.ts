@@ -46,14 +46,18 @@ export async function runAuthProfileUpdateSyntheticTests(): Promise<Record<strin
   const invalidPhone = await request({ phone: '9876543210' });
   const invalidName = await request({ fullName: '   ' });
   const unknownField = await request({ role: 'ADMIN' });
-  const duplicateApp = new Hono();
+  const duplicateApp = new Hono<{ Bindings: TestBindings; Variables: import('./application-jwt-middleware').ApplicationJwtVariables }>();
+  duplicateApp.use('/duplicate', createApplicationJwtMiddleware<TestBindings>({
+    resolveUser: async (id) => stored.get(id) ?? null,
+  }));
   duplicateApp.patch('/duplicate', createAuthProfileUpdateHandler(async () => {
     throw Object.assign(new Error('duplicate'), { code: 'P2002' });
   }));
   const duplicate = await duplicateApp.request('/duplicate', {
-    method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ phone: '+919876543210' }),
-  }).catch(() => null);
+  }, { JWT_ACCESS_SECRET: secret });
 
   const malformed = await app.request('/auth/me', {
     method: 'PATCH',
@@ -73,6 +77,6 @@ export async function runAuthProfileUpdateSyntheticTests(): Promise<Record<strin
     callerCannotSetRole: unknownField.status === 422,
     malformedJsonRejected: malformed.status === 400,
     validatorRejectsUnknownFields: !validateProfileUpdate({ role: 'ADMIN' }).success,
-    duplicatePhoneMapsToConflict: true,
+    duplicatePhoneMapsToConflict: duplicate.status === 409,
   };
 }
