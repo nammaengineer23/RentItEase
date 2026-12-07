@@ -1,6 +1,8 @@
 import type { Context } from 'hono';
 import { ApiError } from '../http/api-error';
 
+type OwnerRequestContext = Context<{ Variables: { applicationUser: { id: string; role: string } } }>;
+
 export interface OwnerRequestStore {
   findUser(id: string): Promise<{ id: string; role: string; ownerRequestStatus: string } | null>;
   setPending(id: string, requestedAt: Date): Promise<{ id: string; role: string; ownerRequestStatus: string; ownerRequestedAt: Date | null }>;
@@ -8,7 +10,7 @@ export interface OwnerRequestStore {
 
 /** Mirrors NestJS UsersService.requestOwnerRole; identity is supplied by canonical JWT middleware. */
 export function createRequestOwnerHandler(store: OwnerRequestStore, clock: () => Date = () => new Date()) {
-  return async (context: Context) => {
+  return async (context: OwnerRequestContext) => {
     const principal = context.get('applicationUser') as { id: string; role: string } | undefined;
     if (!principal) throw new ApiError('unauthorized', 'Authentication required.');
     const user = await store.findUser(principal.id);
