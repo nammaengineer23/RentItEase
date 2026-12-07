@@ -1051,6 +1051,14 @@ jobs:
           grep -q '"repeatApprovalRejected":true' /tmp/approve-property-route.json
           grep -q '"nonAdminDenied":true' /tmp/approve-property-route.json
           grep -q '"missingPropertyRejected":true' /tmp/approve-property-route.json
+          my_properties_status=$(curl --silent --show-error --output /tmp/my-properties-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/my-properties-route-test)
+          cat /tmp/my-properties-route.json
+          grep -q '"status":"ok"' /tmp/my-properties-route.json
+          grep -q '"scopedToCanonicalOwner":true' /tmp/my-properties-route.json
+          grep -q '"returnsOwnedProperties":true' /tmp/my-properties-route.json
+          grep -q '"computesReviewSummary":true' /tmp/my-properties-route.json
+          grep -q '"stripsPrivateSurveyReference":true' /tmp/my-properties-route.json
+          grep -q '"withholdsLegacyMediaUrls":true' /tmp/my-properties-route.json
           update_property_status=$(curl --silent --show-error --output /tmp/update-property-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/update-property-route-test)
           cat /tmp/update-property-route.json
           grep -q '"status":"ok"' /tmp/update-property-route.json
@@ -1113,6 +1121,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/approve-property-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/admin-property-list-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/update-property-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/my-properties-route-test)" = "404"
           kill "$guard_worker_pid"
           cat /tmp/health.json
           cat /tmp/db-health.json
