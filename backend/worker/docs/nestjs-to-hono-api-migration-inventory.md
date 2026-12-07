@@ -322,3 +322,19 @@ The Worker now mounts `POST /properties` as a partial application port.
 The guarded synthetic route probe checks draft defaults, all six categories, contradictory-field rejection, required sale/site fields and caller control of owner/publication state. Normal Worker mode must return 404 for the diagnostic route.
 
 **Not yet ported:** property submission and terms acceptance, edits, delete, amenity update, my-properties, public discovery/home/nearby/detail, views/contact eligibility, AI suggestions, and private R2 media URL resolution. This is not full Properties parity or staging acceptance. In particular, media must remain private in R2 and signed only after the corresponding access check.
+
+
+## Property submission and terms acceptance port — 2026-12-07
+
+The Worker now mounts `POST /properties/:id/submit` alongside draft creation.
+
+- Requires canonical JWT identity and USER/OWNER role; ADMIN cannot submit through this owner route.
+- Requires an exact JSON body containing only `accepted: true`.
+- Confirms the property exists, belongs to the authenticated user, and is still in `DRAFT`.
+- Requires at least one property image before submission.
+- Records `PropertyTermsAcceptance` at terms version `1.0` and updates the property to `SUBMITTED`, `isVerified=false`, `isAvailable=false` in one Prisma transaction batch.
+- The submission handler does not grant OWNER role or make the property public.
+
+Synthetic coverage checks accepted terms/version, photo requirement, rejection of unknown fields, non-owner access, repeat submission, missing property and ADMIN denial. The CI probe checks the diagnostic endpoint is inaccessible in normal Worker mode.
+
+**Still outstanding:** admin property review/approval and audit/notification parity; owner capability grant must remain tied to successful property approval. The R2 upload pipeline and private image authorization must be implemented before production use. No production deploy or data migration is part of this slice.
