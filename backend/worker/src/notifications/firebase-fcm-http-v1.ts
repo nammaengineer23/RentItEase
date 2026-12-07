@@ -14,13 +14,13 @@ let cachedAccessToken: CachedAccessToken | null = null;
 function base64Url(bytes: Uint8Array): string {
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  return btoa(binary).replaceAll('=', '').replaceAll('+', '-').replaceAll('/', '_');
 }
 function encodeJson(value: unknown): string {
   return base64Url(new TextEncoder().encode(JSON.stringify(value)));
 }
 function pemToDer(pem: string): Uint8Array {
-  const body = pem.replace(/-----BEGIN PRIVATE KEY-----/g, '').replace(/-----END PRIVATE KEY-----/g, '').replace(/\\s/g, '');
+  const body = pem.replaceAll('-----BEGIN PRIVATE KEY-----', '').replaceAll('-----END PRIVATE KEY-----', '').replaceAll(' ', '').replaceAll(String.fromCharCode(10), '').replaceAll(String.fromCharCode(13), '').replaceAll(String.fromCharCode(9), '');
   return Uint8Array.from(atob(body), character => character.charCodeAt(0));
 }
 function parseServiceAccount(value: string): FirebaseServiceAccount {
