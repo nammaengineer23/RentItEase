@@ -489,6 +489,17 @@ jobs:
           grep -q '"winnerRevokesOnlyOwningUsersSessions":true' /tmp/password-reset-d1-repository.json
           grep -q '"consumedTokenCannotBeReplayed":true' /tmp/password-reset-d1-repository.json
           grep -q '"syntheticRowsOnly":true' /tmp/password-reset-d1-repository.json
+          forgot_password_d1_status=$(curl --silent --show-error --output /tmp/forgot-password-d1-repository.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/forgot-password-d1-repository-test)
+          cat /tmp/forgot-password-d1-repository.json
+          test "$forgot_password_d1_status" = "200"
+          grep -q '"status":"ok"' /tmp/forgot-password-d1-repository.json
+          grep -q '"normalizedEmailFindsCanonicalRecipient":true' /tmp/forgot-password-d1-repository.json
+          grep -q '"onlyDigestStoredInD1":true' /tmp/forgot-password-d1-repository.json
+          grep -q '"rawTokenAppearsOnlyInMailLink":true' /tmp/forgot-password-d1-repository.json
+          grep -q '"oneHourExpiryStored":true' /tmp/forgot-password-d1-repository.json
+          grep -q '"unknownAccountGetsGenericResponse":true' /tmp/forgot-password-d1-repository.json
+          grep -q '"passwordlessAccountGetsGenericResponseWithoutToken":true' /tmp/forgot-password-d1-repository.json
+          grep -q '"syntheticRowsOnly":true' /tmp/forgot-password-d1-repository.json
           forgot_password_route_status=$(curl --silent --show-error --output /tmp/auth-forgot-password-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-forgot-password-route-test)
           cat /tmp/auth-forgot-password-route.json
           test "$forgot_password_route_status" = "200"
