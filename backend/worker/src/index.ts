@@ -82,6 +82,7 @@ import { runAdminPropertyListSyntheticTests } from './properties/admin-property-
 import { createUpdatePropertyHandler } from './properties/update-property-route';
 import { createMyPropertiesHandler } from './properties/my-properties-route';
 import { createPublicPropertyListHandler } from './properties/public-property-list-route';
+import { createPublicPropertyDetailHandler, runPublicPropertyDetailSyntheticTests } from './properties/public-property-detail-route';
 import { runPublicPropertyListSyntheticTests } from './properties/public-property-list-route.synthetic-test';
 import { runMyPropertiesSyntheticTests } from './properties/my-properties-route.synthetic-test';
 import { createDeletePropertyHandler } from './properties/delete-property-route';
@@ -421,6 +422,27 @@ app.get('/properties', async (context) => {
         ]);
         return { rows: rows as never, total };
       },
+    })(context);
+  } finally { await prisma.$disconnect(); }
+});
+
+// Public detail lookup intentionally returns only approved catalog entries; private owner drafts remain hidden.
+app.get('/properties/:id', async (context) => {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try {
+    return await createPublicPropertyDetailHandler({
+      findPublishedById: async (id) => prisma.property.findFirst({
+        where: {
+          id, isVerified: true, isAvailable: true, lifecycleStatus: 'PUBLISHED',
+          owner: { isActive: true, deletedAt: null },
+          ...(context.env.PROPERTY_MARKETPLACE_ENABLED === 'true' ? {} : { transactionType: 'RENT' }),
+        },
+        include: {
+          owner: { select: { id: true, fullName: true } },
+          images: { orderBy: { displayOrder: 'asc' } },
+          amenities: { include: { amenity: true } },
+        },
+      }) as never,
     })(context);
   } finally { await prisma.$disconnect(); }
 });
@@ -3286,6 +3308,17 @@ app.post('/db/my-properties-route-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'my-properties-route', ...checks }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'unavailable', test: 'my-properties-route', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+app.post('/db/public-property-detail-route-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runPublicPropertyDetailSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'public-property-detail-route', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'unavailable', test: 'public-property-detail-route', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
 
