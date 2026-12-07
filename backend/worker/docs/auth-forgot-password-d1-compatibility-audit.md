@@ -86,3 +86,16 @@ The prototype now includes `src/auth/password-reset.d1-repository.ts`, a concret
 The adapter accepts only token digests. The raw token remains in the application handler and outbound reset link only. The route does not mount forgot-password: mail delivery is still unconfigured, and the D1 recipient/replacement adapter must not be mistaken for a complete user-facing reset-email flow.
 
 **Validation boundary:** the current change is covered by Worker TypeScript/bundle and existing synthetic handler checks when Actions completes. A dedicated local-D1 integration probe for this adapter (including rollback on replacement collision and one-winner concurrent consumption) remains required before treating persistence behavior as accepted. No production D1 database, live account, mail provider, secret, or deployment was changed.
+
+## Local D1 repository integration probe (2026-12-07)
+
+A guarded `POST /db/password-reset-d1-repository-test` now exercises the concrete adapter against the migrated canonical D1 tables using uniquely named synthetic User, PasswordResetToken, and RefreshToken rows. CI asserts:
+- canonical recipient lookup;
+- failed replacement insert rolls back the preceding delete and preserves the prior token;
+- successful replacement leaves only the new digest;
+- strict expiry rejects a token at the exact expiry boundary;
+- two concurrent consumers yield exactly one winner;
+- the winner changes the owning account password, consumes the token, and revokes only that account's refresh sessions;
+- replay is rejected.
+
+The probe cleans up its synthetic rows in a `finally` block and is behind the existing `PROTOTYPE_TEST_MODE=true` middleware. The default Worker mode additionally asserts that this route returns 404. This provides actual local-D1 SQL integration evidence, not production acceptance or a live-email test.
