@@ -25,14 +25,14 @@ The NestJS root module at `backend/src/app.module.ts` registers the following ap
 | Favorites | saved properties | Not ported |
 | Property Visits | booking, queries, transitions, update/delete, notifications | Partially ported; notifications pending |
 | Property Enquiries | create, sender list, owner inbox, status update | Core routes ported; notification delivery pending |
-| Notifications | in-app notifications | Not ported |
+| Notifications | list, unread count, mark read/all, delete | In-app routes ported; outbox enqueue integration pending |
 | Reviews | property reviews | Not ported |
 | Settings | user settings | Not ported |
 | Owner Dashboard | owner dashboard | Not ported |
 | Chat | chat operations | Not ported |
 | Lease | lease operations | Not ported |
 | Payments | payment operations | Not ported |
-| Push Notifications | device/push notification operations | Not ported |
+| Push Notifications | device registration, enqueue, delivery | Outbox schema ported; device APIs and FCM worker pending |
 | Admin | moderation, search and audit | Not ported |
 | Health | health checks | Only prototype `GET /health`; semantics need parity review |
 | User Devices | device-token management | Not ported |
@@ -414,3 +414,10 @@ The visit transition routes are mounted behind canonical application JWT identit
 - `PATCH /property-visits/:id/cancel` — tenant, owner, or admin; terminal states cannot be cancelled
 
 Transitions use conditional D1 updates to prevent stale concurrent writes. The synthetic route suite covers authorization, allowed transitions, terminal-state protection, missing records, and update races. The Worker also mounts `POST /property-visits`, tenant/admin `GET /property-visits`, owner-scoped `GET /property-visits/owner`, participant-scoped `GET /property-visits/:id`, `PATCH /property-visits/:id` for PENDING visits, and participant-authorized `DELETE /property-visits/:id`. Booking validation, the 50/hour account guard, and the partial unique active-slot index are included. Synthetic tests and normal-mode diagnostic isolation are in CI. The Property Enquiry API now mounts `POST /property-enquiries`, `GET /property-enquiries/mine`, `GET /property-enquiries/owner`, and `PATCH /property-enquiries/:id/status`, matching the NestJS service's marketplace feature flag, sale/site-sale/lease eligibility, self-enquiry rejection, message length, sender/owner/admin scopes, and OPEN/CONTACTED/CLOSED statuses. POST is limited to five requests per minute. Synthetic tests and normal-mode diagnostic isolation are in CI. Visit/enquiry notification delivery remains pending. No production deployment or data migration occurred.
+
+
+## In-app notifications and D1 push outbox — 2026-12-07
+
+The Worker mounts the authenticated NestJS-compatible in-app notification routes: `GET /notifications` (page/limit, max 100), `GET /notifications/unread-count`, `PATCH /notifications/:id/read`, `PATCH /notifications/read-all`, and `DELETE /notifications/:id`. Every query and mutation is scoped to the canonical JWT user; notifications belonging to another user are concealed as not found. Synthetic tests cover pagination, unread counts, ownership, marking, and deletion.
+
+D1 migration `0024_create_notification_outbox.sql` and matching Prisma models now represent `NotificationOutbox` and `NotificationOutboxDelivery`. The local D1 integration probe validates pending defaults, payload JSON, idempotency uniqueness, per-device uniqueness, status checks, and cascading cleanup. This is only the durable schema foundation: Worker enqueue transactions, device registration/unregistration, and FCM delivery/retry worker are still pending. Visit/enquiry notification hooks remain best-effort parity work. No production deployment or data migration occurred.
