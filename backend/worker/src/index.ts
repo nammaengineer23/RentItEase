@@ -15,6 +15,9 @@ import { runAuthLoginRouteSyntheticTests } from './auth/auth-login-route.synthet
 import { runAuthRateLimitSyntheticTests } from './auth/auth-rate-limit.d1.synthetic-test';
 import { runD1AuthRateLimitIntegrationTests } from './auth/auth-rate-limit.d1.integration-test';
 import { runD1AuthLoginRepositoryIntegrationTests } from './auth/auth-login.d1-repository.integration-test';
+import { D1AuthLoginRepository } from './auth/auth-login.d1-repository';
+import { createAuthLoginHandler } from './auth/auth-login-route';
+import { createAuthRateLimitMiddleware } from './auth/auth-rate-limit.d1';
 import { runAuthRefreshRouteSyntheticTests } from './auth/auth-refresh-route.synthetic-test';
 import { createRentItEaseTokenPair } from './auth/application-token-signing';
 import { runApplicationRefreshJwtSyntheticTests } from './auth/application-refresh-jwt.synthetic-test';
@@ -90,6 +93,30 @@ app.use('/db/*', async (context, next) => {
   }
   await next();
 });
+
+// Password login is rate-limited in persistent D1 before credential verification.
+app.post('/auth/login',
+  createAuthRateLimitMiddleware(
+    (context) => context.env.DB as never,
+    '/auth/login',
+  ),
+  async (context) => {
+    const accessSecret = context.env.JWT_ACCESS_SECRET;
+    const refreshSecret = context.env.JWT_REFRESH_SECRET;
+    if (!accessSecret || !refreshSecret) {
+      return context.json({ status: 'unavailable' }, 503);
+    }
+    const repository = new D1AuthLoginRepository(
+      context.env.DB as never,
+      accessSecret,
+      refreshSecret,
+    );
+    return createAuthLoginHandler(
+      (identifier) => repository.findAccount(identifier),
+      (account) => repository.createSession(account),
+    )(context);
+  },
+);
 
 // Refresh-token rotation: validate the JWT, match its bcrypt-backed D1 session,
  // then atomically replace that exact session before releasing new credentials.
