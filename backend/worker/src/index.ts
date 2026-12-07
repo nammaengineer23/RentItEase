@@ -93,6 +93,10 @@ import { runDeletePropertySyntheticTests } from './properties/delete-property-ro
 import { createUpdateAmenitiesHandler } from './properties/update-amenities-route';
 import { runUpdateAmenitiesSyntheticTests } from './properties/update-amenities-route.synthetic-test';
 import { runUpdatePropertySyntheticTests } from './properties/update-property-route.synthetic-test';
+import { createNearbyPropertiesHandler } from './properties/nearby-properties-route';
+import { runNearbyPropertiesSyntheticTests } from './properties/nearby-properties-route.synthetic-test';
+import { createRecordPropertyViewHandler } from './properties/record-property-view-route';
+import { runRecordPropertyViewSyntheticTests } from './properties/record-property-view-route.synthetic-test';
 import { requireApplicationRoles } from './auth/application-role-middleware';
 import { createAddFavoriteHandler, createCheckFavoriteHandler, createListFavoritesHandler, createRemoveFavoriteHandler } from './favorites/favorites-route';
 import { runFavoritesSyntheticTests } from './favorites/favorites-route.synthetic-test';
@@ -596,6 +600,82 @@ app.post('/db/public-property-home-route-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'public-property-home-route', ...checks }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'unavailable', test: 'public-property-home-route', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+// Nearby discovery uses a bounded coordinate window followed by exact Haversine distance filtering.
+app.get('/properties/nearby', async (context) => {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try {
+    const marketplaceEnabled = context.env.PROPERTY_MARKETPLACE_ENABLED === 'true';
+    return await createNearbyPropertiesHandler({
+      listCandidates: async ({ minLatitude, maxLatitude, minLongitude, maxLongitude }) =>
+        prisma.property.findMany({
+          where: {
+            isVerified: true, isAvailable: true, lifecycleStatus: 'PUBLISHED',
+            owner: { isActive: true, deletedAt: null },
+            ...(marketplaceEnabled ? {} : { transactionType: 'RENT' }),
+            latitudeMicrodegrees: { gte: Math.floor(minLatitude * 1e6), lte: Math.ceil(maxLatitude * 1e6) },
+            longitudeMicrodegrees: { gte: Math.floor(minLongitude * 1e6), lte: Math.ceil(maxLongitude * 1e6) },
+          },
+          take: 500,
+          include: {
+            owner: { select: { id: true, fullName: true } },
+            images: { orderBy: { displayOrder: 'asc' }, take: 1 },
+            amenities: { include: { amenity: true } },
+            reviews: { select: { rating: true } },
+          },
+        }) as never,
+    })(context);
+  } finally { await prisma.$disconnect(); }
+});
+
+app.post('/properties/:id/view',
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try { return await resolveCanonicalApplicationUser(prisma, userId); }
+      finally { await prisma.$disconnect(); }
+    },
+  }),
+  async (context) => {
+    const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+    try {
+      return await createRecordPropertyViewHandler({
+        findPublic: async (id) => prisma.property.findFirst({
+          where: {
+            id, isVerified: true, isAvailable: true, lifecycleStatus: 'PUBLISHED',
+            owner: { isActive: true, deletedAt: null },
+            ...(context.env.PROPERTY_MARKETPLACE_ENABLED === 'true' ? {} : { transactionType: 'RENT' }),
+          },
+          select: { id: true, ownerId: true, viewCount: true },
+        }),
+        incrementView: async (id) => (await prisma.property.update({
+          where: { id }, data: { viewCount: { increment: 1 } }, select: { viewCount: true },
+        })).viewCount,
+      })(context);
+    } finally { await prisma.$disconnect(); }
+  },
+);
+
+app.post('/db/nearby-properties-route-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runNearbyPropertiesSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'nearby-properties-route', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'unavailable', test: 'nearby-properties-route', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+app.post('/db/record-property-view-route-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runRecordPropertyViewSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'record-property-view-route', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'unavailable', test: 'record-property-view-route', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
 
