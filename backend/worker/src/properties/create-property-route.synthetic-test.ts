@@ -9,10 +9,11 @@ const base={
 };
 export async function runCreatePropertySyntheticTests():Promise<Record<string,boolean>>{
  let captured:Record<string,unknown>|null=null;
+ let role='USER';
  const store={async createDraft(input:Record<string,unknown>){captured=input;return {id:'draft-1',...input};}};
  const app=new Hono<{Variables:{applicationUser:{id:string;role:string}}}>();
  app.onError(apiErrorHandler);
- app.post('/properties',async(c,next)=>{c.set('applicationUser',{id:'canonical-owner',role:'USER'});await next();},createPropertyDraftHandler(store));
+ app.post('/properties',async(c,next)=>{c.set('applicationUser',{id:'canonical-owner',role});await next();},createPropertyDraftHandler(store));
  const create=await app.request('/properties',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(base)});
  const created=await create.json() as {property?:Record<string,unknown>};
  const draftCreated=create.status===201&&created.property?.ownerId==='canonical-owner'&&created.property?.isAvailable===false&&created.property?.isVerified===false&&created.property?.lifecycleStatus==='DRAFT';
@@ -36,5 +37,8 @@ export async function runCreatePropertySyntheticTests():Promise<Record<string,bo
  const siteRequiresLandArea=badSite.status===400;
  const injected=await app.request('/properties',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...base,ownerId:'attacker',isVerified:true})});
  const callerCannotSetOwnerOrPublishState=injected.status===400;
- return {draftCreated,allSixCategoriesAccepted,saleSiteAccepted,contradictoryFieldsRejected,saleRequiresAskingPrice,siteRequiresLandArea,callerCannotSetOwnerOrPublishState};
+ role='ADMIN';
+ const admin=await app.request('/properties',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(base)});
+ const adminRoleRejected=admin.status===403;
+ return {draftCreated,allSixCategoriesAccepted,saleSiteAccepted,contradictoryFieldsRejected,saleRequiresAskingPrice,siteRequiresLandArea,callerCannotSetOwnerOrPublishState,adminRoleRejected};
 }
