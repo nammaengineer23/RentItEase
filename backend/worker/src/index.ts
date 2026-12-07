@@ -79,6 +79,8 @@ import { createApprovePropertyHandler } from './properties/approve-property-rout
 import { runApprovePropertySyntheticTests } from './properties/approve-property-route.synthetic-test';
 import { createAdminPropertyListHandler } from './properties/admin-property-list-route';
 import { runAdminPropertyListSyntheticTests } from './properties/admin-property-list-route.synthetic-test';
+import { createUpdatePropertyHandler } from './properties/update-property-route';
+import { runUpdatePropertySyntheticTests } from './properties/update-property-route.synthetic-test';
 import { requireApplicationRoles } from './auth/application-role-middleware';
 
 interface D1PreparedStatement {
@@ -359,6 +361,34 @@ app.post('/properties',
             },
           });
         },
+      })(context);
+    } finally { await prisma.$disconnect(); }
+  },
+);
+
+// Owner edits reset the listing to DRAFT; only admins may preserve approval state.
+app.patch('/properties/:id',
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try { return await resolveCanonicalApplicationUser(prisma, userId); }
+      finally { await prisma.$disconnect(); }
+    },
+  }),
+  async (context) => {
+    const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+    try {
+      return await createUpdatePropertyHandler({
+        findProperty: async (id) => prisma.property.findUnique({
+          where: { id },
+          select: { id: true, ownerId: true, transactionType: true, price: true, askingPrice: true,
+            leaseTermMonths: true, leaseRenewalTerms: true, landArea: true, landAreaUnit: true, isVerified: true },
+        }) as Promise<{id:string;ownerId:string;transactionType:string;price:number;askingPrice:number|null;leaseTermMonths:number|null;leaseRenewalTerms:string|null;landArea:number|null;landAreaUnit:string|null;isVerified:boolean}|null>,
+        updateProperty: async ({ id, data }) => prisma.property.update({
+          where: { id }, data: data as never,
+          include: { owner: { select: { id: true, fullName: true, email: true, phone: true } },
+            amenities: { include: { amenity: true } }, reviews: true, images: true },
+        }),
       })(context);
     } finally { await prisma.$disconnect(); }
   },
@@ -3088,6 +3118,17 @@ app.post('/db/create-property-route-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'create-property-route', ...checks }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'unavailable', test: 'create-property-route', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+app.post('/db/update-property-route-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runUpdatePropertySyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'update-property-route', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'unavailable', test: 'update-property-route', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
 
