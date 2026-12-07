@@ -385,6 +385,7 @@ model Property {
   visits                PropertyVisit[]
   enquiries             PropertyEnquiry[]
   images                PropertyImage[]
+  mediaUploadIntents    PropertyMediaUploadIntent[]
 
   @@index([dailyRentEnabled])
   @@index([transactionType, isAvailable, createdAt])
@@ -716,4 +717,37 @@ model PropertyEnquiry {
 
   @@index([propertyId, status, createdAt])
   @@index([senderId, createdAt])
+}
+
+
+// Short-lived upload intents keep private object keys server-side until finalize.
+enum PropertyMediaKind {
+  IMAGE
+  ORIGINAL_VIDEO
+}
+
+enum PropertyMediaUploadStatus {
+  PENDING
+  COMPLETED
+  EXPIRED
+  REJECTED
+}
+
+model PropertyMediaUploadIntent {
+  id          String                    @id @default(cuid())
+  propertyId  String
+  ownerId     String
+  objectKey   String                    @unique
+  mediaKind   PropertyMediaKind
+  contentType String
+  status      PropertyMediaUploadStatus @default(PENDING)
+  expiresAt   DateTime
+  createdAt   DateTime                  @default(now())
+  completedAt DateTime?
+  byteSize    BigInt?
+  property    Property                  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId, status, createdAt])
+  @@index([ownerId, status, expiresAt])
+  @@index([status, expiresAt])
 }
