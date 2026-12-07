@@ -772,7 +772,7 @@ jobs:
           grep -q '"phoneRequiresFirebaseProof":true' /tmp/auth-verified-registration.json
           grep -q '"mismatchedFirebasePhoneRejected":true' /tmp/auth-verified-registration.json
           grep -q '"verifiedRegistrationCreatesUserAndSession":true' /tmp/auth-verified-registration.json
-          grep -q '"phoneNumberNormalizedToIndiaE164":true' /tmp/auth-verified-registration.json
+          grep -q '"submittedPhoneStoredAsNestJsDoes":true' /tmp/auth-verified-registration.json
           grep -q '"sessionOnlyCreatedAfterAllProofs":true' /tmp/auth-verified-registration.json
           grep -q '"duplicateEmailRejected":true' /tmp/auth-verified-registration.json
           grep -q '"duplicatePhoneRejected":true' /tmp/auth-verified-registration.json
