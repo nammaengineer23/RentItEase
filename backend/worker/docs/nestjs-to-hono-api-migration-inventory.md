@@ -292,3 +292,18 @@ The new D1 adapter is implemented but the public `POST /auth/login` route is not
 - D1 repository creates the canonical USER account with Firebase UID and issues the existing RentItEase token pair with a bcrypt-hashed refresh session. Inactive and soft-deleted users are rejected. Existing password and phone OTP login remain available.
 - The route is rate limited at 10/minute. Added synthetic tests for provider rejection, verified-email requirement, UID login, legacy account linking, ambiguity/conflict handling, and explicit account creation; local-D1 probes cover UID lookup, case-insensitive email lookup, conditional linking, unique UID ownership, account creation, and refresh-session persistence.
 - CI checks the probes and confirms diagnostics are 404 when prototype test mode is off. Real Firebase Google-token staging acceptance and production configuration remain pending.
+
+
+## Owner request lifecycle port — 2026-12-07
+
+The first Users module slice is now mounted in the Worker:
+
+| Method | Worker route | Status | Policy preserved |
+|---|---|---|---|
+| PATCH | `/users/request-owner` | Mounted prototype route | Canonical authenticated user only; USER role only; duplicate PENDING rejected; rejected requests may be resubmitted |
+| GET | `/users/owner-requests` | Mounted prototype route | ADMIN role only; returns pending requests ordered oldest first |
+| PATCH | `/users/:id/owner-request/reject` | Mounted prototype route | ADMIN role only; only PENDING requests can be rejected; writes append-only `OWNER_REQUEST_REJECT` audit evidence |
+
+Important capability rule: the NestJS service deliberately refuses direct owner approval. The Worker preserves that rule: owner access is not granted by the owner-request endpoint; an admin must approve a submitted property before the owner capability transition. No approval endpoint is added here.
+
+The handlers use the canonical D1-backed application JWT principal and role middleware, not caller-supplied IDs or JWT role claims. Admin audit context uses Cloudflare's `CF-Connecting-IP` and the user-agent; it does not trust `X-Forwarded-For`. Synthetic route probes cover request lifecycle, duplicate requests, rejected-request retry, role denial, admin rejection, audit evidence, and diagnostic-route isolation. These are prototype checks, not staging acceptance.
