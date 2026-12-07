@@ -6,7 +6,7 @@
 
 ## Executive finding
 
-The current Worker entry point is still a prototype. Its only non-diagnostic application route is `GET /health`. The `/db/*` routes are diagnostics and synthetic compatibility probes, protected by `PROTOTYPE_TEST_MODE`; they are not customer-facing application APIs.
+The current Worker entry point is still a prototype, but it now mounts a limited set of application authentication routes in addition to `GET /health`. The `/db/*` routes are diagnostics and synthetic compatibility probes, protected by `PROTOTYPE_TEST_MODE`; they are not customer-facing application APIs. Mounted auth routes do not yet establish complete Auth module parity.
 
 The Worker contains meaningful authentication, D1/Prisma compatibility, Firebase verification and R2 signing building blocks. Those building blocks do not constitute a complete API port: there are no live Hono routes for the NestJS business modules listed below.
 
@@ -54,8 +54,15 @@ Additional root-level concerns that also require explicit Worker equivalents:
 
 ## Current Worker route classification
 
-### Application route
+### Mounted application routes
 - `GET /health`: prototype Worker health response. It does not prove D1, Firebase, R2, mail, payment or application readiness.
+- `GET /auth/me`: application JWT middleware resolves the canonical D1 user, then returns the authenticated profile.
+- `PATCH /auth/me`: application JWT protected profile update; updates the selected profile fields through Prisma.
+- `POST /auth/logout`: application JWT protected refresh-session revocation for the canonical user.
+- `POST /auth/change-password`: application JWT protected password change; bcrypt verification and D1 batch update/session revocation.
+- `POST /auth/reset-password`: public password reset using SHA-256 token digest lookup and D1 repository batch consumption/session revocation.
+
+These are partial ports only. They still require endpoint-level parity review, staging acceptance, rate-limit/App Check review and end-to-end tests against the Flutter clients. `POST /auth/forgot-password` remains intentionally unmounted until a mail provider is selected and configured.
 
 ### Diagnostic and synthetic routes
 - All `/db/*` routes are guarded by `PROTOTYPE_TEST_MODE`.
@@ -163,3 +170,21 @@ Routes below were read from the current NestJS controllers. All remain **unporte
 - This is a controller route inventory, not a full OpenAPI export. DTO schemas, response contracts, service predicates, nested routes, global guards and downstream integrations still need tracing.
 - Route counts and names should be regenerated if the NestJS controllers change.
 - A route is not considered ported until a matching Hono route, service/repository implementation, policy tests and staging end-to-end coverage exist.
+
+
+## Worker route status correction — 2026-12-07
+
+The route inventory above was initially written before the recent auth route work. The current mounted route list is authoritative for this revision:
+
+| Worker route | Status | Implementation boundary |
+|---|---|---|
+| GET /health | Mounted prototype health | Does not establish dependency readiness |
+| GET /auth/me | Mounted partial port | Canonical application JWT + D1 user lookup |
+| PATCH /auth/me | Mounted partial port | Authenticated profile update |
+| POST /auth/logout | Mounted partial port | Revokes canonical user's refresh sessions |
+| POST /auth/change-password | Mounted partial port | bcrypt verification; D1 password/session batch |
+| POST /auth/reset-password | Mounted partial port | SHA-256 token digest; D1 reset repository |
+| POST /auth/forgot-password | Not mounted | Handler and D1 repository exist; mail sender not configured |
+| /db/* | Diagnostic only | Must return 404 unless PROTOTYPE_TEST_MODE=true |
+
+Do not count the remaining NestJS Auth routes (email OTP request/verify, phone OTP login, register, password login, Firebase login, refresh, profile photo) as ported. User and Property business APIs also remain unported as live Hono application routes. Diagnostic probes and schema migrations do not count as customer-facing endpoint parity.
