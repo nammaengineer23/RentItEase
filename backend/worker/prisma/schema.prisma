@@ -377,7 +377,6 @@ model Property {
   viewCount             Int                          @default(0)
   videoUrl              String?
   videoPublicId         String?
-  originalVideoObjectKey String? @unique
   owner                 User                         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   amenities             PropertyAmenity[]
   termsAcceptances      PropertyTermsAcceptance[]
