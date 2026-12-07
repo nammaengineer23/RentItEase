@@ -10,20 +10,18 @@ relation, cascade, precision, or query parity.
 ## Current structural coverage
 
 - PostgreSQL schema: 40 models and 24 enums.
-- Worker schema: 29 models and 16 enums.
+- Worker schema: 31 models and 16 enums.
 - The Worker schema contains 10 explicitly isolated compatibility/probe models
   (WorkerProbe, OtpCodeUserProbe/OtpCodeProbe, UserScalarProbe, TokenUserProbe,
   RefreshTokenProbe/PasswordResetTokenProbe, and AuthPortUserProbe/
   AuthPortRefreshTokenProbe/AuthPortPasswordResetTokenProbe).
-- The remaining 19 Worker models are canonical application model slices.
-- The Worker schema intentionally has not yet implemented 21 PostgreSQL models
+- The remaining 21 Worker models are canonical application model slices.
+- The Worker schema intentionally has not yet implemented 19 PostgreSQL models
   listed below. Do not infer that an endpoint or repository exists merely because
   a model is present in the Prisma schema.
 
 ## PostgreSQL models not yet represented in the Worker schema
 
-- NotificationOutbox
-- NotificationOutboxDelivery
 - SocialMarketingConsent
 - SocialMediaPost
 - SocialMediaAuditEvent
@@ -82,7 +80,7 @@ legacy-data migration needs separate acceptance tests before cutover.
    schema creation or Prisma client generation.
 5. Complete the transaction/multi-write inventory and acceptance tests before
    porting high-risk aggregates such as bookings, payments, invoices, leases,
-   notification outbox, and social publishing.
+   social publishing.
 6. Keep all D1 work local/synthetic until staging resources, data strategy,
    credentials, and API compatibility are explicitly approved. Do not run these
    prototype migrations against production or the existing PostgreSQL database.
