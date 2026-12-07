@@ -77,6 +77,8 @@ import { createSubmitPropertyHandler } from './properties/submit-property-route'
 import { runSubmitPropertySyntheticTests } from './properties/submit-property-route.synthetic-test';
 import { createApprovePropertyHandler } from './properties/approve-property-route';
 import { runApprovePropertySyntheticTests } from './properties/approve-property-route.synthetic-test';
+import { createAdminPropertyListHandler } from './properties/admin-property-list-route';
+import { runAdminPropertyListSyntheticTests } from './properties/admin-property-list-route.synthetic-test';
 import { requireApplicationRoles } from './auth/application-role-middleware';
 
 interface D1PreparedStatement {
@@ -397,6 +399,34 @@ app.post('/properties/:id/submit',
 );
 
 // Admin approval is the only route that publishes a submitted property and grants OWNER capability.
+app.get('/admin/properties', ...adminOwnerRequestAuth, async (context) => {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try {
+    return await createAdminPropertyListHandler({
+      listProperties: async () => {
+        const properties = await prisma.property.findMany({
+          select: {
+            id: true, title: true, city: true, locality: true, price: true,
+            isVerified: true, isAvailable: true, lifecycleStatus: true, createdAt: true,
+            owner: { select: { id: true, fullName: true, email: true } },
+            images: { where: { isPrimary: true }, orderBy: { displayOrder: 'asc' }, take: 1, select: { imageUrl: true } },
+            _count: { select: { favorites: true, visits: true, reviews: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+        });
+        return properties.map((property) => ({
+          id: property.id, title: property.title, city: property.city, locality: property.locality,
+          price: Number(property.price), owner: property.owner, isVerified: property.isVerified,
+          isAvailable: property.isAvailable, lifecycleStatus: property.lifecycleStatus,
+          totalFavorites: property._count.favorites, totalVisits: property._count.visits,
+          totalReviews: property._count.reviews, primaryImage: property.images[0]?.imageUrl ?? null,
+          createdAt: property.createdAt,
+        }));
+      },
+    })(context);
+  } finally { await prisma.$disconnect(); }
+});
+
 app.patch('/admin/properties/:id/approve', ...adminOwnerRequestAuth, async (context) => {
   const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
   try {
@@ -3068,6 +3098,16 @@ app.post('/db/submit-property-route-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'submit-property-route', ...checks }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'unavailable', test: 'submit-property-route', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+app.post('/db/admin-property-list-route-test', async (context) => {
+  try {
+    const checks = await runAdminPropertyListSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'admin-property-list-route', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'unavailable', test: 'admin-property-list-route', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
 
