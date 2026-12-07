@@ -50,13 +50,11 @@ export async function consumeAuthRateLimit(
   return { allowed: row.requestCount <= LIMIT, count: row.requestCount, retryAfterSeconds };
 }
 
-import type { Context, MiddlewareHandler } from 'hono';
-
 /** Enforces the fixed-window policy using only Cloudflare's trusted client-IP header. */
-export function createAuthRateLimitMiddleware<Env = unknown>(
-  resolveDb: (context: Context<{ Bindings: Env }>) => AuthRateLimitD1,
+export function createAuthRateLimitMiddleware(
+  resolveDb: (context: import('hono').Context) => AuthRateLimitD1,
   route: string,
-): MiddlewareHandler<{ Bindings: Env }> {
+): import('hono').MiddlewareHandler {
   return async (context, next) => {
     const clientIp = context.req.header('CF-Connecting-IP')?.trim();
     if (!clientIp) {
