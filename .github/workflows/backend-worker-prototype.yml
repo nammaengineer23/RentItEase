@@ -776,6 +776,12 @@ jobs:
           grep -q '"realD1RefreshTokenBcryptHashOnly":true' /tmp/auth-login-repository-d1.json
           grep -q '"realD1SevenDaySessionExpiry":true' /tmp/auth-login-repository-d1.json
           grep -q '"realD1SessionCreatedAt":true' /tmp/auth-login-repository-d1.json
+          grep -q '"realD1HttpEmailLogin":true' /tmp/auth-login-repository-d1.json
+          grep -q '"realD1HttpNestUserProjection":true' /tmp/auth-login-repository-d1.json
+          grep -q '"realD1HttpPhoneLogin":true' /tmp/auth-login-repository-d1.json
+          grep -q '"realD1HttpWrongPasswordRejected":true' /tmp/auth-login-repository-d1.json
+          grep -q '"realD1HttpOnlySuccessfulLoginsCreateSessions":true' /tmp/auth-login-repository-d1.json
+
           grep -q '"isolatedFixturesOnly":true' /tmp/auth-login-repository-d1.json
 
 
