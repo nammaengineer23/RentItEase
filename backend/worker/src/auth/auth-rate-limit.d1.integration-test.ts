@@ -11,7 +11,7 @@ interface IntegrationD1 extends AuthRateLimitD1 {
 export async function runD1AuthRateLimitIntegrationTests(db: IntegrationD1): Promise<Record<string, boolean>> {
   const suffix = crypto.randomUUID();
   const route = `/auth/login-integration-${suffix}`;
-  const ip = `198.51.100.${Math.floor(Math.random() * 200) + 1}`;
+  const ip = '198.51.100.10';
   const now = 1_800_000_000_000;
   const checks: Record<string, boolean> = {};
   try {
@@ -22,7 +22,7 @@ export async function runD1AuthRateLimitIntegrationTests(db: IntegrationD1): Pro
     checks.realD1TenthRequestAllowed = tenth.allowed && tenth.count === 10;
     const eleventh = await consumeAuthRateLimit(db, route, ip, now + 10);
     checks.realD1EleventhRequestBlocked = !eleventh.allowed && eleventh.count === 11;
-    const isolated = await consumeAuthRateLimit(db, route, `198.51.100.${(Math.floor(Math.random() * 200) + 1) % 250}`, now + 10);
+    const isolated = await consumeAuthRateLimit(db, route, '198.51.100.11', now + 10);
     checks.realD1ClientIsolation = isolated.allowed && isolated.count === 1;
     const reset = await consumeAuthRateLimit(db, route, ip, now + 60_001);
     checks.realD1WindowReset = reset.allowed && reset.count === 1;
