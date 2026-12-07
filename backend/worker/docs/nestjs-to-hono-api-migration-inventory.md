@@ -352,3 +352,10 @@ The Worker prototype now mounts `PATCH /admin/properties/:id/approve` behind the
 - The synthetic route tests cover successful publication and owner promotion, duplicate approval rejection, non-admin denial, and missing-property rejection. CI also verifies that the diagnostic test endpoint is 404 in normal Worker mode.
 
 This approval slice intentionally does not yet invoke the optional social-media reel preparation side effect. The production NestJS service calls that after the approval transaction when `approveForSocialMedia=true`; the Worker must port that behavior only after its R2/Remotion/YouTube pipeline is ready. No production deployment, data migration, or cutover occurred.
+
+
+## Admin property review listing — 2026-12-07
+
+The Worker prototype now mounts `GET /admin/properties` behind the canonical JWT and ADMIN role middleware. It mirrors the NestJS admin list shape: property summary, owner identity, verification/availability/lifecycle state, primary image, and favorite/visit/review counts. Pending `SUBMITTED` records remain visible to admins while unavailable and unverified. A synthetic test covers visibility and non-admin denial; CI checks the test endpoint is hidden in normal mode.
+
+The existing NestJS properties service does not currently expose a dedicated property-rejection endpoint or a `REJECTED` lifecycle state. Its owner-edit path resets non-admin edits to `DRAFT`, clears verification/availability, and requires a fresh submission and review. The Worker migration will preserve this established correction-and-resubmit lifecycle rather than invent a new rejection state or endpoint.
