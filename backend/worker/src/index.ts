@@ -116,6 +116,7 @@ import { runNotificationOutboxD1IntegrationTests } from './notifications/notific
 import { D1NotificationsRepository } from './notifications/notifications.d1-repository';
 import { createDeleteNotificationHandler, createListNotificationsHandler, createMarkAllNotificationsReadHandler, createMarkNotificationReadHandler, createUnreadNotificationCountHandler } from './notifications/notifications-route';
 import { runNotificationsSyntheticTests } from './notifications/notifications-route.synthetic-test';
+import { createD1NotificationOutbox } from './notifications/d1-notification-outbox';
 import { D1PushDevicesRepository } from './notifications/push-devices.d1-repository';
 import { createRegisterPushDeviceHandler, createUnregisterPushDeviceHandler } from './notifications/push-devices-route';
 import { runPushDevicesSyntheticTests } from './notifications/push-devices-route.synthetic-test';
@@ -525,7 +526,7 @@ app.post('/db/property-visit-lifecycle-route-test', async (context) => {
 // Property visit booking and participant-scoped history/details.
 async function withPropertyVisits(context: any, handler: (store: D1PropertyVisitsRepository) => (context: any) => Promise<Response>) {
   const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
-  try { return await handler(new D1PropertyVisitsRepository(prisma as never))(context); }
+  try { return await handler(new D1PropertyVisitsRepository(prisma as never, (input) => createD1NotificationOutbox(context.env.DB as never, input)))(context); }
   finally { await prisma.$disconnect(); }
 }
 app.post('/property-visits', propertyVisitAuth, (context) => withPropertyVisits(context, createPropertyVisitHandler));
