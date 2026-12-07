@@ -35,7 +35,7 @@ export async function runAuthProfileUpdateSyntheticTests(): Promise<Record<strin
   }));
 
   const token = await signApplicationJwtTestToken({
-    sub: 'synthetic-user', role: 'ADMIN', iat: now - 5, exp: now + 300,
+    sub: 'synthetic-user', email: 'token-claim@example.invalid', role: 'ADMIN', iat: now - 5, exp: now + 300,
   }, secret);
   const request = (body: unknown) => app.request('/auth/me', {
     method: 'PATCH',
