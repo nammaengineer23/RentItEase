@@ -2,8 +2,8 @@ export interface CanonicalApplicationUser {
   id: string;
   fullName: string;
   email: string;
-  phone: string | null;
-  photoUrl: string | null;
+  phone?: string | null;
+  photoUrl?: string | null;
   role: 'USER' | 'OWNER' | 'ADMIN';
 }
 
