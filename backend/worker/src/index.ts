@@ -22,6 +22,7 @@ import { createAuthProfileUpdateHandler } from './auth/auth-profile-update-route
 import { createAuthChangePasswordHandler } from './auth/auth-change-password-route';
 import { createAuthResetPasswordHandler } from './auth/auth-reset-password-route';
 import { D1PasswordResetRepository } from './auth/password-reset.d1-repository';
+import { runD1PasswordResetRepositoryIntegrationTests } from './auth/password-reset.d1-repository.integration-test';
 import { runAuthResetPasswordSyntheticTests } from './auth/auth-reset-password-route.synthetic-test';
 import { runAuthForgotPasswordSyntheticTests } from './auth/auth-forgot-password-route.synthetic-test';
 import { runAuthChangePasswordSyntheticTests } from './auth/auth-change-password-route.synthetic-test';
@@ -2751,6 +2752,18 @@ app.post('/db/auth-forgot-password-route-test', async (context) => {
 });
 
 // Exercises password-reset token hashing, validation, and single-use behavior using synthetic fixtures only.
+app.post('/db/password-reset-d1-repository-test', async (context) => {
+  const results = await runD1PasswordResetRepositoryIntegrationTests(context.env.DB);
+  const verified = Object.values(results).every(Boolean);
+  return context.json({
+    status: verified ? 'ok' : 'failed',
+    test: 'password-reset-d1-repository-integration',
+    ...results,
+    syntheticRowsOnly: true,
+    verified,
+  }, verified ? 200 : 500);
+});
+
 app.post('/db/auth-reset-password-route-test', async (context) => {
   try {
     const checks = await runAuthResetPasswordSyntheticTests();
