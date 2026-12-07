@@ -185,7 +185,6 @@ app.post('/auth/change-password',
 
 // Public password reset: SHA-256 token lookup and atomic D1 password/token/session update.
 app.post('/auth/reset-password', async (context) => {
-  const now = new Date();
   const handler = createAuthResetPasswordHandler(
     async (tokenHash, at) => {
       const row = await context.env.DB.prepare(
