@@ -799,6 +799,7 @@ jobs:
           test "$firebase_id_token_status" = "200"
           grep -q '"status":"ok"' /tmp/firebase-id-token.json
           grep -q '"validRs256PhoneClaimAccepted":true' /tmp/firebase-id-token.json
+          grep -q '"googleIdentityClaimsAccepted":true' /tmp/firebase-id-token.json
           grep -q '"jwksCachedBetweenVerifications":true' /tmp/firebase-id-token.json
           grep -q '"wrongAudienceRejected":true' /tmp/firebase-id-token.json
           grep -q '"invalidSignatureRejected":true' /tmp/firebase-id-token.json
