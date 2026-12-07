@@ -817,6 +817,21 @@ jobs:
           grep -q '"unknownFieldsRejected":true' /tmp/auth-phone-otp-login.json
           grep -q '"malformedJsonRejected":true' /tmp/auth-phone-otp-login.json
           grep -q '"syntheticOnly":true' /tmp/auth-phone-otp-login.json
+          firebase_google_login_status=$(curl --silent --show-error --output /tmp/auth-firebase-google-login.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-firebase-google-login-route-test)
+          cat /tmp/auth-firebase-google-login.json
+          test "$firebase_google_login_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-firebase-google-login.json
+          grep -q '"invalidFirebaseTokenRejected":true' /tmp/auth-firebase-google-login.json
+          grep -q '"nonGoogleProviderRejected":true' /tmp/auth-firebase-google-login.json
+          grep -q '"createAccountFlagRequired":true' /tmp/auth-firebase-google-login.json
+          grep -q '"existingFirebaseUidLogin":true' /tmp/auth-firebase-google-login.json
+          grep -q '"legacyEmailLinking":true' /tmp/auth-firebase-google-login.json
+          grep -q '"ambiguousEmailLinkRejected":true' /tmp/auth-firebase-google-login.json
+          grep -q '"newGoogleAccountCreation":true' /tmp/auth-firebase-google-login.json
+          grep -q '"unknownFieldsRejected":true' /tmp/auth-firebase-google-login.json
+          grep -q '"malformedJsonRejected":true' /tmp/auth-firebase-google-login.json
+          grep -q '"syntheticOnly":true' /tmp/auth-firebase-google-login.json
+
           phone_otp_login_d1_status=$(curl --silent --show-error --output /tmp/auth-phone-otp-login-d1.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-phone-otp-login-d1-test)
           cat /tmp/auth-phone-otp-login-d1.json
           test "$phone_otp_login_d1_status" = "200"
@@ -1000,6 +1015,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-verified-registration-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/firebase-id-token-synthetic-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-phone-otp-login-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-firebase-google-login-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-phone-otp-login-d1-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-verified-registration-d1-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-email-otp-d1-test)" = "404"
