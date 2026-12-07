@@ -191,3 +191,30 @@ and owner/admin status updates are not yet mounted in the Worker. Booking and
 Lease remain separate pending models; the Worker must not create a booking
 without an approved rental visit or port the booking/payment state machine
 without explicit handling for D1 atomicity and currency paise mappings.
+
+
+## Property visit lifecycle API
+
+The Worker now mounts authenticated visit status transitions using the canonical
+application JWT and active D1 user identity:
+
+- `PATCH /property-visits/:id/approve` — property owner or ADMIN; PENDING to APPROVED
+- `PATCH /property-visits/:id/reject` — property owner or ADMIN; PENDING to REJECTED
+- `PATCH /property-visits/:id/complete` — property owner or ADMIN; APPROVED to COMPLETED
+- `PATCH /property-visits/:id/cancel` — visit tenant, property owner, or ADMIN; any non-terminal state to CANCELLED
+
+Each action verifies visit ownership/participation server-side. Status changes
+use conditional `updateMany` compare-and-set writes, so a concurrent/stale
+transition cannot overwrite a newer status; a lost race returns HTTP 409.
+Completed and cancelled visits cannot be cancelled again. Missing visits return
+404 and unrelated users receive 403. No caller-supplied tenant or owner ID is
+trusted.
+
+Synthetic Worker CI covers role authorization, allowed and rejected state
+transitions, terminal-state protection, missing records, and concurrent
+compare-and-set conflicts. The diagnostic endpoint is available only in
+`PROTOTYPE_TEST_MODE=true`; normal-mode CI verifies it returns 404.
+
+Creation/scheduling, tenant and owner visit lists, visit detail, pending-visit
+editing/deletion, and best-effort notifications are not yet ported. Those are
+the next visit API slices; booking/lease remain separate.
