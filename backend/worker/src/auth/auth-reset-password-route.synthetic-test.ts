@@ -46,6 +46,42 @@ export async function runAuthResetPasswordSyntheticTests(): Promise<Record<strin
     headers: { 'Content-Type': 'application/json' },
     body: '{',
   });
+
+  const expiredApp = new Hono();
+  expiredApp.onError(apiErrorHandler);
+  expiredApp.post('/auth/reset-password', createAuthResetPasswordHandler(
+    async () => ({ id: 'expired-token', userId: 'synthetic-user', expiresAt: new Date(now.getTime() - 1) }),
+    async () => { throw new Error('expired token must never reach consume'); },
+    (plain) => bcrypt.hash(plain, 10),
+    () => now,
+  ));
+  const expired = await expiredApp.request('/auth/reset-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: rawToken, password: 'NewPassword@456' }),
+  });
+
+  let raceTokenAvailable = true;
+  const raceApp = new Hono();
+  raceApp.onError(apiErrorHandler);
+  raceApp.post('/auth/reset-password', createAuthResetPasswordHandler(
+    async (hash) => hash === tokenHash && raceTokenAvailable
+      ? { id: 'race-token', userId: 'synthetic-user', expiresAt: new Date(now.getTime() + 60_000) }
+      : null,
+    async () => {
+      if (!raceTokenAvailable) return false;
+      raceTokenAvailable = false;
+      return true;
+    },
+    (plain) => bcrypt.hash(plain, 10),
+    () => now,
+  ));
+  const raceRequest = () => raceApp.request('/auth/reset-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: rawToken, password: 'NewPassword@456' }),
+  });
+  const raceResults = await Promise.all([raceRequest(), raceRequest()]);
   return {
     rawTokenIsHashedBeforeLookup: tokenHash !== rawToken && tokenHash.length === 64,
     validTokenResetsPassword: success.status === 200 && newPasswordAccepted && oldPasswordRejected,
@@ -54,6 +90,9 @@ export async function runAuthResetPasswordSyntheticTests(): Promise<Record<strin
     shortPasswordRejected: shortPassword.status === 422,
     callerCannotChooseUser: unknownField.status === 422,
     malformedJsonRejected: malformed.status === 400,
+    expiredTokenRejected: expired.status === 401,
+    concurrentResetHasOneWinner: raceResults.filter((response) => response.status === 200).length === 1
+      && raceResults.filter((response) => response.status === 401).length === 1,
     resetPersistenceCalledOnlyForValidInput: consumeCalls === 1,
   };
 }
