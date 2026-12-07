@@ -10,6 +10,7 @@ export interface PropertyVisitLifecycleStore {
   findVisit(id: string): Promise<VisitRecord | null>;
   transition(id: string, expected: VisitStatus, next: VisitStatus): Promise<boolean>;
   getVisit(id: string): Promise<Record<string, unknown> | null>;
+  notify?(input:{userId:string;title:string;message:string;type:'VISIT_APPROVED'|'VISIT_REJECTED'|'VISIT_COMPLETED'|'VISIT_CANCELLED';data?:Record<string,string>}):Promise<void>;
 }
 
 function principal(context: RouteContext): Principal {
@@ -51,6 +52,19 @@ async function transition(context: RouteContext, store: PropertyVisitLifecycleSt
   if(!changed)throw new ApiError('conflict','Visit status changed; refresh and try again.');
   const updated=await store.getVisit(id);
   if(!updated)throw new ApiError('not_found','Visit not found.');
+  if(store.notify){
+    const property=updated.property as {id?:string;title?:string;ownerId?:string}|undefined;
+    const tenant=updated.tenant as {id?:string;fullName?:string}|undefined;
+    const propertyTitle=property?.title||'your property';
+    const tenantName=tenant?.fullName||'The tenant';
+    const notificationType=action==='approve'?'VISIT_APPROVED':action==='reject'?'VISIT_REJECTED':action==='complete'?'VISIT_COMPLETED':'VISIT_CANCELLED';
+    const title=action==='approve'?'Visit Approved':action==='reject'?'Visit Rejected':action==='complete'?'Visit Completed':'Visit Cancelled';
+    const receiverId=action==='cancel'&&isTenant?property?.ownerId:tenant?.id;
+    const message=action==='approve'?'Your property visit has been approved.':action==='reject'?'Your visit for "'+propertyTitle+'" has been rejected.':action==='complete'?'Your visit for "'+propertyTitle+'" has been marked as completed.':isTenant?tenantName+' cancelled the visit for "'+propertyTitle+'".':'Your visit for "'+propertyTitle+'" has been cancelled.';
+    if(receiverId){
+      void store.notify({userId:receiverId,title,message,type:notificationType,data:{type:notificationType,propertyId:String(property?.id||''),visitId:id}}).catch(()=>undefined);
+    }
+  }
   return context.json({success:true,message:`Visit ${action==='approve'?'approved':action==='reject'?'rejected':action==='complete'?'completed':'cancelled'} successfully.`,data:updated});
 }
 export const createApprovePropertyVisitHandler=(s:PropertyVisitLifecycleStore)=>(c:RouteContext)=>transition(c,s,'approve');
