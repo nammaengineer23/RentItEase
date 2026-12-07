@@ -26,7 +26,7 @@ export async function runAuthEmailOtpSyntheticTests(): Promise<Record<string, bo
       return true;
     },
     async consumeChallenge(current, at) {
-      if (!challenge || challenge.id !== current.id || challenge.attempts >= 5 || challenge.expiresAt <= at) return false;
+      if (!state.challenge || state.challenge.id !== current.id || state.challenge.attempts >= 5 || state.challenge.expiresAt <= at) return false;
       state.challenge = null;
       consumed++;
       return true;
@@ -61,7 +61,9 @@ export async function runAuthEmailOtpSyntheticTests(): Promise<Record<string, bo
   const verified = await post('/verify', { email: ' PERSON@EXAMPLE.INVALID ', otp: '123456' });
   const verifiedBody = await verified.json() as { verificationToken?: string };
   const tokenParts = (verifiedBody.verificationToken ?? '').split('.');
-  const payload = tokenParts.length === 3 ? JSON.parse(atob(tokenParts[1].replace(/-/g, '+').replace(/_/g, '/') + '==')) as Record<string, unknown> : {};
+  const encodedPayload = tokenParts[1]?.replace(/-/g, '+').replace(/_/g, '/');
+  const paddedPayload = encodedPayload ? encodedPayload.padEnd(Math.ceil(encodedPayload.length / 4) * 4, '=') : '';
+  const payload = tokenParts.length === 3 ? JSON.parse(atob(paddedPayload)) as Record<string, unknown> : {};
   const tokenClaimsMatchNest = verified.status === 200 && payload.type === 'SIGNUP_EMAIL' &&
     payload.email === 'person@example.invalid' && typeof payload.exp === 'number' &&
     payload.exp - (payload.iat as number) === 600;
