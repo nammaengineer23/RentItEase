@@ -173,3 +173,21 @@ distance ordering, rating summaries, coordinate privacy, and view-count
 authorization. The diagnostic test endpoints are confirmed unavailable when
 prototype test mode is disabled. These routes are prototype compatibility
 slices; no production deployment or data mutation is performed.
+
+
+## Property visit and marketplace enquiry schema foundation
+
+The Worker Prisma schema and D1 migration
+`0022_create_property_visits_and_enquiries.sql` now represent the canonical
+`PropertyVisit` and `PropertyEnquiry` tables. Visit statuses are constrained
+to PENDING, APPROVED, REJECTED, CANCELLED, and COMPLETED. Enquiry statuses are
+constrained to OPEN, CONTACTED, and CLOSED. Both tables enforce cascading
+foreign keys to canonical users and properties and include the canonical
+tenant/sender, property, date, and status indexes.
+
+This is a schema-only compatibility slice. Visit scheduling, owner approval,
+cancellation/completion transitions, notification delivery, enquiry creation
+and owner/admin status updates are not yet mounted in the Worker. Booking and
+Lease remain separate pending models; the Worker must not create a booking
+without an approved rental visit or port the booking/payment state machine
+without explicit handling for D1 atomicity and currency paise mappings.
