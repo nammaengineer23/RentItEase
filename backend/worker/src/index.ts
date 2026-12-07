@@ -19,6 +19,8 @@ import type { RequestIdVariables } from './http/request-id-middleware';
 import { apiErrorHandler } from './http/api-error';
 import { authMeHandler } from './auth/auth-me-route';
 import { runAuthMeSyntheticTests } from './auth/auth-me-route.synthetic-test';
+import { createAuthLogoutHandler } from './auth/auth-logout-route';
+import { runAuthLogoutSyntheticTests } from './auth/auth-logout-route.synthetic-test';
 import { signApplicationJwtTestToken } from './auth/application-jwt-middleware.synthetic-test';
 import { runApplicationJwtMiddlewareSyntheticTests } from './auth/application-jwt-middleware.synthetic-test';
 import { runApplicationRoleMiddlewareSyntheticTests } from './auth/application-role-middleware.synthetic-test';
@@ -90,6 +92,32 @@ app.get('/auth/me',
     },
   }),
   authMeHandler,
+);
+
+// Logout revokes every refresh session for the authenticated canonical account.
+app.post('/auth/logout',
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try {
+        return await resolveCanonicalApplicationUser(prisma, userId);
+      } finally {
+        await prisma.$disconnect();
+      }
+    },
+  }),
+  async (context, next) => {
+    const user = context.get('applicationUser');
+    const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+    try {
+      return await createAuthLogoutHandler(async (userId) => {
+        const result = await prisma.refreshToken.deleteMany({ where: { userId } });
+        return result.count;
+      })(context);
+    } finally {
+      await prisma.$disconnect();
+    }
+  },
 );
 
 // Direct D1 binding probe, independent of Prisma.
@@ -2552,6 +2580,25 @@ app.post('/db/application-jwt-middleware-test', async (context) => {
     return context.json({
       status: 'unavailable',
       test: 'application-jwt-middleware',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 500);
+  }
+});
+
+// Exercises POST /auth/logout using synthetic principal and session fixtures only.
+app.post('/db/auth-logout-route-test', async (context) => {
+  try {
+    const checks = await runAuthLogoutSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({
+      status: passed ? 'ok' : 'failed',
+      test: 'auth-logout-route',
+      ...checks,
+    }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'auth-logout-route',
       reason: error instanceof Error ? error.message : String(error),
     }, 500);
   }
