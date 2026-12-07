@@ -30,6 +30,8 @@ export class D1FirebaseGoogleLoginRepository implements FirebaseGoogleLoginRepos
     return count.count>1?[account,account]:[account];
   }
   async linkFirebaseUid(userId:string,uid:string):Promise<PasswordLoginAccount|null>{
+    const owner=await this.findByFirebaseUid(uid);
+    if(owner&&owner.id!==userId)return null;
     const result=await this.db.prepare('UPDATE "User" SET "firebaseUid"=?,"updatedAt"=? WHERE "id"=? AND "firebaseUid" IS NULL AND "isActive"=1 AND "deletedAt" IS NULL').bind(uid,new Date().toISOString(),userId).run();
     if(!result.success||result.meta.changes!==1){
       const existing=await this.findByFirebaseUid(uid);
