@@ -17,6 +17,7 @@ import type { ApplicationJwtVariables } from './auth/application-jwt-middleware'
 import { signApplicationJwtTestToken } from './auth/application-jwt-middleware.synthetic-test';
 import { runApplicationJwtMiddlewareSyntheticTests } from './auth/application-jwt-middleware.synthetic-test';
 import { runApplicationRoleMiddlewareSyntheticTests } from './auth/application-role-middleware.synthetic-test';
+import { runRequestIdMiddlewareSyntheticTests } from './http/request-id-middleware.synthetic-test';
 import { compareStoredRefreshToken, hashRefreshTokenForStorage } from './auth/bcrypt-refresh-hash';
 import { consumeCanonicalRefreshSessionCas } from './auth/application-refresh-session-cas';
 import { runApplicationRefreshRotationSyntheticTests } from './auth/application-refresh-rotation.synthetic-test';
@@ -2526,6 +2527,25 @@ app.post('/db/application-jwt-middleware-test', async (context) => {
     return context.json({
       status: 'unavailable',
       test: 'application-jwt-middleware',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 500);
+  }
+});
+
+// Exercises server-generated request correlation IDs with synthetic requests only.
+app.post('/db/request-id-middleware-test', async (context) => {
+  try {
+    const checks = await runRequestIdMiddlewareSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({
+      status: passed ? 'ok' : 'failed',
+      test: 'request-id-middleware',
+      ...checks,
+    }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'request-id-middleware',
       reason: error instanceof Error ? error.message : String(error),
     }, 500);
   }
