@@ -116,6 +116,21 @@ export async function runAuthRateLimitSyntheticTests(): Promise<Record<string, b
     method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.24' },
   });
   assert(otpVerifyAllowed === 5 && otpVerifyBlocked.status === 429, 'email OTP verify permits 5 per ten minutes');
+
+  const phoneLoginApp = new Hono();
+  phoneLoginApp.use('/phone-login', createAuthRateLimitMiddleware(() => db, '/auth/login/phone-otp', 10));
+  phoneLoginApp.post('/phone-login', (context) => context.json({ status: 'ok' }));
+  let phoneLoginAllowed = 0;
+  for (let i = 0; i < 10; i++) {
+    const response = await phoneLoginApp.request('/phone-login', {
+      method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.25' },
+    });
+    if (response.status === 200) phoneLoginAllowed++;
+  }
+  const phoneLoginBlocked = await phoneLoginApp.request('/phone-login', {
+    method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.25' },
+  });
+  assert(phoneLoginAllowed === 10 && phoneLoginBlocked.status === 429, 'Firebase phone login permits 10 per minute');
   return {
     firstRequestAllowed: true,
     tenthRequestAllowed: true,
@@ -132,5 +147,6 @@ export async function runAuthRateLimitSyntheticTests(): Promise<Record<string, b
     refreshRouteTwentyPerMinute: true,
     emailOtpRequestThreePerTenMinutes: true,
     emailOtpVerifyFivePerTenMinutes: true,
+    firebasePhoneLoginTenPerMinute: true,
   };
 }
