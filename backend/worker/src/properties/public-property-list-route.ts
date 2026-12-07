@@ -61,7 +61,7 @@ function rupees(value:bigint|number|string|null|undefined):number|null {
  if(value===null||value===undefined)return null;
  return Number(value)/100;
 }
-function serialize(row:PublicPropertyRow):Record<string,unknown> {
+export function serializePublicProperty(row:PublicPropertyRow):Record<string,unknown> {
  const {pricePaise,securityDepositPaise,askingPricePaise,dailyRentPaise,videoUrl: _videoUrl,
   videoPublicId: _videoPublicId,surveyReference: _surveyReference,images=[],...rest}=row;
  const safeImages=images.map(image=>{const {objectKey,_objectKey,imageUrl,publicId,...safe}=image;return safe;});
@@ -72,7 +72,7 @@ export function createPublicPropertyListHandler(store:PublicPropertyStore) {
  return async(context:Context)=>{
   const query=parsePublicPropertyQuery(context.req.url);
   const result=await store.listPublic(query);
-  const data=result.rows.map(serialize);
+  const data=result.rows.map(serializePublicProperty);
   return context.json({success:true,data,pagination:{total:result.total,page:query.page,limit:query.limit,totalPages:Math.ceil(result.total/query.limit)}});
  };
 }
