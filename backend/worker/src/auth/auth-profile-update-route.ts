@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import { ApiError } from '../http/api-error';
 import { parseValidatedJson, type JsonValidator } from '../http/json-validation';
 import type { ApplicationJwtVariables } from './application-jwt-middleware';
+import { resolvePublicProfilePhotoUrl } from './auth-me-route';
 
 export interface UpdateProfileInput {
   fullName?: string;
@@ -69,7 +70,7 @@ export function createAuthProfileUpdateHandler(updateProfile: UpdateProfile) {
         fullName: updated.fullName,
         email: updated.email,
         phone: updated.phone,
-        photoUrl: updated.photoUrl,
+        photoUrl: resolvePublicProfilePhotoUrl(updated.photoUrl),
         role: updated.role,
       });
     } catch (error) {
