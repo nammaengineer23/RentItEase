@@ -35,18 +35,25 @@ export function parsePublicPropertyQuery(url:string):PublicPropertyQuery {
  const enumValue=(key:string,values:string[])=>{const v=text(key,40);if(v!==undefined&&!values.includes(v))bad(`Invalid ${key}.`);return v;};
  const page=numeric(q.get('page'),'page',1,100000)??1;
  const limit=numeric(q.get('limit'),'limit',1,100)??10;
+ if(!Number.isInteger(page)||!Number.isInteger(limit))bad('Pagination values must be integers.');
  const sortBy=text('sortBy',30)??'createdAt';if(!sortFields.includes(sortBy))bad('Invalid sortBy.');
  const order=(text('order',4)??'desc').toLowerCase();if(order!=='asc'&&order!=='desc')bad('Invalid order.');
+ const bedrooms=numeric(q.get('bedrooms'),'bedrooms',0,100);
+ const bathrooms=numeric(q.get('bathrooms'),'bathrooms',0,100);
+ if((bedrooms!==undefined&&!Number.isInteger(bedrooms))||(bathrooms!==undefined&&!Number.isInteger(bathrooms)))bad('Bedroom and bathroom filters must be integers.');
+ const minPrice=numeric(q.get('minPrice'),'minPrice',0,1e12);
+ const maxPrice=numeric(q.get('maxPrice'),'maxPrice',0,1e12);
+ const minArea=numeric(q.get('minArea'),'minArea',0,1e9);
+ const maxArea=numeric(q.get('maxArea'),'maxArea',0,1e9);
+ if(minPrice!==undefined&&maxPrice!==undefined&&minPrice>maxPrice)bad('minPrice cannot exceed maxPrice.');
+ if(minArea!==undefined&&maxArea!==undefined&&minArea>maxArea)bad('minArea cannot exceed maxArea.');
  const rawAmenities=text('amenities',400);
  const amenities=rawAmenities?.split(',').map(x=>x.trim()).filter(Boolean);
  if(amenities&&(!amenities.length||amenities.length>20||amenities.some(x=>x.length>100)))bad('Invalid amenities.');
  return {
   search:text('search',100),city:text('city',100),locality:text('locality',100),pincode:text('pincode',20),
   transactionType:enumValue('transactionType',transactionTypes),propertyType:enumValue('propertyType',propertyTypes),
-  furnishing:enumValue('furnishing',furnishings),bedrooms:numeric(q.get('bedrooms'),'bedrooms',0,100),
-  bathrooms:numeric(q.get('bathrooms'),'bathrooms',0,100),minPrice:numeric(q.get('minPrice'),'minPrice',0,1e12),
-  maxPrice:numeric(q.get('maxPrice'),'maxPrice',0,1e12),minArea:numeric(q.get('minArea'),'minArea',0,1e9),
-  maxArea:numeric(q.get('maxArea'),'maxArea',0,1e9),parking:booleanValue(q.get('parking'),'parking'),
+  furnishing:enumValue('furnishing',furnishings),bedrooms,bathrooms,minPrice,maxPrice,minArea,maxArea,parking:booleanValue(q.get('parking'),'parking'),
   petFriendly:booleanValue(q.get('petFriendly'),'petFriendly'),amenities,page,limit,sortBy,order,
  };
 }
