@@ -49,3 +49,38 @@ export async function consumeAuthRateLimit(
   const retryAfterSeconds = Math.max(1, Math.ceil((row.windowStartedAt + WINDOW_MS - nowMs) / 1000));
   return { allowed: row.requestCount <= LIMIT, count: row.requestCount, retryAfterSeconds };
 }
+
+import type { Context, MiddlewareHandler } from 'hono';
+
+/** Enforces the fixed-window policy using only Cloudflare's trusted client-IP header. */
+export function createAuthRateLimitMiddleware<Env = unknown>(
+  resolveDb: (context: Context<{ Bindings: Env }>) => AuthRateLimitD1,
+  route: string,
+): MiddlewareHandler<{ Bindings: Env }> {
+  return async (context, next) => {
+    const clientIp = context.req.header('CF-Connecting-IP')?.trim();
+    if (!clientIp) {
+      return context.json({
+        status: 'error',
+        error: { code: 'service_unavailable', message: 'Authentication is temporarily unavailable.' },
+      }, 503);
+    }
+    let result: AuthRateLimitResult;
+    try {
+      result = await consumeAuthRateLimit(resolveDb(context), route, clientIp);
+    } catch {
+      // Never bypass authentication throttling when D1 is unavailable.
+      return context.json({
+        status: 'error',
+        error: { code: 'service_unavailable', message: 'Authentication is temporarily unavailable.' },
+      }, 503);
+    }
+    if (!result.allowed) {
+      return context.json({
+        status: 'error',
+        error: { code: 'rate_limited', message: 'Too many requests. Please try again later.' },
+      }, 429, { 'Retry-After': String(result.retryAfterSeconds) });
+    }
+    await next();
+  };
+}
