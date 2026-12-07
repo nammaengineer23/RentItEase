@@ -122,6 +122,8 @@ import { D1PushDevicesRepository } from './notifications/push-devices.d1-reposit
 import { createRegisterPushDeviceHandler, createUnregisterPushDeviceHandler } from './notifications/push-devices-route';
 import { runPushDevicesSyntheticTests } from './notifications/push-devices-route.synthetic-test';
 import { runFirebaseFcmHttpV1SyntheticTests } from './notifications/firebase-fcm-http-v1.synthetic-test';
+import { createFirebaseFcmHttpV1Sender } from './notifications/firebase-fcm-http-v1';
+import { processD1NotificationOutboxBatch } from './notifications/notification-outbox-processor';
 import { runNotificationOutboxProcessorD1IntegrationTests } from './notifications/notification-outbox-processor.d1-integration-test';
 
 interface D1PreparedStatement {
@@ -4563,8 +4565,6 @@ app.post('/db/auth-refresh-bcrypt-test', async (context) => {
   }
 });
 
-export default app;
-
 
 // Exercises canonical Property + PropertyAmenity storage and D1 relation behavior.
 app.post('/db/prisma-canonical-property-test', async (context) => {
@@ -6546,3 +6546,26 @@ app.post('/db/property-graph-shadow-rebuild-test', async (context) => {
     }
   }
 });
+
+// Scheduled push delivery is dormant until the service-account secret is configured.
+// Missing credentials leave outbox rows untouched; no synthetic fallback sends occur.
+export default {
+  fetch: (request: Request, env: WorkerEnv, executionContext: { waitUntil(promise: Promise<unknown>): void }) =>
+    app.fetch(request, env, executionContext),
+  scheduled(
+    _controller: { scheduledTime: number; cron: string },
+    env: WorkerEnv,
+    executionContext: { waitUntil(promise: Promise<unknown>): void },
+  ) {
+    if (!env.FIREBASE_SERVICE_ACCOUNT_JSON) return;
+    try {
+      const sender = createFirebaseFcmHttpV1Sender({ serviceAccountJson: env.FIREBASE_SERVICE_ACCOUNT_JSON });
+      executionContext.waitUntil(
+        processD1NotificationOutboxBatch({ db: env.DB as never, sender })
+          .catch((error) => console.error('Scheduled notification outbox processing failed', error instanceof Error ? error.message : 'unknown error')),
+      );
+    } catch (error) {
+      console.error('Scheduled notification sender configuration is invalid', error instanceof Error ? error.message : 'unknown error');
+    }
+  },
+};
