@@ -199,6 +199,7 @@ for (const source of manifest.sources.currentD1PropertyMigrations) {
 
 const declaredDirectPropertyDependants = [
   ...manifest.currentD1PropertyGraph.dependants.map((item) => item.table),
+  ...(manifest.prismaPropertyDirectDependantsCreatedByCurrentWorkerMigrations ?? []),
   ...manifest.prismaPropertyDirectDependantsNotYetCreatedByCurrentWorkerMigrations,
 ].sort();
 assert.deepEqual(
