@@ -112,6 +112,7 @@ import { runPropertyVisitsSyntheticTests } from './property-visits/property-visi
 import { D1PropertyEnquiriesRepository } from './property-enquiries/property-enquiries.d1-repository';
 import { createListMyPropertyEnquiriesHandler, createListOwnerPropertyEnquiriesHandler, createPropertyEnquiryHandler, createUpdatePropertyEnquiryStatusHandler } from './property-enquiries/property-enquiries-route';
 import { runPropertyEnquiriesSyntheticTests } from './property-enquiries/property-enquiries-route.synthetic-test';
+import { runNotificationOutboxD1IntegrationTests } from './notifications/notification-outbox.d1.integration-test';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -552,6 +553,15 @@ app.post('/db/property-enquiries-route-test', async (context) => {
   const passed = Object.values(checks).every((value) => value === true);
   return context.json({ status: passed ? 'ok' : 'failed', test: 'property-enquiries-route', ...checks }, passed ? 200 : 500);
 });
+app.post('/db/notification-outbox-d1-test', async (context) => {
+  try {
+    const checks = await runNotificationOutboxD1IntegrationTests(context.env.DB as never);
+    return context.json({ status: 'ok', test: 'notification-outbox-d1', ...checks, isolatedFixturesOnly: true });
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'notification-outbox-d1', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
 
 
 // Public catalog: only verified, available, PUBLISHED rows owned by active accounts are discoverable.
