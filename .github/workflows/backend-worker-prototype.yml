@@ -410,6 +410,16 @@ jobs:
           grep -q '"requestIdIsReturnedInHeader":true' /tmp/request-id-middleware.json
           grep -q '"untrustedIncomingIdIsIgnored":true' /tmp/request-id-middleware.json
           grep -q '"requestIdsAreUniquePerRequest":true' /tmp/request-id-middleware.json
+          http_foundation_status=$(curl --silent --show-error --output /tmp/http-foundation.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/http-foundation-test)
+          cat /tmp/http-foundation.json
+          test "$http_foundation_status" = "200"
+          grep -q '"status":"ok"' /tmp/http-foundation.json
+          grep -q '"malformedJsonIs400":true' /tmp/http-foundation.json
+          grep -q '"invalidInputIs422":true' /tmp/http-foundation.json
+          grep -q '"validationDetailsReturned":true' /tmp/http-foundation.json
+          grep -q '"validInputIsNormalized":true' /tmp/http-foundation.json
+          grep -q '"knownErrorsKeepStatus":true' /tmp/http-foundation.json
+          grep -q '"unknownErrorsAreSanitized":true' /tmp/http-foundation.json
           grep -q '"canonicalRoleAttached":"verified"' /tmp/firebase-auth-middleware.json
           grep -q '"syntheticVerifierOnly":true' /tmp/firebase-auth-middleware.json
           user_scalars_status=$(curl --silent --show-error --output /tmp/user-scalars.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-scalars-test)
@@ -682,6 +692,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8788/db/health)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/application-refresh-rotation-safety-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/request-id-middleware-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/http-foundation-test)" = "404"
           kill "$guard_worker_pid"
           cat /tmp/health.json
           cat /tmp/db-health.json
