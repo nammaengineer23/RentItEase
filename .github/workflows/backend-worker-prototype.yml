@@ -1161,6 +1161,9 @@ jobs:
           grep -q '"nonOwnerCannotReadOwnerInbox":true' /tmp/property-visits-route.json
           grep -q '"participantCanReadVisit":true' /tmp/property-visits-route.json
           grep -q '"unrelatedUserCannotReadVisit":true' /tmp/property-visits-route.json
+          grep -q '"unrelatedUserCannotUpdateVisit":true' /tmp/property-visits-route.json
+          grep -q '"pendingVisitCanBeUpdatedByParticipant":true' /tmp/property-visits-route.json
+          grep -q '"authorizedParticipantCanDeleteVisit":true' /tmp/property-visits-route.json
 
           public_home_response=$(curl --silent --show-error --output /tmp/public-property-home.json --write-out '%{http_code}' http://127.0.0.1:8787/properties/home)
           test "$public_home_response" = "200"
