@@ -1088,6 +1088,18 @@ jobs:
           grep -q '"status":"ok"' /tmp/admin-property-list-route.json
           grep -q '"adminCanReviewSubmittedListings":true' /tmp/admin-property-list-route.json
           grep -q '"nonAdminCannotListAdminProperties":true' /tmp/admin-property-list-route.json
+          public_property_list_status=$(curl --silent --show-error --output /tmp/public-property-list-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/public-property-list-route-test)
+          cat /tmp/public-property-list-route.json
+          test "$public_property_list_status" = "200"
+          grep -q '"status":"ok"' /tmp/public-property-list-route.json
+          grep -q '"publishedPropertyListReturnsSafeSerializedRows":true' /tmp/public-property-list-route.json
+          grep -q '"filtersArePassedToStore":true' /tmp/public-property-list-route.json
+          grep -q '"sortFieldIsAllowlisted":true' /tmp/public-property-list-route.json
+          grep -q '"transactionTypeIsValidated":true' /tmp/public-property-list-route.json
+          public_catalog_status=$(curl --silent --show-error --output /tmp/public-catalog.json --write-out '%{http_code}' http://127.0.0.1:8787/properties)
+          test "$public_catalog_status" = "200"
+          grep -q '"success":true' /tmp/public-catalog.json
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8787/db/public-property-list-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8787/not-a-route)" = "404"
 
           # A normal Worker start must not expose diagnostics or synthetic test routes.
