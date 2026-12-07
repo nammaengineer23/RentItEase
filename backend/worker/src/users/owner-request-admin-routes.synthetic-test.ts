@@ -11,7 +11,7 @@ export async function runOwnerRequestAdminSyntheticTests():Promise<Record<string
   async rejectPending(id:string,reviewedAt:Date){status='REJECTED';return {id,role,ownerRequestStatus:status,ownerReviewedAt:reviewedAt};},
   async recordRejection(input:{ipAddress:string|null;reason:string}){auditCount++;auditIp=input.ipAddress;auditReason=input.reason;},
  };
- const app=new Hono();app.onError(apiErrorHandler);
+ const app=new Hono<{Variables:{applicationUser:{id:string;role:string}}}>();app.onError(apiErrorHandler);
  app.get('/users/owner-requests',async(c)=>{c.set('applicationUser',{id:'admin-1',role:'ADMIN'});return createListOwnerRequestsHandler(store)(c);});
  app.patch('/users/:id/owner-request/reject',async(c,next)=>{c.set('applicationUser',{id:'admin-1',role});await next();},createRejectOwnerRequestHandler(store,()=>new Date('2026-12-07T08:00:00.000Z')));
  const list=await app.request('/users/owner-requests');const listBody=await list.json() as unknown[];
