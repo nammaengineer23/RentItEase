@@ -61,7 +61,7 @@ function validatePatch(body:unknown, existing:ExistingProperty, isAdmin:boolean)
  if((type==='LEASE'||type==='SITE_LEASE')&&!(Number(lease)>0))bad('A positive leaseTermMonths value is required for lease listings.');
  if(type.startsWith('SITE_')&&(!(Number(land)>0)||!landUnit))bad('Site listings require positive landArea and landAreaUnit.');
  if(['SITE_RENT','SITE_LEASE'].includes(type)&&!(Number(data.price??existing.price)>0))bad('A positive rent price is required for site rental and lease listings.');
- const has=(...keys:string[])=>keys.some(k=>(changed?data[k]:data[k]??(existing as Record<string,unknown>)[k])!=null);
+ const has=(...keys:string[])=>keys.some(k=>(changed?data[k]:data[k]??(existing as unknown as Record<string,unknown>)[k])!=null);
  if(['RENT','SITE_RENT'].includes(type)&&has('leaseTermMonths','leaseRenewalTerms','askingPrice'))bad('Rental listings cannot include sale or lease-specific fields.');
  if(type==='RENT'&&has('landArea','landAreaUnit'))bad('House rental listings cannot include site-specific fields.');
  if(type==='SALE'&&has('landArea','landAreaUnit','leaseTermMonths','leaseRenewalTerms'))bad('Sale listings cannot include site-sale or lease-specific fields.');
