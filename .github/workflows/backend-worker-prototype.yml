@@ -747,6 +747,7 @@ jobs:
           grep -q '"middlewareReturnsRetryAfter":true' /tmp/auth-rate-limit-synthetic.json
           grep -q '"missingTrustedIpFailsClosed":true' /tmp/auth-rate-limit-synthetic.json
           grep -q '"middlewareD1OutageFailsClosed":true' /tmp/auth-rate-limit-synthetic.json
+          grep -q '"refreshRouteTwentyPerMinute":true' /tmp/auth-rate-limit-synthetic.json
 
           grep -q '"syntheticOnly":true' /tmp/auth-rate-limit-synthetic.json
 
