@@ -117,6 +117,7 @@ import { D1NotificationsRepository } from './notifications/notifications.d1-repo
 import { createDeleteNotificationHandler, createListNotificationsHandler, createMarkAllNotificationsReadHandler, createMarkNotificationReadHandler, createUnreadNotificationCountHandler } from './notifications/notifications-route';
 import { runNotificationsSyntheticTests } from './notifications/notifications-route.synthetic-test';
 import { createD1NotificationOutbox } from './notifications/d1-notification-outbox';
+import { runD1NotificationOutboxSyntheticTests } from './notifications/d1-notification-outbox.synthetic-test';
 import { D1PushDevicesRepository } from './notifications/push-devices.d1-repository';
 import { createRegisterPushDeviceHandler, createUnregisterPushDeviceHandler } from './notifications/push-devices-route';
 import { runPushDevicesSyntheticTests } from './notifications/push-devices-route.synthetic-test';
@@ -562,8 +563,11 @@ app.post('/db/property-enquiries-route-test', async (context) => {
 });
 app.post('/db/notification-outbox-d1-test', async (context) => {
   try {
-    const checks = await runNotificationOutboxD1IntegrationTests(context.env.DB as never);
-    return context.json({ status: 'ok', test: 'notification-outbox-d1', ...checks, isolatedFixturesOnly: true });
+    const synthetic = await runD1NotificationOutboxSyntheticTests();
+    const integration = await runNotificationOutboxD1IntegrationTests(context.env.DB as never);
+    const checks = { ...synthetic, ...integration };
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'notification-outbox-d1', ...checks, isolatedFixturesOnly: true }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'failed', test: 'notification-outbox-d1', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
