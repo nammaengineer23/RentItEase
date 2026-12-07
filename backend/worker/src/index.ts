@@ -23,6 +23,7 @@ import { createAuthChangePasswordHandler } from './auth/auth-change-password-rou
 import { createAuthResetPasswordHandler } from './auth/auth-reset-password-route';
 import { D1PasswordResetRepository } from './auth/password-reset.d1-repository';
 import { runD1PasswordResetRepositoryIntegrationTests } from './auth/password-reset.d1-repository.integration-test';
+import { runD1ForgotPasswordRepositoryIntegrationTests } from './auth/forgot-password.d1-repository.integration-test';
 import { runAuthResetPasswordSyntheticTests } from './auth/auth-reset-password-route.synthetic-test';
 import { runAuthForgotPasswordSyntheticTests } from './auth/auth-forgot-password-route.synthetic-test';
 import { runAuthChangePasswordSyntheticTests } from './auth/auth-change-password-route.synthetic-test';
@@ -2752,6 +2753,28 @@ app.post('/db/auth-forgot-password-route-test', async (context) => {
 });
 
 // Exercises password-reset token hashing, validation, and single-use behavior using synthetic fixtures only.
+
+// Exercises forgot-password lookup, digest persistence, and generic responses against local D1 fixtures only.
+app.post('/db/forgot-password-d1-repository-test', async (context) => {
+  try {
+    const checks = await runD1ForgotPasswordRepositoryIntegrationTests(context.env.DB as never);
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({
+      status: passed ? 'ok' : 'failed',
+      test: 'forgot-password-d1-repository-integration',
+      ...checks,
+      syntheticRowsOnly: true,
+      verified: passed,
+    }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'forgot-password-d1-repository-integration',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 500);
+  }
+});
+
 app.post('/db/password-reset-d1-repository-test', async (context) => {
   const results = await runD1PasswordResetRepositoryIntegrationTests(context.env.DB as never);
   const verified = Object.values(results).every(Boolean);
