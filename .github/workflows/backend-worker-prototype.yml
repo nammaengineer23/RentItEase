@@ -1212,6 +1212,14 @@ jobs:
           grep -q '"markAllReadIsTenantScoped":true' /tmp/notifications-route.json
           grep -q '"otherUsersNotificationCannotBeDeleted":true' /tmp/notifications-route.json
           grep -q '"ownNotificationCanBeDeleted":true' /tmp/notifications-route.json
+          grep -q '"oauthJwtUsesServiceAccountIdentity":true' /tmp/notifications-route.json
+          grep -q '"jwtHasOneHourLifetime":true' /tmp/notifications-route.json
+          grep -q '"fcmV1EndpointUsesProject":true' /tmp/notifications-route.json
+          grep -q '"fcmPayloadContainsNotificationAndData":true' /tmp/notifications-route.json
+          grep -q '"oauthAccessTokenCachedWithinExpiry":true' /tmp/notifications-route.json
+          grep -q '"providerMessageIdReturned":true' /tmp/notifications-route.json
+          grep -q '"unregisteredTokenHasCanonicalCode":true' /tmp/notifications-route.json
+          grep -q '"malformedServiceAccountRejected":true' /tmp/notifications-route.json
           push_devices_status=$(curl --silent --show-error --output /tmp/push-devices-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/push-devices-route-test)
           cat /tmp/push-devices-route.json
           test "$push_devices_status" = "200"
