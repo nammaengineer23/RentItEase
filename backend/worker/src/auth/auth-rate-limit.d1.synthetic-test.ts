@@ -1,0 +1,59 @@
+import { consumeAuthRateLimit, type AuthRateLimitD1, type AuthRateLimitStatement } from './auth-rate-limit.d1';
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(`D1 auth rate-limit test failed: ${message}`);
+}
+class MemoryD1 implements AuthRateLimitD1 {
+  readonly rows = new Map<string, { requestCount: number; windowStartedAt: number }>();
+  fail = false;
+  prepare(_sql: string): AuthRateLimitStatement {
+    return {
+      bind: (...values: unknown[]) => ({
+        bind: () => { throw new Error('Unexpected bind'); },
+        first: async <T>() => {
+          if (this.fail) throw new Error('simulated D1 outage');
+          const [key, now, _updated, cutoff] = values as [string, number, number, number, number];
+          const old = this.rows.get(key);
+          const row = !old || old.windowStartedAt <= cutoff
+            ? { requestCount: 1, windowStartedAt: now }
+            : { requestCount: old.requestCount + 1, windowStartedAt: old.windowStartedAt };
+          this.rows.set(key, row);
+          return row as T;
+        },
+      }),
+      first: async <T>() => null as T | null,
+    } as AuthRateLimitStatement;
+  }
+}
+export async function runAuthRateLimitSyntheticTests(): Promise<Record<string, boolean>> {
+  const db = new MemoryD1();
+  const now = 1_800_000_000_000;
+  const first = await consumeAuthRateLimit(db, '/auth/login', '203.0.113.10', now);
+  assert(first.allowed && first.count === 1, 'first request allowed');
+  let last = first;
+  for (let i = 0; i < 9; i++) last = await consumeAuthRateLimit(db, '/auth/login', '203.0.113.10', now + i + 1);
+  assert(last.allowed && last.count === 10, 'tenth request allowed');
+  const blocked = await consumeAuthRateLimit(db, '/auth/login', '203.0.113.10', now + 20);
+  assert(!blocked.allowed && blocked.count === 11, 'eleventh request blocked');
+  const isolated = await consumeAuthRateLimit(db, '/auth/login', '203.0.113.11', now + 20);
+  assert(isolated.allowed && isolated.count === 1, 'client IP isolation');
+  const otherRoute = await consumeAuthRateLimit(db, '/auth/refresh', '203.0.113.10', now + 20);
+  assert(otherRoute.allowed && otherRoute.count === 1, 'route isolation');
+  const reset = await consumeAuthRateLimit(db, '/auth/login', '203.0.113.10', now + 60_001);
+  assert(reset.allowed && reset.count === 1, 'expired window resets');
+  assert(![...db.rows.keys()].some((key) => key.includes('203.0.113.10')), 'raw IP is not stored');
+  db.fail = true;
+  let failedClosed = false;
+  try { await consumeAuthRateLimit(db, '/auth/login', '203.0.113.12', now); } catch { failedClosed = true; }
+  assert(failedClosed, 'D1 failure propagates for fail-closed route behavior');
+  return {
+    firstRequestAllowed: true,
+    tenthRequestAllowed: true,
+    eleventhRequestBlocked: true,
+    perIpIsolation: true,
+    perRouteIsolation: true,
+    expiredWindowReset: true,
+    rawIpNotPersisted: true,
+    storageFailurePropagates: true,
+  };
+}
