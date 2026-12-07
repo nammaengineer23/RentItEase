@@ -55,6 +55,23 @@ export async function runAuthChangePasswordSyntheticTests(): Promise<Record<stri
   });
   const commitCountAfterSuccessAndFailures = commitCalls;
 
+  const staleApp = new Hono<{ Bindings: TestBindings; Variables: import('./application-jwt-middleware').ApplicationJwtVariables }>();
+  staleApp.onError(apiErrorHandler);
+  staleApp.use('/stale', createApplicationJwtMiddleware<TestBindings>({
+    resolveUser: async (id) => ({ id, fullName: 'Test', email: 'test@example.invalid', phone: null, photoUrl: null, role: 'USER' }),
+  }));
+  staleApp.post('/stale', createAuthChangePasswordHandler(
+    async (id) => ({ id, passwordHash: oldHash }),
+    async () => false,
+  ));
+  const staleToken = await signApplicationJwtTestToken({
+    sub: account.id, iat: now - 5, exp: now + 300,
+  }, secret);
+  const staleWrite = await staleApp.request('/stale', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${staleToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ oldPassword: 'OldPassword@123', newPassword: 'AnotherPassword@789' }),
+  }, { JWT_ACCESS_SECRET: secret });
   const passwordless = await createPasswordlessProbe(secret, now);
   return {
     authenticatedPasswordChangeSucceeds: success.status === 200,
@@ -67,6 +84,7 @@ export async function runAuthChangePasswordSyntheticTests(): Promise<Record<stri
     missingBearerRejected: missingBearer.status === 401,
     invalidAttemptsDoNotCommit: commitCountAfterSuccessAndFailures === 1,
     passwordlessAccountRejected: passwordless.status === 401,
+    concurrentPasswordChangeReturnsConflict: staleWrite.status === 409,
   };
 }
 
