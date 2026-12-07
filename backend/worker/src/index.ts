@@ -81,6 +81,8 @@ import { createAdminPropertyListHandler } from './properties/admin-property-list
 import { runAdminPropertyListSyntheticTests } from './properties/admin-property-list-route.synthetic-test';
 import { createUpdatePropertyHandler } from './properties/update-property-route';
 import { createMyPropertiesHandler } from './properties/my-properties-route';
+import { createPublicPropertyListHandler } from './properties/public-property-list-route';
+import { runPublicPropertyListSyntheticTests } from './properties/public-property-list-route.synthetic-test';
 import { runMyPropertiesSyntheticTests } from './properties/my-properties-route.synthetic-test';
 import { createDeletePropertyHandler } from './properties/delete-property-route';
 import { runDeletePropertySyntheticTests } from './properties/delete-property-route.synthetic-test';
@@ -113,6 +115,7 @@ interface WorkerEnv {
   JWT_REFRESH_SECRET?: string;
   FIREBASE_PROJECT_ID?: string;
   FIREBASE_WEB_API_KEY?: string;
+  PROPERTY_MARKETPLACE_ENABLED?: string;
   // Diagnostic and synthetic routes are disabled unless explicitly enabled for local CI.
   PROTOTYPE_TEST_MODE?: string;
 }
@@ -371,6 +374,56 @@ app.post('/properties',
     } finally { await prisma.$disconnect(); }
   },
 );
+
+// Public catalog: only verified, available, PUBLISHED rows owned by active accounts are discoverable.
+app.get('/properties', async (context) => {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try {
+    return await createPublicPropertyListHandler({
+      listPublic: async (input) => {
+        const where: Record<string, unknown> = {
+          isVerified: true, isAvailable: true, lifecycleStatus: 'PUBLISHED',
+          owner: { isActive: true, deletedAt: null },
+        };
+        if (context.env.PROPERTY_MARKETPLACE_ENABLED !== 'true') where.transactionType = 'RENT';
+        else if (input.transactionType) where.transactionType = input.transactionType;
+        if (input.search) where.OR = [
+          { title: { contains: input.search } }, { description: { contains: input.search } },
+          { city: { contains: input.search } }, { locality: { contains: input.search } },
+        ];
+        if (input.city) where.city = input.city;
+        if (input.locality) where.locality = input.locality;
+        if (input.pincode) where.pincode = input.pincode;
+        if (input.propertyType) where.propertyType = input.propertyType;
+        if (input.furnishing) where.furnishing = input.furnishing;
+        if (input.bedrooms !== undefined) where.bedrooms = input.bedrooms;
+        if (input.bathrooms !== undefined) where.bathrooms = input.bathrooms;
+        if (input.parking !== undefined) where.parking = input.parking;
+        if (input.petFriendly !== undefined) where.petFriendly = input.petFriendly;
+        if (input.minPrice !== undefined || input.maxPrice !== undefined) where.pricePaise = {
+          ...(input.minPrice !== undefined ? { gte: BigInt(Math.round(input.minPrice * 100)) } : {}),
+          ...(input.maxPrice !== undefined ? { lte: BigInt(Math.round(input.maxPrice * 100)) } : {}),
+        };
+        if (input.minArea !== undefined || input.maxArea !== undefined) where.area = {
+          ...(input.minArea !== undefined ? { gte: input.minArea } : {}),
+          ...(input.maxArea !== undefined ? { lte: input.maxArea } : {}),
+        };
+        if (input.amenities?.length) where.amenities = { some: { amenityId: { in: input.amenities } } };
+        const [rows, total] = await Promise.all([
+          prisma.property.findMany({
+            where: where as never, skip: (input.page - 1) * input.limit, take: input.limit,
+            orderBy: { [input.sortBy]: input.order } as never,
+            include: { owner: { select: { id: true, fullName: true } },
+              images: { orderBy: { displayOrder: 'asc' } },
+              amenities: { include: { amenity: true } } },
+          }),
+          prisma.property.count({ where: where as never }),
+        ]);
+        return { rows: rows as never, total };
+      },
+    })(context);
+  } finally { await prisma.$disconnect(); }
+});
 
 // Private owner listing: media URLs/object keys are deliberately withheld until R2 authorization signing is wired.
 app.get('/properties/my-properties',
@@ -3233,6 +3286,17 @@ app.post('/db/my-properties-route-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'my-properties-route', ...checks }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'unavailable', test: 'my-properties-route', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+app.post('/db/public-property-list-route-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runPublicPropertyListSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'public-property-list-route', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'unavailable', test: 'public-property-list-route', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
 
