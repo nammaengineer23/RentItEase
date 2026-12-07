@@ -148,3 +148,28 @@ CI checks verify the count, average, sort order, and private-field stripping.
 ## Favorites API
 
 The Worker now exposes the authenticated compatibility routes POST /favorites/:propertyId, GET /favorites, DELETE /favorites/:propertyId, and GET /favorites/check/:propertyId. Every route resolves the RentItEase application JWT to the canonical active D1 user; callers cannot supply or override userId. Adding a favorite requires a verified, available, published listing and an active owner, and respects the marketplace feature gate. Duplicate adds return a 400 response, removal is scoped to the caller's compound user/property key, and the check response reports the caller's own favorite state. The list is newest-first, hides listings that are no longer public, exposes only the owner's ID (not contact details), and serializes property media without legacy URLs or private R2 object keys. CI runs synthetic coverage for tenant isolation, duplicate handling, hidden listings, safe serialization, check, and removal; the diagnostic endpoint is disabled outside prototype test mode.
+
+
+## Nearby property discovery and view tracking
+
+`GET /properties/nearby?latitude=...&longitude=...&radius=5` now mirrors the
+NestJS nearby-search contract. It validates latitude/longitude and a 0.1–100 km
+radius, queries a bounded microdegree coordinate window from D1, then applies
+Haversine distance filtering, nearest-first ordering, and a 100-result cap.
+Only verified, available, `PUBLISHED` listings owned by active, non-deleted
+accounts are candidates; the marketplace flag restricts results to RENT when
+disabled. The response includes distance and rating summary but strips raw
+coordinates and private media identifiers.
+
+Authenticated `POST /properties/:id/view` increments the canonical
+`Property.viewCount` only for a regular USER viewing another owner's public
+listing. Owner self-views and ADMIN views are not counted. Private, unavailable,
+unverified, non-published, or marketplace-hidden listings return not found.
+The route uses the canonical application JWT middleware and does not accept a
+client-supplied user ID or view count.
+
+Worker CI runs synthetic tests for coordinate validation, radius filtering,
+distance ordering, rating summaries, coordinate privacy, and view-count
+authorization. The diagnostic test endpoints are confirmed unavailable when
+prototype test mode is disabled. These routes are prototype compatibility
+slices; no production deployment or data mutation is performed.
