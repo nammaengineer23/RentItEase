@@ -6,7 +6,7 @@ import type { ApplicationJwtVariables } from './application-jwt-middleware';
  * serialized: profile-images/ remains on the legacy Firebase storage path
  * until a separately verified profile-photo R2 migration is implemented.
  */
-function resolvePublicProfilePhotoUrl(photoUrl: string | null): string | null {
+export function resolvePublicProfilePhotoUrl(photoUrl: string | null): string | null {
   if (!photoUrl || photoUrl.startsWith('profile-images/')) return null;
   try {
     const parsed = new URL(photoUrl);
