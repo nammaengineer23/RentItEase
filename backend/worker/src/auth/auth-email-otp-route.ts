@@ -63,15 +63,16 @@ async function signSignupVerificationToken(email: string, secret: string, nowSec
 }
 
 function generateOtp(): string {
-  // Rejection sampling avoids modulo bias; never use Math.random for credentials.
-  const ceiling = 250;
-  const bytes = new Uint8Array(1);
+  // Rejection sampling gives every six-digit value the same probability.
+  const range = 900_000;
+  const ceiling = Math.floor(0x1_0000_0000 / range) * range;
+  const word = new Uint32Array(1);
   let value = 0;
   do {
-    crypto.getRandomValues(bytes);
-    value = bytes[0];
+    crypto.getRandomValues(word);
+    value = word[0];
   } while (value >= ceiling);
-  return String(100000 + (value * 900000 / ceiling | 0)).padStart(6, '0');
+  return String(100_000 + (value % range));
 }
 
 export function createRequestSignupEmailOtpHandler(
