@@ -19,6 +19,7 @@ import type { RequestIdVariables } from './http/request-id-middleware';
 import { apiErrorHandler } from './http/api-error';
 import { authMeHandler } from './auth/auth-me-route';
 import { createAuthProfileUpdateHandler } from './auth/auth-profile-update-route';
+import { createAuthChangePasswordHandler } from './auth/auth-change-password-route';
 import { runAuthMeSyntheticTests } from './auth/auth-me-route.synthetic-test';
 import { runAuthProfileUpdateSyntheticTests } from './auth/auth-profile-update-route.synthetic-test';
 import { createAuthLogoutHandler } from './auth/auth-logout-route';
@@ -132,6 +133,47 @@ app.patch('/auth/me',
           photoUrl: string | null; role: 'USER' | 'OWNER' | 'ADMIN';
         }>;
       })(context);
+    } finally {
+      await prisma.$disconnect();
+    }
+  },
+);
+
+// Change password and revoke all refresh sessions in one atomic D1 batch.
+app.post('/auth/change-password',
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try {
+        return await resolveCanonicalApplicationUser(prisma, userId);
+      } finally {
+        await prisma.$disconnect();
+      }
+    },
+  }),
+  async (context) => {
+    const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+    try {
+      return await createAuthChangePasswordHandler(
+        async (userId) => {
+          const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { id: true, passwordHash: true },
+          });
+          return user;
+        },
+        async (userId, oldHash, newHash) => {
+          const results = await context.env.DB.batch([
+            context.env.DB.prepare(
+              'UPDATE "User" SET "passwordHash" = ?, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = ? AND "passwordHash" = ?',
+            ).bind(newHash, userId, oldHash),
+            context.env.DB.prepare(
+              'DELETE FROM "RefreshToken" WHERE "userId" = ? AND EXISTS (SELECT 1 FROM "User" WHERE "id" = ? AND "passwordHash" = ?)',
+            ).bind(userId, userId, newHash),
+          ]);
+          return (results[0]?.meta?.changes ?? 0) === 1;
+        },
+      )(context);
     } finally {
       await prisma.$disconnect();
     }
