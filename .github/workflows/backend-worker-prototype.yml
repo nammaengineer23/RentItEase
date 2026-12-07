@@ -1150,6 +1150,17 @@ jobs:
           grep -q '"unrelatedUserCannotCancel":true' /tmp/property-visit-lifecycle-route.json
           grep -q '"concurrentStatusChangeReturnsConflict":true' /tmp/property-visit-lifecycle-route.json
           grep -q '"missingVisitIsConcealed":true' /tmp/property-visit-lifecycle-route.json
+          property_visits_status=$(curl --silent --show-error --output /tmp/property-visits-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/property-visits-route-test)
+          cat /tmp/property-visits-route.json
+          test "$property_visits_status" = "200"
+          grep -q '"status":"ok"' /tmp/property-visits-route.json
+          grep -q '"tenantCanCreateVisit":true' /tmp/property-visits-route.json
+          grep -q '"unknownFieldsRejected":true' /tmp/property-visits-route.json
+          grep -q '"tenantHistoryScoped":true' /tmp/property-visits-route.json
+          grep -q '"ownerInboxAvailable":true' /tmp/property-visits-route.json
+          grep -q '"nonOwnerCannotReadOwnerInbox":true' /tmp/property-visits-route.json
+          grep -q '"participantCanReadVisit":true' /tmp/property-visits-route.json
+          grep -q '"unrelatedUserCannotReadVisit":true' /tmp/property-visits-route.json
 
           public_home_response=$(curl --silent --show-error --output /tmp/public-property-home.json --write-out '%{http_code}' http://127.0.0.1:8787/properties/home)
           test "$public_home_response" = "200"
@@ -1181,6 +1192,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/nearby-properties-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/record-property-view-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/property-visit-lifecycle-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/property-visits-route-test)" = "404"
 
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/application-refresh-rotation-safety-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/request-id-middleware-test)" = "404"
