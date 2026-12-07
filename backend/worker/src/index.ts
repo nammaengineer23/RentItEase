@@ -82,8 +82,10 @@ import { runAdminPropertyListSyntheticTests } from './properties/admin-property-
 import { createUpdatePropertyHandler } from './properties/update-property-route';
 import { createMyPropertiesHandler } from './properties/my-properties-route';
 import { createPublicPropertyListHandler } from './properties/public-property-list-route';
-import { createPublicPropertyDetailHandler, runPublicPropertyDetailSyntheticTests } from './properties/public-property-detail-route';
-import { createPublicPropertyHomeHandler, runPublicPropertyHomeSyntheticTests } from './properties/public-property-home-route';
+import { createPublicPropertyDetailHandler } from './properties/public-property-detail-route';
+import { runPublicPropertyDetailSyntheticTests } from './properties/public-property-detail-route.synthetic-test';
+import { createPublicPropertyHomeHandler } from './properties/public-property-home-route';
+import { runPublicPropertyHomeSyntheticTests } from './properties/public-property-home-route.synthetic-test';
 import { runPublicPropertyListSyntheticTests } from './properties/public-property-list-route.synthetic-test';
 import { runMyPropertiesSyntheticTests } from './properties/my-properties-route.synthetic-test';
 import { createDeletePropertyHandler } from './properties/delete-property-route';
