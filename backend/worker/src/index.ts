@@ -82,6 +82,8 @@ import { runAdminPropertyListSyntheticTests } from './properties/admin-property-
 import { createUpdatePropertyHandler } from './properties/update-property-route';
 import { createMyPropertiesHandler } from './properties/my-properties-route';
 import { runMyPropertiesSyntheticTests } from './properties/my-properties-route.synthetic-test';
+import { createDeletePropertyHandler } from './properties/delete-property-route';
+import { runDeletePropertySyntheticTests } from './properties/delete-property-route.synthetic-test';
 import { runUpdatePropertySyntheticTests } from './properties/update-property-route.synthetic-test';
 import { requireApplicationRoles } from './auth/application-role-middleware';
 
@@ -391,6 +393,26 @@ app.get('/properties/my-properties',
             reviews: { include: { user: { select: { id: true, fullName: true } } } },
           },
         }) as Promise<Array<Record<string, unknown>>>,
+      })(context);
+    } finally { await prisma.$disconnect(); }
+  },
+);
+
+// Delete DB property and cascading references first; do not delete media from legacy Firebase/GCS.
+app.delete('/properties/:id',
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try { return await resolveCanonicalApplicationUser(prisma, userId); }
+      finally { await prisma.$disconnect(); }
+    },
+  }),
+  async (context) => {
+    const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+    try {
+      return await createDeletePropertyHandler({
+        findProperty: (id) => prisma.property.findUnique({ where: { id }, select: { id: true, ownerId: true } }),
+        deleteProperty: async (id) => { await prisma.property.delete({ where: { id } }); },
       })(context);
     } finally { await prisma.$disconnect(); }
   },
@@ -3148,6 +3170,17 @@ app.post('/db/create-property-route-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'create-property-route', ...checks }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'unavailable', test: 'create-property-route', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+app.post('/db/delete-property-route-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runDeletePropertySyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'delete-property-route', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'unavailable', test: 'delete-property-route', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
 
