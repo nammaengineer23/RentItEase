@@ -813,6 +813,7 @@ jobs:
           grep -q '"successfulPhoneLoginCreatesSession":true' /tmp/auth-phone-otp-login.json
           grep -q '"verifiedPhonePassedToCanonicalLookup":true' /tmp/auth-phone-otp-login.json
           grep -q '"firebaseTokenNotEchoed":true' /tmp/auth-phone-otp-login.json
+          grep -q '"privatePhotoKeyNotExposed":true' /tmp/auth-phone-otp-login.json
           grep -q '"unknownFieldsRejected":true' /tmp/auth-phone-otp-login.json
           grep -q '"malformedJsonRejected":true' /tmp/auth-phone-otp-login.json
           grep -q '"syntheticOnly":true' /tmp/auth-phone-otp-login.json
