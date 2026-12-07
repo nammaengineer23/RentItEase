@@ -143,3 +143,8 @@ listing's one-decimal average and review count from its reviews, then sorts by
 average rating, matching the NestJS home aggregation shape. All four property
 sections apply the stricter public visibility and active-owner filters. Synthetic
 CI checks verify the count, average, sort order, and private-field stripping.
+
+
+## Favorites API
+
+The Worker now exposes the authenticated compatibility routes POST /favorites/:propertyId, GET /favorites, DELETE /favorites/:propertyId, and GET /favorites/check/:propertyId. Every route resolves the RentItEase application JWT to the canonical active D1 user; callers cannot supply or override userId. Adding a favorite requires a verified, available, published listing and an active owner, and respects the marketplace feature gate. Duplicate adds return a 400 response, removal is scoped to the caller's compound user/property key, and the check response reports the caller's own favorite state. The list is newest-first, hides listings that are no longer public, exposes only the owner's ID (not contact details), and serializes property media without legacy URLs or private R2 object keys. CI runs synthetic coverage for tenant isolation, duplicate handling, hidden listings, safe serialization, check, and removal; the diagnostic endpoint is disabled outside prototype test mode.
