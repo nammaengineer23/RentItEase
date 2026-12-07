@@ -803,6 +803,30 @@ jobs:
           grep -q '"wrongAudienceRejected":true' /tmp/firebase-id-token.json
           grep -q '"invalidSignatureRejected":true' /tmp/firebase-id-token.json
           grep -q '"syntheticOnly":true' /tmp/firebase-id-token.json
+          phone_otp_login_status=$(curl --silent --show-error --output /tmp/auth-phone-otp-login.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-phone-otp-login-route-test)
+          cat /tmp/auth-phone-otp-login.json
+          test "$phone_otp_login_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-phone-otp-login.json
+          grep -q '"invalidFirebaseTokenRejected":true' /tmp/auth-phone-otp-login.json
+          grep -q '"missingPhoneClaimRejected":true' /tmp/auth-phone-otp-login.json
+          grep -q '"unknownPhoneAccountRejected":true' /tmp/auth-phone-otp-login.json
+          grep -q '"successfulPhoneLoginCreatesSession":true' /tmp/auth-phone-otp-login.json
+          grep -q '"verifiedPhonePassedToCanonicalLookup":true' /tmp/auth-phone-otp-login.json
+          grep -q '"firebaseTokenNotEchoed":true' /tmp/auth-phone-otp-login.json
+          grep -q '"unknownFieldsRejected":true' /tmp/auth-phone-otp-login.json
+          grep -q '"malformedJsonRejected":true' /tmp/auth-phone-otp-login.json
+          grep -q '"syntheticOnly":true' /tmp/auth-phone-otp-login.json
+          phone_otp_login_d1_status=$(curl --silent --show-error --output /tmp/auth-phone-otp-login-d1.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-phone-otp-login-d1-test)
+          cat /tmp/auth-phone-otp-login-d1.json
+          test "$phone_otp_login_d1_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-phone-otp-login-d1.json
+          grep -q '"realD1NormalizedE164Lookup":true' /tmp/auth-phone-otp-login-d1.json
+          grep -q '"realD1AllDigitsLookup":true' /tmp/auth-phone-otp-login-d1.json
+          grep -q '"realD1LastTenDigitLookup":true' /tmp/auth-phone-otp-login-d1.json
+          grep -q '"realD1InactiveAccountRejected":true' /tmp/auth-phone-otp-login-d1.json
+          grep -q '"realD1SessionPersisted":true' /tmp/auth-phone-otp-login-d1.json
+          grep -q '"isolatedFixturesOnly":true' /tmp/auth-phone-otp-login-d1.json
+
 
 
 
@@ -973,6 +997,8 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-email-otp-d1-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-verified-registration-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/firebase-id-token-synthetic-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-phone-otp-login-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-phone-otp-login-d1-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-verified-registration-d1-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-email-otp-d1-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-rate-limit-synthetic-test)" = "404"
