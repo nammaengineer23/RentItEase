@@ -1031,6 +1031,7 @@ jobs:
           grep -q '"saleRequiresAskingPrice":true' /tmp/create-property-route.json
           grep -q '"siteRequiresLandArea":true' /tmp/create-property-route.json
           grep -q '"callerCannotSetOwnerOrPublishState":true' /tmp/create-property-route.json
+          grep -q '"adminRoleRejected":true' /tmp/create-property-route.json
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8787/not-a-route)" = "404"
 
           # A normal Worker start must not expose diagnostics or synthetic test routes.
