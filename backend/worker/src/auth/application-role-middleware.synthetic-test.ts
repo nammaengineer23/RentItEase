@@ -42,7 +42,7 @@ export async function runApplicationRoleMiddlewareSyntheticTests() {
   const adminAllowed = await app.request('/admin/check');
   // Exercise USER denial using a separate canonical principal, not caller-supplied claims.
   const userApp = new Hono<{ Variables: ApplicationJwtVariables }>();
-  userApp.use('/admin/*', async (context, next) => {
+  userApp.use('*', async (context, next) => {
     context.set('applicationUser', {
       id: 'canonical-user',
       fullName: 'Canonical User',
