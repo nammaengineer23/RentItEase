@@ -3469,7 +3469,7 @@ app.post('/db/auth-verified-registration-d1-test', async (context) => {
     const checks = await runD1VerifiedRegistrationIntegrationTests(context.env.DB as never, accessSecret, refreshSecret);
     return context.json({ status: 'ok', test: 'auth-verified-registration-d1', ...checks, isolatedFixturesOnly: true });
   } catch (error) {
-    return context.json({ status: 'failed', test: 'auth-verified-registration-d1', reason: error instanceof Error ? error.message : String(error) }, 500);
+    return context.json({ status: 'failed', test: 'auth-verified-registration-d1', reason: error instanceof Error ? error.message : String(error), stack: error instanceof Error ? error.stack : undefined }, 500);
   }
 });
 
