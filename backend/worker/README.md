@@ -229,3 +229,20 @@ D1 migration `0023_unique_active_property_visit_slot.sql` adds a partial unique 
 Authenticated in-app notification routes now match the NestJS controller: `GET /notifications?page=1&limit=20`, `GET /notifications/unread-count`, `PATCH /notifications/:id/read`, `PATCH /notifications/read-all`, and `DELETE /notifications/:id`. Reads, counts, marking, and deletion are scoped to the canonical JWT user; page/limit validation caps page size at 100. Synthetic tests cover tenant isolation, pagination, unread counts, mark-read, mark-all, and delete.
 
 Migration `0024_create_notification_outbox.sql` adds the canonical `NotificationOutbox` and `NotificationOutboxDelivery` tables, idempotency keys, one-delivery-per-device uniqueness, bounded attempt counters, status CHECK constraints, and cascading user/notification/device foreign keys. Worker Prisma models preserve the canonical outbox fields while using D1-compatible SQLite types. CI applies the migration to isolated local D1 and probes defaults, JSON payload round-trip, uniqueness, status checks, and cascade cleanup. The Worker also mounts authenticated `POST /push-notifications/register` and `DELETE /push-notifications/unregister`. Device tokens are upserted by their unique token, ownership follows the authenticated user, and unregister only removes the caller's own token. Synthetic CI covers validation and ownership transfer. Visit request and lifecycle transitions now enqueue the in-app notification and delayed outbox event with a single D1 batch; notification enqueue is best-effort and does not roll back a successful visit operation. The NestJS Property Enquiry service has no notification side effect. FCM delivery/retry processing remains outstanding. Production deployment and data migration remain gated.
+
+
+## Firebase Cloud Messaging HTTP v1 transport
+
+The Worker prototype includes a provider-only FCM HTTP v1 sender in
+`src/notifications/firebase-fcm-http-v1.ts`. It signs OAuth assertions with
+Workers Web Crypto, caches access tokens per isolate, and sends the existing
+notification title/body plus string data to the configured Firebase project.
+The credential must be supplied only as the Worker secret
+`FIREBASE_SERVICE_ACCOUNT_JSON`; no credential is committed or configured by
+this prototype. Synthetic tests use an ephemeral RSA keypair and mocked Google
+endpoints. See [firebase-fcm-http-v1.md](docs/firebase-fcm-http-v1.md).
+
+This is not yet a live push-delivery worker. D1 outbox claiming, per-device
+delivery processing, retries, invalid-token cleanup, and a scheduled trigger
+remain pending. Do not infer that FCM delivery is active from the presence of
+the transport module.
