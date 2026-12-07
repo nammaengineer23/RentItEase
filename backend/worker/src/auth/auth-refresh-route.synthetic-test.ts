@@ -78,7 +78,7 @@ export async function runAuthRefreshRouteSyntheticTests(): Promise<Record<string
       accessToken: 'must-not-be-released',
       refreshToken: 'must-not-be-released',
       replacementHash: '$2b$10$' + 'c'.repeat(53),
-      replacementExpiresAt: new Date(now.getTime() + 60_000),
+      replacementExpiresAt: new Date(Date.now() + 60_000),
     }),
     async () => {
       losingRaceConsumeCalls += 1;
@@ -118,7 +118,7 @@ export async function runAuthRefreshRouteSyntheticTests(): Promise<Record<string
     replacementPreparedForCanonicalDatabaseIdentity: preparedFor ===
       matched.user.id + ':' + matched.user.email,
     exactPreparedHashPassedToConsume: consumedHash === '$2b$10$' + 'b'.repeat(53),
-    validRequestVerifiedAndLookedUpOnce: verifyCalls === 2 && lookupCalls === 2,
+    validRequestVerifiedAndLookedUpOnce: verifyCalls === 2 && lookupCalls === 1,
     losingCasReturnsUnauthorized: loser.status === 401 && (loserBody.error as Record<string, unknown> | undefined)?.code === 'unauthorized',
     losingCasReleasesNoCredentials: !('accessToken' in loserBody) && !('refreshToken' in loserBody),
     losingCasConsumesOnce: losingRaceConsumeCalls === 1,
