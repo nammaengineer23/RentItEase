@@ -124,6 +124,8 @@ model User {
   adminAuditLogs        AdminAuditLog[] @relation("AdminAuditLogs")
   properties            Property[]
   propertyTermsAcceptances PropertyTermsAcceptance[]
+  favorites             Favorite[]
+  reviews               Review[]
 }
 
 
@@ -375,6 +377,8 @@ model Property {
   owner                 User                         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   amenities             PropertyAmenity[]
   termsAcceptances      PropertyTermsAcceptance[]
+  favorites             Favorite[]
+  reviews               Review[]
   images                PropertyImage[]
 
   @@index([dailyRentEnabled])
