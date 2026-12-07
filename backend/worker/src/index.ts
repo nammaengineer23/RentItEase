@@ -18,6 +18,7 @@ import { createRequestIdMiddleware } from './http/request-id-middleware';
 import type { RequestIdVariables } from './http/request-id-middleware';
 import { apiErrorHandler } from './http/api-error';
 import { authMeHandler } from './auth/auth-me-route';
+import { createAuthProfileUpdateHandler } from './auth/auth-profile-update-route';
 import { runAuthMeSyntheticTests } from './auth/auth-me-route.synthetic-test';
 import { createAuthLogoutHandler } from './auth/auth-logout-route';
 import { runAuthLogoutSyntheticTests } from './auth/auth-logout-route.synthetic-test';
@@ -92,6 +93,48 @@ app.get('/auth/me',
     },
   }),
   authMeHandler,
+);
+
+
+// Authenticated profile update; caller identity is taken only from canonical JWT middleware context.
+app.patch('/auth/me',
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try {
+        return await resolveCanonicalApplicationUser(prisma, userId);
+      } finally {
+        await prisma.$disconnect();
+      }
+    },
+  }),
+  async (context) => {
+    const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+    try {
+      return await createAuthProfileUpdateHandler(async (userId, input) => {
+        return prisma.user.update({
+          where: { id: userId },
+          data: {
+            ...(input.fullName !== undefined && { fullName: input.fullName.trim() }),
+            ...(input.phone !== undefined && { phone: input.phone }),
+          },
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            phone: true,
+            photoUrl: true,
+            role: true,
+          },
+        }) as Promise<{
+          id: string; fullName: string; email: string; phone: string | null;
+          photoUrl: string | null; role: 'USER' | 'OWNER' | 'ADMIN';
+        }>;
+      })(context);
+    } finally {
+      await prisma.$disconnect();
+    }
+  },
 );
 
 // Logout revokes every refresh session for the authenticated canonical account.
