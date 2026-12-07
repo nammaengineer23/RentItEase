@@ -215,9 +215,7 @@ transitions, terminal-state protection, missing records, and concurrent
 compare-and-set conflicts. The diagnostic endpoint is available only in
 `PROTOTYPE_TEST_MODE=true`; normal-mode CI verifies it returns 404.
 
-Creation/scheduling, tenant and owner visit lists, visit detail, pending-visit
-editing, participant-authorized deletion, and best-effort notifications are
-separate API slices; booking/lease remain separate.
+Visit notifications remain outstanding; booking/lease remain separate.
 
 
 ### Property visit booking and query APIs
