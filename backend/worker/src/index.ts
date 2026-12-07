@@ -2,6 +2,7 @@ import { PrismaD1 } from '@prisma/adapter-d1';
 import { PrismaClient } from './generated/prisma';
 import { Hono } from 'hono';
 import { createR2PresignedGetUrl } from './storage/r2-presigner';
+import { createPropertyMediaUploadHandler } from './storage/property-media-upload-route';
 import { runR2PresignerSyntheticTests } from './storage/r2-presigner.synthetic-test';
 import { verifyFirebaseIdToken } from './auth/firebase-id-token';
 import { createFirebasePhoneTokenVerifier } from './auth/auth-verified-registration-route';
@@ -154,6 +155,10 @@ interface WorkerEnv {
   // JSON service-account credential is configured only as a Worker secret; never commit it.
   FIREBASE_SERVICE_ACCOUNT_JSON?: string;
   PROPERTY_MARKETPLACE_ENABLED?: string;
+  R2_S3_ENDPOINT?: string;
+  R2_BUCKET_NAME?: string;
+  R2_ACCESS_KEY_ID?: string;
+  R2_SECRET_ACCESS_KEY?: string;
   // Diagnostic and synthetic routes are disabled unless explicitly enabled for local CI.
   PROTOTYPE_TEST_MODE?: string;
 }
@@ -836,6 +841,45 @@ app.post('/db/record-property-view-route-test', async (context) => {
     return context.json({ status: 'unavailable', test: 'record-property-view-route', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
+
+// Upload URL issuance is owner/admin scoped; object keys remain server-side in D1 upload intents.
+app.post('/properties/:id/media/upload-url',
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try { return await resolveCanonicalApplicationUser(prisma, userId); }
+      finally { await prisma.$disconnect(); }
+    },
+  }),
+  async (context) => {
+    const { R2_S3_ENDPOINT, R2_BUCKET_NAME, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY } = context.env;
+    if (!R2_S3_ENDPOINT || !R2_BUCKET_NAME || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) {
+      return context.json({ status: 'unavailable', message: 'Private media storage is not configured.' }, 503);
+    }
+    const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+    try {
+      return await createPropertyMediaUploadHandler({
+        findProperty: (id) => prisma.property.findUnique({
+          where: { id }, select: { id: true, ownerId: true },
+        }),
+        createIntent: async (input) => {
+          await prisma.propertyMediaUploadIntent.create({
+            data: {
+              id: input.id, propertyId: input.propertyId, ownerId: input.ownerId,
+              objectKey: input.objectKey, mediaKind: input.mediaKind,
+              contentType: input.contentType, expiresAt: input.expiresAt,
+            },
+          });
+        },
+      }, {
+        config: {
+          endpoint: R2_S3_ENDPOINT, bucket: R2_BUCKET_NAME,
+          accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY,
+        },
+      })(context);
+    } finally { await prisma.$disconnect(); }
+  },
+);
 
 // Public detail lookup intentionally returns only approved catalog entries; private owner drafts remain hidden.
 app.get('/properties/:id', async (context) => {
