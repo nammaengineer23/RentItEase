@@ -14,6 +14,9 @@ import { runApplicationRefreshSessionSyntheticTests } from './auth/application-r
 import { resolveCanonicalApplicationUser } from './auth/canonical-application-user';
 import { createApplicationJwtMiddleware } from './auth/application-jwt-middleware';
 import type { ApplicationJwtVariables } from './auth/application-jwt-middleware';
+import { createRequestIdMiddleware } from './http/request-id-middleware';
+import type { RequestIdVariables } from './http/request-id-middleware';
+import { apiErrorHandler } from './http/api-error';
 import { signApplicationJwtTestToken } from './auth/application-jwt-middleware.synthetic-test';
 import { runApplicationJwtMiddlewareSyntheticTests } from './auth/application-jwt-middleware.synthetic-test';
 import { runApplicationRoleMiddlewareSyntheticTests } from './auth/application-role-middleware.synthetic-test';
@@ -51,7 +54,11 @@ interface WorkerEnv {
   PROTOTYPE_TEST_MODE?: string;
 }
 
-const app = new Hono<{ Bindings: WorkerEnv }>();
+const app = new Hono<{ Bindings: WorkerEnv; Variables: RequestIdVariables & ApplicationJwtVariables }>();
+
+// Establish a server-generated request ID before any route or error handler runs.
+app.use('*', createRequestIdMiddleware());
+app.onError(apiErrorHandler);
 
 // Fail closed: no /db diagnostics or synthetic mutation probes in a normal deployment.
 app.use('/db/*', async (context, next) => {
