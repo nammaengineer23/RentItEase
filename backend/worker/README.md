@@ -129,8 +129,14 @@ the marketplace feature flag controls whether non-RENT categories appear in
 the latest section. Money and media fields use the same safe public serializer
 as catalog/detail.
 
-The current D1 schema does not yet contain the production favorites and reviews
-relations needed for the NestJS `mostFavorited` and `topRated` sections. Those
-sections are intentionally not fabricated; they remain pending until their
-canonical relation models and indexes are ported. The home response currently
-contains `featured`, `latest`, and `popularLocalities`.
+The D1 schema now includes the canonical `Favorite` and `Review` models in
+migration `0021_create_favorites_and_reviews.sql`. Favorites are unique per
+user/property and indexed by user/creation time; reviews are unique per
+user/property and indexed by property and property/creation time. Both tables
+enforce cascading foreign keys to canonical `User` and `Property` rows. The
+schema parity check validates their Prisma fields and SQL column contracts.
+
+The home response currently contains `featured`, `latest`, and
+`popularLocalities`. `mostFavorited` and `topRated` remain pending until the
+canonical NestJS aggregation semantics and route tests are ported; no counts or
+ratings are fabricated.
