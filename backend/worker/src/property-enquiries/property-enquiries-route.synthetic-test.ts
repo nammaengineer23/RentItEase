@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { apiErrorHandler } from '../http/api-error';
 import {
   createListMyPropertyEnquiriesHandler, createListOwnerPropertyEnquiriesHandler,
   createPropertyEnquiryHandler, createUpdatePropertyEnquiryStatusHandler,
@@ -27,6 +28,7 @@ export async function runPropertyEnquiriesSyntheticTests(): Promise<Record<strin
     async updateStatus(id: string, status: string) { const row = rows.find(x => x.id === id); row.status = status; return row; },
   };
   const app = new Hono<{ Bindings: { PROPERTY_MARKETPLACE_ENABLED?: string }; Variables: { applicationUser: typeof owner } }>();
+  app.onError(apiErrorHandler);
   app.use('*', async (c, next) => {
     const k = c.req.header('x-user') || 'sender';
     c.set('applicationUser', k === 'owner' ? owner : k === 'admin' ? admin : k === 'outsider' ? outsider : sender);
