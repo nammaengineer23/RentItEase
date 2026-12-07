@@ -69,3 +69,31 @@ missing model/enum inventory and required completion gates, and
 shared-model field-name/type and enum-member comparison plus known mapping gaps.
 A passing Worker prototype CI run does not imply full schema parity or migration
 readiness.
+
+
+## Public property discovery (prototype)
+
+The Hono Worker now mounts `GET /properties` as a public catalog slice. It
+filters strictly to verified, available listings in the `PUBLISHED` lifecycle
+state and excludes listings owned by inactive or soft-deleted accounts. When
+`PROPERTY_MARKETPLACE_ENABLED` is not exactly `true`, discovery is restricted
+to `RENT`; when enabled, the six transaction categories can be filtered.
+
+Supported query filters include search, city, locality, pincode, transaction
+type, property type, furnishing, bedrooms, bathrooms, price range, area range,
+parking, pet friendliness, amenities, pagination, and an allowlisted sort
+field/order. Prices are accepted in rupees and compared against the canonical
+integer-paise D1 columns.
+
+Public serialization converts money fields back to rupees and strips legacy
+media URLs, storage identifiers, video references, survey references, and
+private R2 object keys. Image metadata can be returned, but the Worker does not
+issue signed R2 URLs in this route. A separate, authorization-checked media
+delivery flow is still required before any property media is displayed.
+
+The local Worker CI probe tests query validation, filter forwarding, pagination,
+money conversion, private-field stripping, and the mounted empty-catalog
+response. This is a compatibility slice, not yet full parity with NestJS
+reviews/favorites/rating aggregation, nearby search, home-screen aggregation,
+view tracking, premium contact gating, or signed media delivery. Those remain
+separate migration tasks.
