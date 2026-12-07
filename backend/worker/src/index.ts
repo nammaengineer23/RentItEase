@@ -479,6 +479,15 @@ app.get('/properties/home', async (context) => {
         include: { owner: { select: { id: true, fullName: true } }, images: { orderBy: { displayOrder: 'asc' }, take: 1 },
           amenities: { include: { amenity: true } } },
       }) as never,
+      mostFavorited: async () => prisma.property.findMany({
+        where: { ...publicWhere, ...(marketplaceEnabled ? {} : { transactionType: 'RENT' }) }, take: 10,
+        orderBy: { favorites: { _count: 'desc' } },
+        include: { images: { orderBy: { displayOrder: 'asc' }, take: 1 }, _count: { select: { favorites: true } } },
+      }) as never,
+      topRated: async () => prisma.property.findMany({
+        where: { ...publicWhere, ...(marketplaceEnabled ? {} : { transactionType: 'RENT' }) }, take: 10,
+        include: { images: { orderBy: { displayOrder: 'asc' }, take: 1 }, reviews: { select: { rating: true } } },
+      }) as never,
       popularLocalities: async () => prisma.property.groupBy({
         by: ['city', 'locality'],
         where: { ...publicWhere, ...(marketplaceEnabled ? {} : { transactionType: 'RENT' }) } as never,
