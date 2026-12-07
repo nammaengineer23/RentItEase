@@ -1191,6 +1191,18 @@ jobs:
           grep -q '"realD1OneDeliveryPerDevice":true' /tmp/notification-outbox-d1.json
           grep -q '"realD1OutboxStatusCheck":true' /tmp/notification-outbox-d1.json
           grep -q '"realD1UserDeleteCascadesOutboxAndDelivery":true' /tmp/notification-outbox-d1.json
+          notifications_status=$(curl --silent --show-error --output /tmp/notifications-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/notifications-route-test)
+          cat /tmp/notifications-route.json
+          test "$notifications_status" = "200"
+          grep -q '"status":"ok"' /tmp/notifications-route.json
+          grep -q '"listIsTenantScopedAndPaginated":true' /tmp/notifications-route.json
+          grep -q '"invalidPaginationRejected":true' /tmp/notifications-route.json
+          grep -q '"unreadCountIsTenantScoped":true' /tmp/notifications-route.json
+          grep -q '"otherUsersNotificationIsConcealed":true' /tmp/notifications-route.json
+          grep -q '"ownerCanMarkOwnNotificationRead":true' /tmp/notifications-route.json
+          grep -q '"markAllReadIsTenantScoped":true' /tmp/notifications-route.json
+          grep -q '"otherUsersNotificationCannotBeDeleted":true' /tmp/notifications-route.json
+          grep -q '"ownNotificationCanBeDeleted":true' /tmp/notifications-route.json
           grep -q '"isolatedFixturesOnly":true' /tmp/notification-outbox-d1.json
 
           public_home_response=$(curl --silent --show-error --output /tmp/public-property-home.json --write-out '%{http_code}' http://127.0.0.1:8787/properties/home)
@@ -1226,6 +1238,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/property-visits-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/property-enquiries-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/notification-outbox-d1-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/notifications-route-test)" = "404"
 
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/application-refresh-rotation-safety-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/request-id-middleware-test)" = "404"
