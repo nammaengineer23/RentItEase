@@ -2753,7 +2753,7 @@ app.post('/db/auth-forgot-password-route-test', async (context) => {
 
 // Exercises password-reset token hashing, validation, and single-use behavior using synthetic fixtures only.
 app.post('/db/password-reset-d1-repository-test', async (context) => {
-  const results = await runD1PasswordResetRepositoryIntegrationTests(context.env.DB);
+  const results = await runD1PasswordResetRepositoryIntegrationTests(context.env.DB as never);
   const verified = Object.values(results).every(Boolean);
   return context.json({
     status: verified ? 'ok' : 'failed',
