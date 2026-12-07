@@ -85,15 +85,15 @@ export class D1PasswordResetRepository implements PasswordResetRepository {
         'UPDATE "User" SET "passwordHash" = ?, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = (SELECT "userId" FROM "PasswordResetToken" WHERE "token" = ? AND "expiresAt" > ? LIMIT 1) AND EXISTS (SELECT 1 FROM "PasswordResetToken" WHERE "token" = ? AND "expiresAt" > ?)',
       ).bind(input.newPasswordHash, input.tokenHash, now, input.tokenHash, now),
       this.db.prepare(
-        'DELETE FROM "PasswordResetToken" WHERE "token" = ? AND "expiresAt" > ? AND EXISTS (SELECT 1 FROM "User" WHERE "id" = "PasswordResetToken"."userId" AND "passwordHash" = ?)',
+        'DELETE FROM "RefreshToken" WHERE "userId" = (SELECT "userId" FROM "PasswordResetToken" WHERE "token" = ? AND "expiresAt" > ? LIMIT 1) AND EXISTS (SELECT 1 FROM "User" WHERE "id" = "RefreshToken"."userId" AND "passwordHash" = ?)',
       ).bind(input.tokenHash, now, input.newPasswordHash),
       this.db.prepare(
-        'DELETE FROM "RefreshToken" WHERE "userId" = (SELECT "userId" FROM "PasswordResetToken" WHERE "token" = ? LIMIT 1) OR ("userId" IN (SELECT "id" FROM "User" WHERE "passwordHash" = ?) AND NOT EXISTS (SELECT 1 FROM "PasswordResetToken" WHERE "token" = ?))',
-      ).bind(input.tokenHash, input.newPasswordHash, input.tokenHash),
+        'DELETE FROM "PasswordResetToken" WHERE "token" = ? AND "expiresAt" > ? AND EXISTS (SELECT 1 FROM "User" WHERE "id" = "PasswordResetToken"."userId" AND "passwordHash" = ?)',
+      ).bind(input.tokenHash, now, input.newPasswordHash),
     ]);
-    // The first two writes must both win. A stale/expired/replayed token does
-    // not consume a token or revoke sessions. The batch rolls back on SQL error.
-    if ((results[0]?.meta?.changes ?? 0) !== 1 || (results[1]?.meta?.changes ?? 0) !== 1) {
+    // The password update and token consumption must both win. Refresh-session
+    // deletion is scoped through the still-present token before it is consumed.
+    if ((results[0]?.meta?.changes ?? 0) !== 1 || (results[2]?.meta?.changes ?? 0) !== 1) {
       return { status: 'invalid_or_expired' };
     }
     return { status: 'consumed' };
