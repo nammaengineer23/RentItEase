@@ -17,6 +17,8 @@ export async function runAuthMeSyntheticTests(): Promise<Record<string, boolean>
         id,
         fullName: 'Canonical Test User',
         email: 'canonical@example.invalid',
+        phone: '+919876543210',
+        photoUrl: 'profile-images/synthetic-user/avatar.webp',
         role: 'OWNER',
       };
     },
@@ -41,7 +43,8 @@ export async function runAuthMeSyntheticTests(): Promise<Record<string, boolean>
     headers: { Authorization: `Bearer ${token}` },
   }, { JWT_ACCESS_SECRET: secret });
   const body = await success.json() as {
-    user?: { id?: string; fullName?: string; email?: string; role?: string; passwordHash?: string };
+    id?: string; fullName?: string; email?: string; phone?: string | null;
+    photoUrl?: string | null; role?: string; passwordHash?: string;
   };
   const deleted = await app.request('/auth/me', {
     headers: { Authorization: `Bearer ${deletedToken}` },
@@ -52,11 +55,13 @@ export async function runAuthMeSyntheticTests(): Promise<Record<string, boolean>
   const missing = await app.request('/auth/me');
 
   return {
-    authenticatedUserCanReadProfile: success.status === 200 && body.user?.id === 'synthetic-user',
-    profileUsesCanonicalDatabaseValues: body.user?.email === 'canonical@example.invalid'
-      && body.user?.role === 'OWNER',
-    tokenClaimsCannotOverrideCanonicalRole: body.user?.role !== 'ADMIN',
-    responseOmitsPasswordHash: body.user?.passwordHash === undefined,
+    authenticatedUserCanReadProfile: success.status === 200 && body.id === 'synthetic-user',
+    profileUsesCanonicalDatabaseValues: body.email === 'canonical@example.invalid'
+      && body.role === 'OWNER',
+    tokenClaimsCannotOverrideCanonicalRole: body.role !== 'ADMIN',
+    responseOmitsPasswordHash: body.passwordHash === undefined,
+    profileIncludesCanonicalPhone: body.phone === '+919876543210',
+    privateFirebaseObjectKeyIsNotExposed: body.photoUrl === null,
     deletedOrMissingAccountRejected: deleted.status === 401,
     databaseFailureFailsClosed: failure.status === 503,
     missingBearerRejected: missing.status === 401,
