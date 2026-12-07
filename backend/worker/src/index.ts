@@ -20,6 +20,7 @@ import { apiErrorHandler } from './http/api-error';
 import { authMeHandler } from './auth/auth-me-route';
 import { createAuthProfileUpdateHandler } from './auth/auth-profile-update-route';
 import { runAuthMeSyntheticTests } from './auth/auth-me-route.synthetic-test';
+import { runAuthProfileUpdateSyntheticTests } from './auth/auth-profile-update-route.synthetic-test';
 import { createAuthLogoutHandler } from './auth/auth-logout-route';
 import { runAuthLogoutSyntheticTests } from './auth/auth-logout-route.synthetic-test';
 import { signApplicationJwtTestToken } from './auth/application-jwt-middleware.synthetic-test';
@@ -2642,6 +2643,25 @@ app.post('/db/auth-logout-route-test', async (context) => {
     return context.json({
       status: 'unavailable',
       test: 'auth-logout-route',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 500);
+  }
+});
+
+// Exercises PATCH /auth/me validation and ownership boundaries using synthetic fixtures only.
+app.post('/db/auth-profile-update-route-test', async (context) => {
+  try {
+    const checks = await runAuthProfileUpdateSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({
+      status: passed ? 'ok' : 'failed',
+      test: 'auth-profile-update-route',
+      ...checks,
+    }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'auth-profile-update-route',
       reason: error instanceof Error ? error.message : String(error),
     }, 500);
   }
