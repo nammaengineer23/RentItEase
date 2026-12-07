@@ -3,7 +3,7 @@ import { apiErrorHandler } from '../http/api-error';
 import { createListOwnerRequestsHandler, createRejectOwnerRequestHandler } from './owner-request-admin-routes';
 
 export async function runOwnerRequestAdminSyntheticTests():Promise<Record<string,boolean>>{
- let status='PENDING';let role='USER';let auditCount=0;let auditIp:string|null=null;let auditReason='';
+ let status='PENDING';let role='ADMIN';let auditCount=0;let auditIp:string|null=null;let auditReason='';
  const row={id:'tenant-1',fullName:'Tenant One',email:'tenant@example.invalid',phone:'9876543210',ownerRequestStatus:'PENDING',ownerRequestedAt:new Date('2026-12-01T00:00:00.000Z')};
  const store={
   async listPending(){return status==='PENDING'?[row]:[];},
