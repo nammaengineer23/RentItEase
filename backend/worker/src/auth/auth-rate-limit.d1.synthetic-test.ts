@@ -87,6 +87,35 @@ export async function runAuthRateLimitSyntheticTests(): Promise<Record<string, b
     headers: { 'CF-Connecting-IP': '203.0.113.22' },
   });
   assert(refreshAllowed === 20 && refreshBlocked.status === 429, 'refresh route permits 20 then blocks');
+
+  const otpApp = new Hono();
+  otpApp.use('/otp/request', createAuthRateLimitMiddleware(() => db, '/auth/register/email-otp/request', 3, 600_000));
+  otpApp.post('/otp/request', (context) => context.json({ status: 'ok' }));
+  let otpRequestAllowed = 0;
+  for (let i = 0; i < 3; i++) {
+    const response = await otpApp.request('/otp/request', {
+      method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.23' },
+    });
+    if (response.status === 200) otpRequestAllowed++;
+  }
+  const otpRequestBlocked = await otpApp.request('/otp/request', {
+    method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.23' },
+  });
+  assert(otpRequestAllowed === 3 && otpRequestBlocked.status === 429, 'email OTP request permits 3 per ten minutes');
+
+  otpApp.use('/otp/verify', createAuthRateLimitMiddleware(() => db, '/auth/register/email-otp/verify', 5, 600_000));
+  otpApp.post('/otp/verify', (context) => context.json({ status: 'ok' }));
+  let otpVerifyAllowed = 0;
+  for (let i = 0; i < 5; i++) {
+    const response = await otpApp.request('/otp/verify', {
+      method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.24' },
+    });
+    if (response.status === 200) otpVerifyAllowed++;
+  }
+  const otpVerifyBlocked = await otpApp.request('/otp/verify', {
+    method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.24' },
+  });
+  assert(otpVerifyAllowed === 5 && otpVerifyBlocked.status === 429, 'email OTP verify permits 5 per ten minutes');
   return {
     firstRequestAllowed: true,
     tenthRequestAllowed: true,
@@ -101,5 +130,7 @@ export async function runAuthRateLimitSyntheticTests(): Promise<Record<string, b
     missingTrustedIpFailsClosed: true,
     middlewareD1OutageFailsClosed: true,
     refreshRouteTwentyPerMinute: true,
+    emailOtpRequestThreePerTenMinutes: true,
+    emailOtpVerifyFivePerTenMinutes: true,
   };
 }
