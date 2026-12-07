@@ -16,6 +16,21 @@ The current `AuthService.forgotPassword` implementation:
 
 The delete and create are separate database operations, not one transaction. If creation fails after deletion, the user's previous valid reset token is lost. Concurrent requests can also interleave the delete/create sequence.
 
+## Worker application handler boundary
+
+A provider-neutral Hono handler and synthetic contract test now exist at
+`src/auth/auth-forgot-password-route.ts` and
+`src/auth/auth-forgot-password-route.synthetic-test.ts`. The handler:
+- normalizes email before calling the repository port;
+- preserves the generic response for unknown and passwordless recipients;
+- creates a 32-byte random token, stores only its SHA-256 digest, and sets a one-hour expiry;
+- sends the raw token only to an injected mail adapter after persistence;
+- validates that the configured reset URL uses HTTPS.
+
+This is an application-layer contract only. It is intentionally **not mounted as a public Worker endpoint**: there is no selected/configured production mail provider or bound secret yet, and a route that creates reset tokens without a deliverable email would strand users. The D1 repository adapter for `PasswordResetRepository` is also not yet implemented. The existing `/db/*` test endpoint exercises only synthetic fixtures and remains gated by `PROTOTYPE_TEST_MODE`.
+
+The handler currently keeps the public response generic if the injected mail adapter throws, while the NestJS service propagates the delivery error. This is a deliberate anti-enumeration response choice in the prototype and must be explicitly accepted or changed before parity sign-off. A persisted token remains valid after delivery failure in either case.
+
 ## D1 probe coverage already present
 
 The Worker prototype contains isolated direct-D1 probes for:
