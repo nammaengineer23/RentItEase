@@ -21,7 +21,7 @@ export async function runFirebaseFcmHttpV1SyntheticTests(): Promise<Record<strin
     ['sign', 'verify'],
   );
   const der = new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey));
-  const pem = '-----BEGIN PRIVATE KEY-----\\n' + base64(der).match(/.{1,64}/g)!.join('\\n') + '\\n-----END PRIVATE KEY-----';
+  const pem = '-----BEGIN PRIVATE KEY-----' + String.fromCharCode(10) + base64(der).match(/.{1,64}/g)!.join(String.fromCharCode(10)) + String.fromCharCode(10) + '-----END PRIVATE KEY-----';
   const serviceAccountJson = JSON.stringify({
     project_id: 'rentitease-synthetic',
     client_email: 'worker-fixture@example.invalid',
