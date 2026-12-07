@@ -731,6 +731,24 @@ jobs:
           grep -q '"malformedJsonRejected":true' /tmp/auth-login-route.json
           grep -q '"sessionCreatedOnlyForSuccessfulCredentials":true' /tmp/auth-login-route.json
           grep -q '"syntheticOnly":true' /tmp/auth-login-route.json
+          auth_email_otp_status=$(curl --silent --show-error --output /tmp/auth-email-otp.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-email-otp-route-test)
+          cat /tmp/auth-email-otp.json
+          test "$auth_email_otp_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-email-otp.json
+          grep -q '"requestEmailNormalized":true' /tmp/auth-email-otp.json
+          grep -q '"otpBcryptHashOnly":true' /tmp/auth-email-otp.json
+          grep -q '"otpExpiresInTenMinutes":true' /tmp/auth-email-otp.json
+          grep -q '"otpDeliveredThroughAdapter":true' /tmp/auth-email-otp.json
+          grep -q '"existingEmailRejectedBeforeDelivery":true' /tmp/auth-email-otp.json
+          grep -q '"invalidOtpIncrementsAttempts":true' /tmp/auth-email-otp.json
+          grep -q '"successfulVerificationIssuesNestCompatibleToken":true' /tmp/auth-email-otp.json
+          grep -q '"successfulVerificationConsumesChallenge":true' /tmp/auth-email-otp.json
+          grep -q '"consumedOtpCannotBeReplayed":true' /tmp/auth-email-otp.json
+          grep -q '"malformedJsonRejected":true' /tmp/auth-email-otp.json
+          grep -q '"invalidOtpShapeRejected":true' /tmp/auth-email-otp.json
+          grep -q '"unknownFieldsRejected":true' /tmp/auth-email-otp.json
+          grep -q '"syntheticOnly":true' /tmp/auth-email-otp.json
+
           auth_rate_limit_synthetic_status=$(curl --silent --show-error --output /tmp/auth-rate-limit-synthetic.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-rate-limit-synthetic-test)
           cat /tmp/auth-rate-limit-synthetic.json
           test "$auth_rate_limit_synthetic_status" = "200"
@@ -891,6 +909,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/http-foundation-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-me-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-login-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-email-otp-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-rate-limit-synthetic-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-rate-limit-d1-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-login-repository-d1-test)" = "404"
