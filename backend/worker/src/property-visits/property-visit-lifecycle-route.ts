@@ -10,7 +10,7 @@ export interface PropertyVisitLifecycleStore {
   findVisit(id: string): Promise<VisitRecord | null>;
   transition(id: string, expected: VisitStatus, next: VisitStatus): Promise<boolean>;
   getVisit(id: string): Promise<Record<string, unknown> | null>;
-  notify?(input:{userId:string;title:string;message:string;type:'VISIT_APPROVED'|'VISIT_REJECTED'|'VISIT_COMPLETED'|'VISIT_CANCELLED';data?:Record<string,string>}):Promise<void>;
+  notify?(input:{userId:string;title:string;message:string;pushBody?:string;type:'VISIT_APPROVED'|'VISIT_REJECTED'|'VISIT_COMPLETED'|'VISIT_CANCELLED';data?:Record<string,string>}):Promise<void>;
 }
 
 function principal(context: RouteContext): Principal {
@@ -61,8 +61,9 @@ async function transition(context: RouteContext, store: PropertyVisitLifecycleSt
     const title=action==='approve'?'Visit Approved':action==='reject'?'Visit Rejected':action==='complete'?'Visit Completed':'Visit Cancelled';
     const receiverId=action==='cancel'&&isTenant?property?.ownerId:tenant?.id;
     const message=action==='approve'?'Your property visit has been approved.':action==='reject'?'Your visit for "'+propertyTitle+'" has been rejected.':action==='complete'?'Your visit for "'+propertyTitle+'" has been marked as completed.':isTenant?tenantName+' cancelled the visit for "'+propertyTitle+'".':'Your visit for "'+propertyTitle+'" has been cancelled.';
+    const pushBody=action==='approve'?'Your visit for "'+propertyTitle+'" has been approved.':action==='complete'?'Your visit for "'+propertyTitle+'" has been completed.':message;
     if(receiverId){
-      void store.notify({userId:receiverId,title,message,type:notificationType,data:{type:notificationType,propertyId:String(property?.id||''),visitId:id}}).catch(()=>undefined);
+      void store.notify({userId:receiverId,title,message,pushBody,type:notificationType,data:{type:notificationType,propertyId:String(property?.id||''),visitId:id}}).catch(()=>undefined);
     }
   }
   return context.json({success:true,message:`Visit ${action==='approve'?'approved':action==='reject'?'rejected':action==='complete'?'completed':'cancelled'} successfully.`,data:updated});
