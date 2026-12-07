@@ -1,3 +1,4 @@
+import type { CreateD1NotificationInput } from '../notifications/d1-notification-outbox';
 import type { PropertyVisitLifecycleStore } from './property-visit-lifecycle-route';
 
 type PrismaVisitClient = {
@@ -9,7 +10,8 @@ type PrismaVisitClient = {
 
 /** Uses conditional updateMany as a compare-and-set to prevent stale status transitions. */
 export class D1PropertyVisitLifecycleRepository implements PropertyVisitLifecycleStore {
-  constructor(private readonly prisma: PrismaVisitClient) {}
+  constructor(private readonly prisma: PrismaVisitClient, private readonly notifyOutbox?:(input:CreateD1NotificationInput)=>Promise<unknown>) {}
+  async notify(input:CreateD1NotificationInput){if(this.notifyOutbox)await this.notifyOutbox(input);}
   async findVisit(id: string) {
     return this.prisma.propertyVisit.findUnique({
       where: { id },
