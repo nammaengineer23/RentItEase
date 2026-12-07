@@ -1,0 +1,726 @@
+name: Backend Worker Prototype
+
+on:
+  push:
+    branches:
+      - migration/cloudflare-workers-d1-prototype
+    paths:
+      - "backend/worker/**"
+      - ".github/workflows/backend-worker-prototype.yml"
+  pull_request:
+    branches:
+      - migration/cloudflare-workers-d1-prototype
+    paths:
+      - "backend/worker/**"
+      - ".github/workflows/backend-worker-prototype.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  worker-runtime:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend/worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install NestJS dependencies for native bcrypt compatibility fixture
+        working-directory: backend
+        run: npm ci --no-audit --no-fund
+      - name: Install isolated Worker and Prisma dependencies
+        run: npm install --no-audit --no-fund
+      - name: Audit Worker production dependencies
+        run: npm audit --omit=dev --audit-level=high
+      - name: Audit all Worker dependencies
+        run: npm audit --audit-level=high
+      - name: Generate Prisma Client and bundle Worker without deploying
+        run: npm run check
+      - name: Apply isolated Prisma probe migration to local D1
+        run: npx wrangler d1 migrations apply rentitease-worker-prototype-local --local --force
+      - name: Inspect migrated Property catalog and foreign keys on isolated local D1
+        run: node scripts/inspect-local-property-d1-catalog.mjs
+      - name: Exercise Property CHECK, UNIQUE, and foreign-key constraints on isolated local D1
+        run: node scripts/verify-property-d1-constraints.mjs
+      - name: Verify Wrangler SQL migration failure rollback and retry on isolated local D1
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe_root="$(mktemp -d /tmp/rentitease-migration-runner.XXXXXX)"
+          probe_config="$probe_root/wrangler.jsonc"
+          probe_state="$probe_root/state"
+          probe_migrations="$probe_root/migrations"
+          mkdir -p "$probe_migrations"
+          trap 'rm -rf "$probe_root"' EXIT
+          cat > "$probe_config" <<'EOF'
+          {
+            "name": "rentitease-migration-runner-probe",
+            "compatibility_date": "2026-12-03",
+            "d1_databases": [{
+              "binding": "DB",
+              "database_name": "rentitease-migration-runner-probe-local",
+              "database_id": "00000000-0000-0000-0000-000000000099",
+              "migrations_dir": "migrations"
+            }]
+          }
+          EOF
+          cat > "$probe_migrations/0001_success.sql" <<'EOF'
+          CREATE TABLE migration_probe_parent (id INTEGER PRIMARY KEY, label TEXT NOT NULL UNIQUE);
+          CREATE TABLE migration_probe_child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES migration_probe_parent(id) ON DELETE CASCADE);
+          INSERT INTO migration_probe_parent (id, label) VALUES (1, 'parent-preserved');
+          INSERT INTO migration_probe_child (id, parent_id) VALUES (1, 1);
+          EOF
+          cat > "$probe_migrations/0002_failure.sql" <<'EOF'
+          CREATE TABLE migration_probe_partial_ddl (id INTEGER PRIMARY KEY, value TEXT NOT NULL);
+          INSERT INTO migration_probe_partial_ddl (id, value) VALUES (1, 'must-rollback');
+          INSERT INTO migration_probe_partial_ddl (id, value) VALUES (1, 'deliberate-failure');
+          EOF
+          if npx wrangler d1 migrations apply rentitease-migration-runner-probe-local --local --config "$probe_config" --persist-to "$probe_state" > "$probe_root/failed-apply.log" 2>&1; then
+            cat "$probe_root/failed-apply.log"
+            echo "Expected the deliberately invalid migration to fail"
+            exit 1
+          fi
+          cat "$probe_root/failed-apply.log"
+          npx wrangler d1 execute rentitease-migration-runner-probe-local --local --config "$probe_config" --persist-to "$probe_state" --command "SELECT name FROM d1_migrations ORDER BY name; SELECT COUNT(*) AS parent_count FROM migration_probe_parent; SELECT COUNT(*) AS child_count FROM migration_probe_child; SELECT COUNT(*) AS partial_table_count FROM sqlite_master WHERE type='table' AND name='migration_probe_partial_ddl';" > "$probe_root/after-failure.log"
+          cat "$probe_root/after-failure.log"
+          grep -q '0001_success.sql' "$probe_root/after-failure.log"
+          if grep -q '0002_failure.sql' "$probe_root/after-failure.log"; then
+            echo "Failed migration was incorrectly recorded as applied"
+            exit 1
+          fi
+          grep -q 'parent_count.*1\|1.*parent_count' "$probe_root/after-failure.log"
+          grep -q 'child_count.*1\|1.*child_count' "$probe_root/after-failure.log"
+          grep -q 'partial_table_count.*0\|0.*partial_table_count' "$probe_root/after-failure.log"
+          cat > "$probe_migrations/0002_failure.sql" <<'EOF'
+          CREATE TABLE migration_probe_partial_ddl (id INTEGER PRIMARY KEY, value TEXT NOT NULL);
+          INSERT INTO migration_probe_partial_ddl (id, value) VALUES (1, 'retry-succeeded');
+          EOF
+          npx wrangler d1 migrations apply rentitease-migration-runner-probe-local --local --config "$probe_config" --persist-to "$probe_state" > "$probe_root/retry.log" 2>&1
+          cat "$probe_root/retry.log"
+          npx wrangler d1 migrations apply rentitease-migration-runner-probe-local --local --config "$probe_config" --persist-to "$probe_state" > "$probe_root/idempotent.log" 2>&1
+          cat "$probe_root/idempotent.log"
+          npx wrangler d1 execute rentitease-migration-runner-probe-local --local --config "$probe_config" --persist-to "$probe_state" --command "SELECT name FROM d1_migrations ORDER BY name; SELECT COUNT(*) AS parent_count FROM migration_probe_parent; SELECT COUNT(*) AS child_count FROM migration_probe_child; SELECT COUNT(*) AS retry_row_count FROM migration_probe_partial_ddl WHERE value='retry-succeeded'; PRAGMA foreign_key_check;" > "$probe_root/final-state.log"
+          cat "$probe_root/final-state.log"
+          grep -q '0001_success.sql' "$probe_root/final-state.log"
+          grep -q '0002_failure.sql' "$probe_root/final-state.log"
+          grep -q 'parent_count.*1\|1.*parent_count' "$probe_root/final-state.log"
+          grep -q 'child_count.*1\|1.*child_count' "$probe_root/final-state.log"
+          grep -q 'retry_row_count.*1\|1.*retry_row_count' "$probe_root/final-state.log"
+          grep -q 'No migrations to apply' "$probe_root/idempotent.log"
+          echo "Wrangler migration runner rollback, failed-history exclusion, retry, and idempotency verified on isolated synthetic D1."
+      - name: Start local Worker and verify health and Prisma D1 query
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx wrangler dev --local --ip 127.0.0.1 --port 8787 --var PROTOTYPE_TEST_MODE:true > /tmp/rentitease-worker.log 2>&1 &
+          worker_pid=$!
+          trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:8787/health > /tmp/health.json; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat /tmp/rentitease-worker.log
+            exit 1
+          fi
+          grep -q '"status":"ok"' /tmp/health.json
+          grep -q '"service":"rentitease-backend-worker-prototype"' /tmp/health.json
+          curl --silent --show-error --fail http://127.0.0.1:8787/db/health > /tmp/db-health.json
+          grep -q '"status":"ok"' /tmp/db-health.json
+          grep -q '"database":"reachable"' /tmp/db-health.json
+          curl --silent --show-error --fail http://127.0.0.1:8787/db/prisma-health > /tmp/prisma-health.json
+          grep -q '"status":"ok"' /tmp/prisma-health.json
+          grep -q '"orm":"prisma"' /tmp/prisma-health.json
+          grep -q '"probeRows":0' /tmp/prisma-health.json
+          app_download_status=$(curl --silent --show-error --output /tmp/app-download.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-app-download-test)
+          cat /tmp/app-download.json
+          test "$app_download_status" = "200"
+          grep -q '"status":"ok"' /tmp/app-download.json
+          grep -q '"model":"AppDownload"' /tmp/app-download.json
+          grep -q '"create":"verified"' /tmp/app-download.json
+          grep -q '"read":"verified"' /tmp/app-download.json
+          grep -q '"update":"verified"' /tmp/app-download.json
+          grep -q '"nullableField":"verified"' /tmp/app-download.json
+          grep -q '"delete":"verified"' /tmp/app-download.json
+          grep -q '"countBeforeDelete":1' /tmp/app-download.json
+          grep -q '"countAfterDelete":0' /tmp/app-download.json
+          landing_visit_status=$(curl --silent --show-error --output /tmp/landing-visit.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-landing-visit-test)
+          cat /tmp/landing-visit.json
+          test "$landing_visit_status" = "200"
+          grep -q '"status":"ok"' /tmp/landing-visit.json
+          grep -q '"model":"LandingVisit"' /tmp/landing-visit.json
+          grep -q '"multipleNullUniqueValues":"verified"' /tmp/landing-visit.json
+          grep -q '"duplicateNonNullRejected":"verified"' /tmp/landing-visit.json
+          grep -q '"uniqueLookup":"verified"' /tmp/landing-visit.json
+          grep -q '"dateDefaults":"verified"' /tmp/landing-visit.json
+          grep -q '"dateUpdate":"verified"' /tmp/landing-visit.json
+          auth_otp_status=$(curl --silent --show-error --output /tmp/auth-otp-challenge.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-auth-otp-challenge-test)
+          cat /tmp/auth-otp-challenge.json
+          test "$auth_otp_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-otp-challenge.json
+          grep -q '"model":"AuthOtpChallenge"' /tmp/auth-otp-challenge.json
+          grep -q '"requiredFields":"verified"' /tmp/auth-otp-challenge.json
+          grep -q '"attemptsDefault":"verified"' /tmp/auth-otp-challenge.json
+          grep -q '"compoundLookup":"verified"' /tmp/auth-otp-challenge.json
+          grep -q '"attemptsIncrement":"verified"' /tmp/auth-otp-challenge.json
+          grep -q '"expiryDateFilter":"verified"' /tmp/auth-otp-challenge.json
+          grep -q '"createdAtDefault":"verified"' /tmp/auth-otp-challenge.json
+          otp_code_status=$(curl --silent --show-error --output /tmp/otp-code.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-otp-code-test)
+          cat /tmp/otp-code.json
+          test "$otp_code_status" = "200"
+          grep -q '"status":"ok"' /tmp/otp-code.json
+          grep -q '"model":"OtpCodeProbe"' /tmp/otp-code.json
+          grep -q '"enumValues":"verified"' /tmp/otp-code.json
+          grep -q '"defaultIsUsed":"verified"' /tmp/otp-code.json
+          grep -q '"userRelation":"verified"' /tmp/otp-code.json
+          grep -q '"indexedLookups":"verified"' /tmp/otp-code.json
+          grep -q '"updateIsUsed":"verified"' /tmp/otp-code.json
+          grep -q '"onDeleteCascade":"verified"' /tmp/otp-code.json
+          canonical_user_status=$(curl --silent --show-error --output /tmp/canonical-user.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-canonical-user-test)
+          cat /tmp/canonical-user.json
+          test "$canonical_user_status" = "200"
+          grep -q '"status":"ok"' /tmp/canonical-user.json
+          grep -q '"model":"User"' /tmp/canonical-user.json
+          grep -q '"uuidAndTimestampDefaults":"verified"' /tmp/canonical-user.json
+          grep -q '"roleAndOwnerStatusDefaults":"verified"' /tmp/canonical-user.json
+          grep -q '"nullableUniqueValues":"verified"' /tmp/canonical-user.json
+          grep -q '"emailUniqueConstraint":"verified"' /tmp/canonical-user.json
+          grep -q '"roleAndOwnerStatusUpdates":"verified"' /tmp/canonical-user.json
+          grep -q '"booleanUpdate":"verified"' /tmp/canonical-user.json
+          grep -q '"roleCheckConstraint":"verified"' /tmp/canonical-user.json
+          grep -q '"ownerStatusCheckConstraint":"verified"' /tmp/canonical-user.json
+          grep -q '"booleanCheckConstraint":"verified"' /tmp/canonical-user.json
+          grep -q '"ownerRequestStatusIndex":"query-verified"' /tmp/canonical-user.json
+          user_notification_relations_status=$(curl --silent --show-error --output /tmp/user-notification-relations.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-notification-relations-test)
+          cat /tmp/user-notification-relations.json
+          test "$user_notification_relations_status" = "200"
+          grep -q '"status":"ok"' /tmp/user-notification-relations.json
+          grep -q '"userDeviceCount":2' /tmp/user-notification-relations.json
+          grep -q '"notificationCount":2' /tmp/user-notification-relations.json
+          grep -q '"deviceTokenUnique":"verified"' /tmp/user-notification-relations.json
+          grep -q '"notificationDefaults":"verified"' /tmp/user-notification-relations.json
+          grep -q '"userDeleteCascade":"verified"' /tmp/user-notification-relations.json
+
+          canonical_user_auth_status=$(curl --silent --show-error --output /tmp/canonical-user-auth.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-canonical-user-auth-records-test)
+          cat /tmp/canonical-user-auth.json
+          test "$canonical_user_auth_status" = "200"
+          grep -q '"status":"ok"' /tmp/canonical-user-auth.json
+          grep -q '"refreshUuidDefault":"verified"' /tmp/canonical-user-auth.json
+          grep -q '"resetAndOtpCuidDefaults":"verified"' /tmp/canonical-user-auth.json
+          grep -q '"uniqueResetToken":"verified"' /tmp/canonical-user-auth.json
+          grep -q '"nullableRefreshMetadata":"verified"' /tmp/canonical-user-auth.json
+          grep -q '"timestampAndExpiryQueries":"verified"' /tmp/canonical-user-auth.json
+          grep -q '"otpEnumAndUsedUpdate":"verified"' /tmp/canonical-user-auth.json
+          grep -q '"userIdIndexes":"schema-and-query-verified"' /tmp/canonical-user-auth.json
+          grep -q '"userDeleteCascade":"verified"' /tmp/canonical-user-auth.json
+
+          admin_audit_status=$(curl --silent --show-error --output /tmp/admin-audit-log.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-admin-audit-log-test)
+          cat /tmp/admin-audit-log.json
+          test "$admin_audit_status" = "200"
+          grep -q '"status":"ok"' /tmp/admin-audit-log.json
+          grep -q '"cuidDefault":"verified"' /tmp/admin-audit-log.json
+          grep -q '"jsonRoundTrip":"verified"' /tmp/admin-audit-log.json
+          grep -q '"nullableFields":"verified"' /tmp/admin-audit-log.json
+          grep -q '"adminAndResourceQueries":"verified"' /tmp/admin-audit-log.json
+          grep -q '"actionAndCreatedAtQueries":"verified"' /tmp/admin-audit-log.json
+          grep -q '"userDeleteSetNull":"verified"' /tmp/admin-audit-log.json
+          grep -q '"auditPreserved":true' /tmp/admin-audit-log.json
+          grep -q '"jsonValidFunction":"verified"' /tmp/admin-audit-log.json
+          grep -q '"invalidJsonAcceptedByCurrentSchema":true' /tmp/admin-audit-log.json
+          grep -q '"databaseDefaultIsSecondResolution":true' /tmp/admin-audit-log.json
+          grep -q '"millisecondClockAvailable":true' /tmp/admin-audit-log.json
+          grep -q '"verified":true' /tmp/admin-audit-log.json
+          user_relations_status=$(curl --silent --show-error --output /tmp/user-relations.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-relations-test)
+          cat /tmp/user-relations.json
+          test "$user_relations_status" = "200"
+          grep -q '"status":"ok"' /tmp/user-relations.json
+          grep -q '"settingsDefaults":"verified"' /tmp/user-relations.json
+          grep -q '"settingsUserUniqueConstraint":"verified"' /tmp/user-relations.json
+          grep -q '"feedbackCount":2' /tmp/user-relations.json
+          grep -q '"userDeleteCascade":"verified"' /tmp/user-relations.json
+          canonical_amenity_status=$(curl --silent --show-error --output /tmp/canonical-amenity.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-canonical-amenity-test)
+          cat /tmp/canonical-amenity.json
+          test "$canonical_amenity_status" = "200"
+          grep -q '"status":"ok"' /tmp/canonical-amenity.json
+          grep -q '"model":"Amenity"' /tmp/canonical-amenity.json
+          grep -q '"cuidAndTimestampDefaults":"verified"' /tmp/canonical-amenity.json
+          grep -q '"uniqueNameConstraint":"verified"' /tmp/canonical-amenity.json
+          grep -q '"uniqueNameLookup":"verified"' /tmp/canonical-amenity.json
+          grep -q '"orderedListQuery":"verified"' /tmp/canonical-amenity.json
+
+          canonical_property_status=$(curl --silent --show-error --output /tmp/canonical-property.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-canonical-property-test)
+          cat /tmp/canonical-property.json
+          test "$canonical_property_status" = "200"
+          grep -q '"status":"ok"' /tmp/canonical-property.json
+          grep -q '"model":"Property"' /tmp/canonical-property.json
+          grep -q '"paiseBigIntRoundTrip":"verified"' /tmp/canonical-property.json
+          grep -q '"decimal12MaximumPaiseRange":"verified"' /tmp/canonical-property.json
+          grep -q '"nullableLandAndSiteFields":"verified"' /tmp/canonical-property.json
+          grep -q '"microdegreeCoordinateRoundTrip":"verified"' /tmp/canonical-property.json
+          grep -q '"coordinateRangeAndEnumChecks":"verified"' /tmp/canonical-property.json
+          grep -q '"moneyPrecisionAndFiniteAreaChecks":"verified"' /tmp/canonical-property.json
+          grep -q '"transactionAndLifecycleEnums":"verified"' /tmp/canonical-property.json
+          grep -q '"sourceDefaults":"verified"' /tmp/canonical-property.json
+          grep -q '"propertyIndexes":"schema-and-query-verified"' /tmp/canonical-property.json
+          grep -q '"ownerAndAmenityRelations":"verified"' /tmp/canonical-property.json
+          grep -q '"propertyAmenityCompositeUnique":"verified"' /tmp/canonical-property.json
+          grep -q '"ownerDeleteCascade":"verified"' /tmp/canonical-property.json
+          grep -q '"sharedAmenityPreserved":true' /tmp/canonical-property.json
+
+          terms_acceptance_status=$(curl --silent --show-error --output /tmp/property-terms-acceptance.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-property-terms-acceptance-test)
+          cat /tmp/property-terms-acceptance.json
+          test "$terms_acceptance_status" = "200"
+          grep -q '"status":"ok"' /tmp/property-terms-acceptance.json
+          grep -q '"model":"PropertyTermsAcceptance"' /tmp/property-terms-acceptance.json
+          grep -q '"everySubmissionCreatesNewEvidence":"verified"' /tmp/property-terms-acceptance.json
+          grep -q '"termsVersionHistoryPreserved":"verified"' /tmp/property-terms-acceptance.json
+          grep -q '"acceptedAtTimestamp":"verified"' /tmp/property-terms-acceptance.json
+          grep -q '"ownerAndPropertyRelations":"verified"' /tmp/property-terms-acceptance.json
+          grep -q '"ownerAndPropertyIndexes":"verified"' /tmp/property-terms-acceptance.json
+          grep -q '"sourceCascadeBehavior":"verified"' /tmp/property-terms-acceptance.json
+
+          property_image_status=$(curl --silent --show-error --output /tmp/property-image.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-property-image-test)
+          cat /tmp/property-image.json
+          test "$property_image_status" = "200"
+          grep -q '"status":"ok"' /tmp/property-image.json
+          grep -q '"model":"PropertyImage"' /tmp/property-image.json
+          grep -q '"privateR2ObjectKeyStored":"verified"' /tmp/property-image.json
+          grep -q '"publicUrlColumnsAbsent":"verified"' /tmp/property-image.json
+          grep -q '"sourceImageSections":"verified"' /tmp/property-image.json
+          grep -q '"primaryAndDisplayOrder":"verified"' /tmp/property-image.json
+          grep -q '"uniqueObjectKey":"verified"' /tmp/property-image.json
+          grep -q '"propertyDisplayOrderIndex":"verified"' /tmp/property-image.json
+          grep -q '"ownerPropertyRelationAndCascade":"verified"' /tmp/property-image.json
+
+          r2_presigner_status=$(curl --silent --show-error --output /tmp/r2-presigner.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/r2-presigner-test)
+          cat /tmp/r2-presigner.json
+          test "$r2_presigner_status" = "200"
+          grep -q '"status":"ok"' /tmp/r2-presigner.json
+          grep -q '"sigV4QueryFields":"verified"' /tmp/r2-presigner.json
+          grep -q '"encodedObjectPath":"verified"' /tmp/r2-presigner.json
+          grep -q '"boundedExpiry":"verified"' /tmp/r2-presigner.json
+          grep -q '"traversalRejected":"verified"' /tmp/r2-presigner.json
+          grep -q '"insecureEndpointRejected":"verified"' /tmp/r2-presigner.json
+          grep -q '"secretNotIncludedInUrl":"verified"' /tmp/r2-presigner.json
+          grep -q '"signatureFormat":"verified"' /tmp/r2-presigner.json
+          grep -q '"syntheticCredentialsOnly":true' /tmp/r2-presigner.json
+
+          firebase_token_status=$(curl --silent --show-error --output /tmp/firebase-id-token.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/firebase-id-token-test)
+          cat /tmp/firebase-id-token.json
+          test "$firebase_token_status" = "200"
+          grep -q '"status":"ok"' /tmp/firebase-id-token.json
+          grep -q '"rsaSignature":"verified"' /tmp/firebase-id-token.json
+          grep -q '"issuerAndAudience":"verified"' /tmp/firebase-id-token.json
+          grep -q '"expiryAndIssuedAt":"verified"' /tmp/firebase-id-token.json
+          grep -q '"invalidSignatureRejected":"verified"' /tmp/firebase-id-token.json
+          grep -q '"wrongAudienceRejected":"verified"' /tmp/firebase-id-token.json
+          grep -q '"expiredTokenRejected":"verified"' /tmp/firebase-id-token.json
+          grep -q '"wrongIssuerRejected":"verified"' /tmp/firebase-id-token.json
+          grep -q '"futureIssuedAtRejected":"verified"' /tmp/firebase-id-token.json
+          grep -q '"jwksCacheReused":"verified"' /tmp/firebase-id-token.json
+          grep -q '"unknownKeyTriggersRotationRefresh":"verified"' /tmp/firebase-id-token.json
+          grep -q '"unknownKeyAfterRefreshRejected":"verified"' /tmp/firebase-id-token.json
+          grep -q '"syntheticKeypairOnly":true' /tmp/firebase-id-token.json
+          firebase_canonical_user_status=$(curl --silent --show-error --output /tmp/firebase-canonical-user.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/firebase-canonical-user-test)
+          cat /tmp/firebase-canonical-user.json
+          test "$firebase_canonical_user_status" = "200"
+          grep -q '"status":"ok"' /tmp/firebase-canonical-user.json
+          grep -q '"firebaseUidLookup":"verified"' /tmp/firebase-canonical-user.json
+          grep -q '"emailNotUsedForAccountLinking":"verified"' /tmp/firebase-canonical-user.json
+          grep -q '"canonicalRoleReturned":"verified"' /tmp/firebase-canonical-user.json
+          grep -q '"unknownUidRejected":"verified"' /tmp/firebase-canonical-user.json
+          grep -q '"inactiveUserRejected":"verified"' /tmp/firebase-canonical-user.json
+          grep -q '"deletedUserRejected":"verified"' /tmp/firebase-canonical-user.json
+          grep -q '"invalidUidRejected":"verified"' /tmp/firebase-canonical-user.json
+          grep -q '"automaticAccountCreation":false' /tmp/firebase-canonical-user.json
+          firebase_auth_middleware_status=$(curl --silent --show-error --output /tmp/firebase-auth-middleware.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/firebase-auth-middleware-test)
+          cat /tmp/firebase-auth-middleware.json
+          test "$firebase_auth_middleware_status" = "200"
+          grep -q '"status":"ok"' /tmp/firebase-auth-middleware.json
+          grep -q '"missingBearerRejected":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"malformedBearerRejected":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"wrongSchemeRejected":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"invalidTokenRejected":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"unknownCanonicalUserRejected":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"missingProjectConfigurationUnavailable":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"missingWebApiKeyUnavailable":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"disabledFirebaseAccountRejected":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"revokedFirebaseSessionRejected":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"accountStatusOutageFailsClosed":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"canonicalIdentityAttached":"verified"' /tmp/firebase-auth-middleware.json
+          firebase_account_status=$(curl --silent --show-error --output /tmp/firebase-account-status.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/firebase-account-status-test)
+          cat /tmp/firebase-account-status.json
+          test "$firebase_account_status" = "200"
+          grep -q '"status":"ok"' /tmp/firebase-account-status.json
+          grep -q '"activeAccountAccepted":"verified"' /tmp/firebase-account-status.json
+          grep -q '"disabledAccountRejected":"verified"' /tmp/firebase-account-status.json
+          grep -q '"revokedSessionRejectedByValidSince":"verified"' /tmp/firebase-account-status.json
+          grep -q '"mismatchedUidRejected":"verified"' /tmp/firebase-account-status.json
+          grep -q '"invalidTokenRejected":"verified"' /tmp/firebase-account-status.json
+          grep -q '"malformedResponseFailsClosed":"verified"' /tmp/firebase-account-status.json
+          grep -q '"FirebaseLookupOutageFailsClosed":"verified"' /tmp/firebase-account-status.json
+          grep -q '"syntheticResponsesOnly":true' /tmp/firebase-account-status.json
+          application_access_jwt_status=$(curl --silent --show-error --output /tmp/application-access-jwt.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/application-access-jwt-test)
+          cat /tmp/application-access-jwt.json
+          test "$application_access_jwt_status" = "200"
+          grep -q '"status":"ok"' /tmp/application-access-jwt.json
+          grep -q '"nestJsHs256ContractAccepted":"verified"' /tmp/application-access-jwt.json
+          grep -q '"signatureTamperingRejected":"verified"' /tmp/application-access-jwt.json
+          grep -q '"expiredTokenRejected":"verified"' /tmp/application-access-jwt.json
+          grep -q '"futureNotBeforeRejected":"verified"' /tmp/application-access-jwt.json
+          grep -q '"algorithmConfusionRejected":"verified"' /tmp/application-access-jwt.json
+          grep -q '"refreshSecretTokenRejected":"verified"' /tmp/application-access-jwt.json
+          grep -q '"malformedClaimsRejected":"verified"' /tmp/application-access-jwt.json
+          grep -q '"syntheticTokensOnly":true' /tmp/application-access-jwt.json
+          application_jwt_middleware_status=$(curl --silent --show-error --output /tmp/application-jwt-middleware.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/application-jwt-middleware-test)
+          cat /tmp/application-jwt-middleware.json
+          test "$application_jwt_middleware_status" = "200"
+          grep -q '"status":"ok"' /tmp/application-jwt-middleware.json
+          grep -q '"missingBearerRejected":true' /tmp/application-jwt-middleware.json
+          grep -q '"missingSecretFailsClosed":true' /tmp/application-jwt-middleware.json
+          grep -q '"malformedTokenRejected":true' /tmp/application-jwt-middleware.json
+          grep -q '"activeCanonicalUserAccepted":true' /tmp/application-jwt-middleware.json
+          grep -q '"canonicalEmailUsed":true' /tmp/application-jwt-middleware.json
+          grep -q '"tokenRoleIgnored":true' /tmp/application-jwt-middleware.json
+          grep -q '"inactiveCanonicalUserRejected":true' /tmp/application-jwt-middleware.json
+          grep -q '"databaseOutageFailsClosed":true' /tmp/application-jwt-middleware.json
+          grep -q '"syntheticOnly":true' /tmp/application-jwt-middleware.json
+          application_role_status=$(curl --silent --show-error --output /tmp/application-role-middleware.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/application-role-middleware-test)
+          cat /tmp/application-role-middleware.json
+          test "$application_role_status" = "200"
+          grep -q '"status":"ok"' /tmp/application-role-middleware.json
+          grep -q '"canonicalAdminAllowed":true' /tmp/application-role-middleware.json
+          grep -q '"canonicalOwnerAllowed":true' /tmp/application-role-middleware.json
+          grep -q '"canonicalUserDenied":true' /tmp/application-role-middleware.json
+          grep -q '"denialHasStableError":true' /tmp/application-role-middleware.json
+          grep -q '"syntheticOnly":true' /tmp/application-role-middleware.json
+          request_id_status=$(curl --silent --show-error --output /tmp/request-id-middleware.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/request-id-middleware-test)
+          cat /tmp/request-id-middleware.json
+          test "$request_id_status" = "200"
+          grep -q '"status":"ok"' /tmp/request-id-middleware.json
+          grep -q '"requestIdIsGenerated":true' /tmp/request-id-middleware.json
+          grep -q '"requestIdIsReturnedInHeader":true' /tmp/request-id-middleware.json
+          grep -q '"untrustedIncomingIdIsIgnored":true' /tmp/request-id-middleware.json
+          grep -q '"requestIdsAreUniquePerRequest":true' /tmp/request-id-middleware.json
+          http_foundation_status=$(curl --silent --show-error --output /tmp/http-foundation.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/http-foundation-test)
+          cat /tmp/http-foundation.json
+          test "$http_foundation_status" = "200"
+          grep -q '"status":"ok"' /tmp/http-foundation.json
+          grep -q '"malformedJsonIs400":true' /tmp/http-foundation.json
+          grep -q '"invalidInputIs422":true' /tmp/http-foundation.json
+          grep -q '"validationDetailsReturned":true' /tmp/http-foundation.json
+          grep -q '"validInputIsNormalized":true' /tmp/http-foundation.json
+          grep -q '"knownErrorsKeepStatus":true' /tmp/http-foundation.json
+          grep -q '"unknownErrorsAreSanitized":true' /tmp/http-foundation.json
+          grep -q '"canonicalRoleAttached":"verified"' /tmp/firebase-auth-middleware.json
+          grep -q '"syntheticVerifierOnly":true' /tmp/firebase-auth-middleware.json
+          user_scalars_status=$(curl --silent --show-error --output /tmp/user-scalars.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-scalars-test)
+          cat /tmp/user-scalars.json
+          test "$user_scalars_status" = "200"
+          grep -q '"status":"ok"' /tmp/user-scalars.json
+          grep -q '"model":"UserScalarProbe"' /tmp/user-scalars.json
+          grep -q '"uuidDefault":"verified"' /tmp/user-scalars.json
+          grep -q '"enumDefaults":"verified"' /tmp/user-scalars.json
+          grep -q '"booleanDefault":"verified"' /tmp/user-scalars.json
+          grep -q '"nullableUniqueFields":"verified"' /tmp/user-scalars.json
+          grep -q '"emailUniqueConstraint":"verified"' /tmp/user-scalars.json
+          grep -q '"timestampDefaults":"verified"' /tmp/user-scalars.json
+          grep -q '"updatedAtOnWrite":"verified"' /tmp/user-scalars.json
+          grep -q '"softDeleteNullable":"verified"' /tmp/user-scalars.json
+          grep -q '"enumUpdateAndIndex":"verified"' /tmp/user-scalars.json
+          auth_token_models_status=$(curl --silent --show-error --output /tmp/auth-token-models.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-auth-token-models-test)
+          cat /tmp/auth-token-models.json
+          test "$auth_token_models_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-token-models.json
+          grep -q '"refreshUuidDefault":"verified"' /tmp/auth-token-models.json
+          grep -q '"resetCuidDefault":"verified"' /tmp/auth-token-models.json
+          grep -q '"uniqueResetToken":"verified"' /tmp/auth-token-models.json
+          grep -q '"nullableDeviceMetadata":"verified"' /tmp/auth-token-models.json
+          grep -q '"timestampDefaults":"verified"' /tmp/auth-token-models.json
+          grep -q '"expiryFilters":"verified"' /tmp/auth-token-models.json
+          grep -q '"userCascadeDelete":"verified"' /tmp/auth-token-models.json
+          grep -q '"userIdIndexes":"schema-and-query-verified"' /tmp/auth-token-models.json
+          grep -q '"exactExpiryBoundary":{"greaterThanMatches":0,"lessThanOrEqualMatches":1,"verified":true}' /tmp/auth-token-models.json
+          grep -q '"timestampPrecision":{"prismaRoundTrip":"2027-01-01T00:00:00.123Z","rawD1RoundTrip":"2027-01-01T00:00:00.123+00:00","greaterThanOneMillisecondBefore":1,"greaterThanOneMillisecondAfter":0,"verified":true}' /tmp/auth-token-models.json
+          auth_token_atomicity_status=$(curl --silent --show-error --output /tmp/auth-token-atomicity.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-token-atomicity-test)
+          cat /tmp/auth-token-atomicity.json
+          test "$auth_token_atomicity_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-token-atomicity.json
+          grep -q '"passwordReset":{"concurrentAttempts":2,"winners":1,"losers":1,"tokenConsumedOnce":true}' /tmp/auth-token-atomicity.json
+          grep -q '"refreshRotation":{"concurrentAttempts":2,"winners":1,"losers":1,"oneReplacementToken":true}' /tmp/auth-token-atomicity.json
+          grep -q '"failureRollback":{"passwordReset":"verified","refreshRotation":"verified"}' /tmp/auth-token-atomicity.json
+          grep -q '"forgotPasswordReplacement":{"concurrentRequests":2,"activeTokensAfter":1,"verified":true}' /tmp/auth-token-atomicity.json
+          grep -q '"repeatedForgotPasswordReplacement":{"rounds":10,"successfulRounds":10}' /tmp/auth-token-atomicity.json
+          grep -q '"semantics":"D1 atomic batches; refresh hash candidate assumed prevalidated by application layer"' /tmp/auth-token-atomicity.json
+          auth_port_status=$(curl --silent --show-error --output /tmp/auth-port-reset-revoke.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-port-reset-revoke-test)
+          cat /tmp/auth-port-reset-revoke.json
+          test "$auth_port_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-port-reset-revoke.json
+          grep -q '"concurrentConsumption":{"attempts":2,"winners":1,"losers":1,"passwordUpdatedOnce":true}' /tmp/auth-port-reset-revoke.json
+          grep -q '"refreshRevocation":{"priorRefreshTokens":2,"remaining":0,"sameBatchAsPasswordReset":true}' /tmp/auth-port-reset-revoke.json
+          grep -q '"failureRollback":{"rejected":true,"passwordUnchanged":true,"resetTokenRetained":true,"refreshTokenRetained":true}' /tmp/auth-port-reset-revoke.json
+          grep -q '"probeOnlyAccountEligibility":"active and not soft-deleted predicates enforced in this fixture; production policy remains undecided"' /tmp/auth-port-reset-revoke.json
+          auth_eligibility_status=$(curl --silent --show-error --output /tmp/auth-eligibility.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-port-reset-eligibility-test)
+          cat /tmp/auth-eligibility.json
+          test "$auth_eligibility_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-eligibility.json
+          grep -q '"activeUnexpired":"accepted"' /tmp/auth-eligibility.json
+          grep -q '"inactiveUnexpired":"rejected"' /tmp/auth-eligibility.json
+          grep -q '"softDeletedUnexpired":"rejected"' /tmp/auth-eligibility.json
+          grep -q '"activeExpired":"rejected"' /tmp/auth-eligibility.json
+          grep -q '"exactExpiryBoundary":"rejected"' /tmp/auth-eligibility.json
+          grep -q '"rejectedCasesPreservePasswordResetAndRefreshState":true' /tmp/auth-eligibility.json
+          grep -q '"acceptedCaseUpdatesPasswordAndConsumesToken":true' /tmp/auth-eligibility.json
+          grep -q 'stricter than current NestJS resetPassword' /tmp/auth-eligibility.json
+          forgot_password_eligibility_status=$(curl --silent --show-error --output /tmp/forgot-password-eligibility.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-port-forgot-password-eligibility-test)
+          cat /tmp/forgot-password-eligibility.json
+          test "$forgot_password_eligibility_status" = "200"
+          grep -q '"status":"ok"' /tmp/forgot-password-eligibility.json
+          grep -q '"unknownEmail":"generic-success-no-token"' /tmp/forgot-password-eligibility.json
+          grep -q '"googleOnlyEmptyPassword":"generic-success-no-token"' /tmp/forgot-password-eligibility.json
+          grep -q '"responseMessageMatches":true' /tmp/forgot-password-eligibility.json
+          grep -q '"resetTokensCreated":0' /tmp/forgot-password-eligibility.json
+          grep -q 'email delivery is not exercised' /tmp/forgot-password-eligibility.json
+          forgot_password_mail_failure_status=$(curl --silent --show-error --output /tmp/forgot-password-mail-failure.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-port-forgot-password-mail-failure-test)
+          cat /tmp/forgot-password-mail-failure.json
+          test "$forgot_password_mail_failure_status" = "200"
+          grep -q '"status":"ok"' /tmp/forgot-password-mail-failure.json
+          grep -q '"oldTokenReplaced":true' /tmp/forgot-password-mail-failure.json
+          grep -q '"exactlyOneNewTokenStored":true' /tmp/forgot-password-mail-failure.json
+          grep -q '"storedValueIsSha256HashNotRawToken":true' /tmp/forgot-password-mail-failure.json
+          grep -q '"expiryApproximatelyOneHour":true' /tmp/forgot-password-mail-failure.json
+          grep -q '"mailDeliveryRejected":true' /tmp/forgot-password-mail-failure.json
+          grep -q '"tokenRemainsPersistedAfterMailFailure":true' /tmp/forgot-password-mail-failure.json
+
+          guarded_write_contract_status=$(curl --silent --show-error --output /tmp/guarded-write-contract.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-port-guarded-write-contract-test)
+          cat /tmp/guarded-write-contract.json
+          test "$guarded_write_contract_status" = "200"
+          grep -q '"status":"ok"' /tmp/guarded-write-contract.json
+          grep -q '"execution":"direct D1Database.batch; isolated synthetic fixtures only"' /tmp/guarded-write-contract.json
+          grep -q '"eligibleChanges":\[1,1,1\]' /tmp/guarded-write-contract.json
+          grep -q '"ineligibleChanges":\[\[0,0,0\],\[0,0,0\]\]' /tmp/guarded-write-contract.json
+          grep -q '"ineligibleStateUnchanged":true' /tmp/guarded-write-contract.json
+          grep -q 'production eligibility policy remains unapproved' /tmp/guarded-write-contract.json
+          cross_user_reset_status=$(curl --silent --show-error --output /tmp/cross-user-reset.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-port-reset-cross-user-test)
+          cat /tmp/cross-user-reset.json
+          test "$cross_user_reset_status" = "200"
+          grep -q '"status":"ok"' /tmp/cross-user-reset.json
+          grep -q '"execution":"direct D1Database.batch; isolated synthetic fixtures only"' /tmp/cross-user-reset.json
+          grep -q '"mismatchedTokenAndUserChanges":\[0,0,0\]' /tmp/cross-user-reset.json
+          grep -q '"ownerPasswordUnchanged":true' /tmp/cross-user-reset.json
+          grep -q '"targetPasswordUnchanged":true' /tmp/cross-user-reset.json
+          grep -q '"ownerResetTokenRetained":true' /tmp/cross-user-reset.json
+          grep -q '"ownerRefreshTokenRetained":true' /tmp/cross-user-reset.json
+          grep -q '"targetRefreshTokenRetained":true' /tmp/cross-user-reset.json
+          forgot_password_replacement_failure_status=$(curl --silent --show-error --output /tmp/forgot-password-replacement-failure.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-port-forgot-password-replacement-failure-test)
+          cat /tmp/forgot-password-replacement-failure.json
+          test "$forgot_password_replacement_failure_status" = "200"
+          grep -q '"status":"ok"' /tmp/forgot-password-replacement-failure.json
+          grep -q '"replacementInsertRejected":true' /tmp/forgot-password-replacement-failure.json
+          grep -q '"previousTokenLost":true' /tmp/forgot-password-replacement-failure.json
+          grep -q '"previousTokenPreserved":true' /tmp/forgot-password-replacement-failure.json
+          nest_bcrypt_fixture_token='rentitease-nestjs-bcrypt-cross-runtime-fixture-v1'
+          nest_bcrypt_fixture_hash=$(node -e "require('../node_modules/bcrypt').hash(process.argv[1], 10).then((hash) => process.stdout.write(hash)).catch((error) => { console.error(error); process.exit(1); })" "$nest_bcrypt_fixture_token")
+          auth_refresh_bcrypt_status=$(curl --silent --show-error --output /tmp/auth-refresh-bcrypt.json --write-out '%{http_code}' --request POST --header 'content-type: application/json' --data "$(printf '{"token":"%s","hash":"%s"}' "$nest_bcrypt_fixture_token" "$nest_bcrypt_fixture_hash")" http://127.0.0.1:8787/db/auth-refresh-bcrypt-test)
+          cat /tmp/auth-refresh-bcrypt.json
+          test "$auth_refresh_bcrypt_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-refresh-bcrypt.json
+          grep -q '"test":"auth-refresh-bcrypt-compatibility"' /tmp/auth-refresh-bcrypt.json
+          grep -q '"validTokenAccepted":true' /tmp/auth-refresh-bcrypt.json
+          grep -q '"wrongTokenRejected":true' /tmp/auth-refresh-bcrypt.json
+          grep -q '"malformedHashRejected":true' /tmp/auth-refresh-bcrypt.json
+          grep -q '"bcryptCost":10' /tmp/auth-refresh-bcrypt.json
+          grep -q '"nestJsNativeBcryptHashAccepted":true' /tmp/auth-refresh-bcrypt.json
+          grep -q '"nestJsFixtureWrongTokenRejected":true' /tmp/auth-refresh-bcrypt.json
+          grep -q '"syntheticOnly":true' /tmp/auth-refresh-bcrypt.json
+
+          refresh_jwt_status=$(curl --silent --show-error --output /tmp/application-refresh-jwt.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/application-refresh-jwt-test)
+          cat /tmp/application-refresh-jwt.json
+          test "$refresh_jwt_status" = "200"
+          grep -q '"status":"ok"' /tmp/application-refresh-jwt.json
+          grep -q '"test":"application-refresh-jwt"' /tmp/application-refresh-jwt.json
+          grep -q '"validNestJsContractAccepted":true' /tmp/application-refresh-jwt.json
+          grep -q '"expiredTokenRejected":true' /tmp/application-refresh-jwt.json
+          grep -q '"futureNotBeforeRejected":true' /tmp/application-refresh-jwt.json
+          grep -q '"signatureTamperingRejected":true' /tmp/application-refresh-jwt.json
+          grep -q '"accessSecretTokenRejected":true' /tmp/application-refresh-jwt.json
+          grep -q '"wrongSecretRejected":true' /tmp/application-refresh-jwt.json
+          grep -q '"malformedTokenRejected":true' /tmp/application-refresh-jwt.json
+          grep -q '"syntheticOnly":true' /tmp/application-refresh-jwt.json
+
+          refresh_user_status=$(curl --silent --show-error --output /tmp/application-refresh-user.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/application-refresh-user-test)
+          cat /tmp/application-refresh-user.json
+          test "$refresh_user_status" = "200"
+          grep -q '"status":"ok"' /tmp/application-refresh-user.json
+          grep -q '"test":"application-refresh-user"' /tmp/application-refresh-user.json
+          grep -q '"canonicalUserResolved":true' /tmp/application-refresh-user.json
+          grep -q '"canonicalEmailReturned":true' /tmp/application-refresh-user.json
+          grep -q '"tokenEmailIgnored":true' /tmp/application-refresh-user.json
+          grep -q '"canonicalRoleReturned":true' /tmp/application-refresh-user.json
+          grep -q '"missingUserRejected":true' /tmp/application-refresh-user.json
+          grep -q '"inactiveUserRejected":true' /tmp/application-refresh-user.json
+          grep -q '"softDeletedUserRejected":true' /tmp/application-refresh-user.json
+          grep -q '"invalidRoleRejected":true' /tmp/application-refresh-user.json
+          grep -q '"invalidSubjectRejected":true' /tmp/application-refresh-user.json
+          grep -q '"databaseFailurePropagated":true' /tmp/application-refresh-user.json
+          grep -q '"syntheticOnly":true' /tmp/application-refresh-user.json
+
+          refresh_session_status=$(curl --silent --show-error --output /tmp/application-refresh-session.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/application-refresh-session-test)
+          cat /tmp/application-refresh-session.json
+          test "$refresh_session_status" = "200"
+          grep -q '"status":"ok"' /tmp/application-refresh-session.json
+          grep -q '"test":"application-refresh-session"' /tmp/application-refresh-session.json
+          grep -q '"matchingBcryptSessionFound":true' /tmp/application-refresh-session.json
+          grep -q '"canonicalDatabaseEmailReturned":true' /tmp/application-refresh-session.json
+          grep -q '"wrongTokenRejected":true' /tmp/application-refresh-session.json
+          grep -q '"exactExpiryBoundaryRejected":true' /tmp/application-refresh-session.json
+          grep -q '"inactiveUserRejected":true' /tmp/application-refresh-session.json
+          grep -q '"softDeletedUserRejected":true' /tmp/application-refresh-session.json
+          grep -q '"duplicateMatchingSessionsRejected":true' /tmp/application-refresh-session.json
+          grep -q '"malformedPresentedTokenRejected":true' /tmp/application-refresh-session.json
+          grep -q '"malformedStoredHashIgnored":true' /tmp/application-refresh-session.json
+          grep -q '"userDatabaseFailurePropagated":true' /tmp/application-refresh-session.json
+          grep -q '"sessionDatabaseFailurePropagated":true' /tmp/application-refresh-session.json
+          grep -q '"readOnlyLookup":true' /tmp/application-refresh-session.json
+          grep -q '"syntheticOnly":true' /tmp/application-refresh-session.json
+          refresh_release_status=$(curl --silent --show-error --output /tmp/application-refresh-release.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/application-refresh-rotation-safety-test)
+          cat /tmp/application-refresh-release.json
+          test "$refresh_release_status" = "200"
+          grep -q '"status":"ok"' /tmp/application-refresh-release.json
+          grep -q '"test":"application-refresh-token-release-safety"' /tmp/application-refresh-release.json
+          grep -q '"confirmedCasReleasesPair":true' /tmp/application-refresh-release.json
+          grep -q '"casUsesExactPreparedReplacement":true' /tmp/application-refresh-release.json
+          grep -q '"lostCasRaceReleasesNoPair":true' /tmp/application-refresh-release.json
+          grep -q '"ambiguousWriteErrorPropagates":true' /tmp/application-refresh-release.json
+          grep -q '"ambiguousWriteErrorReleasesNoPair":true' /tmp/application-refresh-release.json
+          grep -q '"preparationFailurePropagates":true' /tmp/application-refresh-release.json
+          grep -q '"preparationFailureDoesNotConsume":true' /tmp/application-refresh-release.json
+          grep -q '"malformedPairRejected":true' /tmp/application-refresh-release.json
+          grep -q '"unexpectedConsumeResultRejected":true' /tmp/application-refresh-release.json
+          grep -q '"unexpectedConsumeResultReleasesNoPair":true' /tmp/application-refresh-release.json
+          grep -q '"unexpectedConsumeResultConsumesOnce":true' /tmp/application-refresh-release.json
+          grep -q '"preparationInvokedForFourConsumeCases":true' /tmp/application-refresh-release.json
+          grep -q '"consumeInvokedExactlyForFourPreparedPairs":true' /tmp/application-refresh-release.json
+          grep -q '"syntheticTokensOnly":true' /tmp/application-refresh-release.json
+          auth_refresh_cas_status=$(curl --silent --show-error --output /tmp/auth-refresh-cas.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-refresh-cas-test)
+          cat /tmp/auth-refresh-cas.json
+          test "$auth_refresh_cas_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-refresh-cas.json
+          grep -q '"test":"auth-refresh-token-d1-cas"' /tmp/auth-refresh-cas.json
+          grep -q '"sameTokenRace":{"attempts":2,"winners":1,"losers":1,"singleReplacement":true}' /tmp/auth-refresh-cas.json
+          grep -q '"replayRejected":true' /tmp/auth-refresh-cas.json
+          grep -q '"independentSessions":{"firstRotated":true,"secondRotated":true,"deviceMetadataPreserved":true}' /tmp/auth-refresh-cas.json
+          grep -q '"expiryAndEligibility":{"expiredRejected":true,"inactiveRejected":true,"softDeletedRejected":true}' /tmp/auth-refresh-cas.json
+          grep -q '"logoutOrdering":{"casThenLogoutRevoked":true,"logoutThenCasRejected":true}' /tmp/auth-refresh-cas.json
+          grep -q '"passwordRevocationOrdering":{"casThenPasswordResetRevoked":true,"passwordResetThenCasRejected":true,"passwordUpdateAndSessionDeleteSameBatch":true}' /tmp/auth-refresh-cas.json
+          atomicity_status=$(curl --silent --show-error --output /tmp/atomicity.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/atomicity-test)
+          cat /tmp/atomicity.json
+          test "$atomicity_status" = "200"
+          grep -q '"status":"ok"' /tmp/atomicity.json
+          grep -q '"batchRollback":"verified"' /tmp/atomicity.json
+          grep -q '"firstAttemptChanges":1' /tmp/atomicity.json
+          grep -q '"duplicateAttemptChanges":0' /tmp/atomicity.json
+          grep -q '"winnerCount":1' /tmp/atomicity.json
+          grep -q '"loserCount":1' /tmp/atomicity.json
+          grep -q '"rounds":20' /tmp/atomicity.json
+          grep -q '"successfulRounds":20' /tmp/atomicity.json
+
+          foreign_key_rebuild_status=$(curl --silent --show-error --output /tmp/foreign-key-rebuild.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/foreign-key-rebuild-semantics-test)
+          cat /tmp/foreign-key-rebuild.json
+          test "$foreign_key_rebuild_status" = "200"
+          grep -q '"status":"ok"' /tmp/foreign-key-rebuild.json
+          grep -q '"test":"d1-foreign-key-parent-rebuild-semantics"' /tmp/foreign-key-rebuild.json
+          grep -q '"foreignKeysEnabled":"verified"' /tmp/foreign-key-rebuild.json
+          grep -q '"renameRewritesChildForeignKeyToBackup":true' /tmp/foreign-key-rebuild.json
+          grep -q '"renameThenDropBackupCausesCascadeLoss":true' /tmp/foreign-key-rebuild.json
+          grep -q '"syntheticTablesOnly":true' /tmp/foreign-key-rebuild.json
+
+          shadow_rebuild_status=$(curl --silent --show-error --output /tmp/foreign-key-shadow-rebuild.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/foreign-key-shadow-rebuild-test)
+          cat /tmp/foreign-key-shadow-rebuild.json
+          test "$shadow_rebuild_status" = "200"
+          grep -q '"status":"ok"' /tmp/foreign-key-shadow-rebuild.json
+          grep -q '"test":"d1-foreign-key-shadow-graph-rebuild"' /tmp/foreign-key-shadow-rebuild.json
+          grep -q '"shadowRowsCopied":true' /tmp/foreign-key-shadow-rebuild.json
+          grep -q '"originalChildrenDroppedBeforeParent":true' /tmp/foreign-key-shadow-rebuild.json
+          grep -q '"externalAndParentForeignKeysPreserved":true' /tmp/foreign-key-shadow-rebuild.json
+          grep -q '"foreignKeyCheckClean":true' /tmp/foreign-key-shadow-rebuild.json
+          grep -q '"syntheticTablesOnly":true' /tmp/foreign-key-shadow-rebuild.json
+          rollback_status=$(curl --silent --show-error --output /tmp/foreign-key-shadow-rollback.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/foreign-key-shadow-rebuild-rollback-test)
+          cat /tmp/foreign-key-shadow-rollback.json
+          test "$rollback_status" = "200"
+          grep -q '"status":"ok"' /tmp/foreign-key-shadow-rollback.json
+          grep -q '"test":"d1-foreign-key-shadow-rebuild-batch-rollback"' /tmp/foreign-key-shadow-rollback.json
+          grep -q '"failureStagesTested":6' /tmp/foreign-key-shadow-rollback.json
+          grep -q '"allDestructiveStagesRolledBack":true' /tmp/foreign-key-shadow-rollback.json
+          grep -q '"syntheticTablesOnly":true' /tmp/foreign-key-shadow-rollback.json
+
+          property_graph_status=$(curl --silent --show-error --output /tmp/property-graph-shadow-rebuild.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/property-graph-shadow-rebuild-test)
+          cat /tmp/property-graph-shadow-rebuild.json
+          test "$property_graph_status" = "200"
+          grep -q '"status":"ok"' /tmp/property-graph-shadow-rebuild.json
+          grep -q '"test":"d1-property-shaped-shadow-dependency-graph-rebuild"' /tmp/property-graph-shadow-rebuild.json
+          grep -q '"propertyAmenityLinkPreserved":true' /tmp/property-graph-shadow-rebuild.json
+          grep -q '"termsAcceptanceHistoryPreserved":true' /tmp/property-graph-shadow-rebuild.json
+          grep -q '"privateImageObjectKeysPreserved":true' /tmp/property-graph-shadow-rebuild.json
+          grep -q '"propertyIndexesPreserved":true' /tmp/property-graph-shadow-rebuild.json
+          grep -q '"userAndAmenityParentsPreserved":true' /tmp/property-graph-shadow-rebuild.json
+          grep -q '"allForeignKeyTargetsAndCascadeActionsPreserved":true' /tmp/property-graph-shadow-rebuild.json
+          grep -q '"foreignKeyCheckClean":true' /tmp/property-graph-shadow-rebuild.json
+          grep -q '"syntheticTablesOnly":true' /tmp/property-graph-shadow-rebuild.json
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8787/not-a-route)" = "404"
+
+          # A normal Worker start must not expose diagnostics or synthetic test routes.
+          npx wrangler dev --local --ip 127.0.0.1 --port 8788 --persist-to /tmp/rentitease-worker-guard-state > /tmp/rentitease-worker-guard.log 2>&1 &
+          guard_worker_pid=$!
+          guard_worker_ready=false
+          for attempt in $(seq 1 30); do
+            if curl --silent --output /dev/null http://127.0.0.1:8788/health; then
+              guard_worker_ready=true
+              break
+            fi
+            sleep 1
+          done
+          test "$guard_worker_ready" = "true"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8788/db/health)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/application-refresh-rotation-safety-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/request-id-middleware-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/http-foundation-test)" = "404"
+          kill "$guard_worker_pid"
+          cat /tmp/health.json
+          cat /tmp/db-health.json
+          cat /tmp/prisma-health.json
+
+          application_jwt_d1_user_status=$(curl --silent --show-error --output /tmp/application-jwt-d1-user.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/application-jwt-d1-user-test)
+          cat /tmp/application-jwt-d1-user.json
+          test "$application_jwt_d1_user_status" = "200"
+          grep -q '"status":"ok"' /tmp/application-jwt-d1-user.json
+          grep -q '"test":"application-jwt-d1-user-resolution"' /tmp/application-jwt-d1-user.json
+          grep -q '"prismaD1UserLookupById":"verified"' /tmp/application-jwt-d1-user.json
+          grep -q '"canonicalRoleLoadedFromD1":"verified"' /tmp/application-jwt-d1-user.json
+          grep -q '"inactiveUserRejected":"verified"' /tmp/application-jwt-d1-user.json
+          grep -q '"softDeletedUserRejected":"verified"' /tmp/application-jwt-d1-user.json
+          grep -q '"unknownUserRejected":"verified"' /tmp/application-jwt-d1-user.json
+          grep -q '"roleChangeObservedOnNextLookup":"verified"' /tmp/application-jwt-d1-user.json
+          grep -q '"syntheticRowsOnly":true' /tmp/application-jwt-d1-user.json
+
+          application_jwt_d1_middleware_status=$(curl --silent --show-error --output /tmp/application-jwt-d1-middleware.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/application-jwt-d1-middleware-test)
+          cat /tmp/application-jwt-d1-middleware.json
+          test "$application_jwt_d1_middleware_status" = "200"
+          grep -q '"status":"ok"' /tmp/application-jwt-d1-middleware.json
+          grep -q '"test":"application-jwt-d1-middleware"' /tmp/application-jwt-d1-middleware.json
+          grep -q '"realHs256SignatureVerification":"verified"' /tmp/application-jwt-d1-middleware.json
+          grep -q '"middlewareUsesCanonicalD1User":"verified"' /tmp/application-jwt-d1-middleware.json
+          grep -q '"tokenRoleIgnoredInFavorOfD1Role":"verified"' /tmp/application-jwt-d1-middleware.json
+          grep -q '"tokenEmailNotUsedAsCanonicalEmail":"verified"' /tmp/application-jwt-d1-middleware.json
+          grep -q '"inactiveUserRejected":"verified"' /tmp/application-jwt-d1-middleware.json
+          grep -q '"softDeletedUserRejected":"verified"' /tmp/application-jwt-d1-middleware.json
+          grep -q '"unknownUserRejected":"verified"' /tmp/application-jwt-d1-middleware.json
+          grep -q '"syntheticRowsAndSecretOnly":true' /tmp/application-jwt-d1-middleware.json
