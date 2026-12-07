@@ -97,3 +97,24 @@ response. This is a compatibility slice, not yet full parity with NestJS
 reviews/favorites/rating aggregation, nearby search, home-screen aggregation,
 view tracking, premium contact gating, or signed media delivery. Those remain
 separate migration tasks.
+
+
+## Public property detail (prototype)
+
+`GET /properties/:id` returns an individual listing only when it is verified,
+available, in the `PUBLISHED` lifecycle state, and owned by an active,
+non-deleted account. The six-category marketplace flag is respected; when it
+is not enabled, only RENT listings are discoverable. Private drafts and
+submitted listings remain hidden from this unauthenticated route.
+
+The response reuses the public catalog serializer, including rupee conversion
+and removal of legacy media URLs, storage IDs, private R2 object keys, video
+references, and survey references. It currently returns the public owner
+display name, amenity/image metadata, and view count. Review/favorite aggregates,
+published YouTube reel metadata, private-owner preview access, and short-lived
+R2 media URLs are not yet ported.
+
+Static routes such as `/properties/my-properties` are registered before the
+dynamic detail route to avoid route shadowing. Worker CI covers safe detail
+serialization, missing/private listing concealment, and hidden diagnostic
+endpoints in normal mode.
