@@ -89,8 +89,12 @@ export async function runAuthRateLimitSyntheticTests(): Promise<Record<string, b
   assert(refreshAllowed === 20 && refreshBlocked.status === 429, 'refresh route permits 20 then blocks');
 
   const otpApp = new Hono();
+  // Register every route before the first request; Hono finalizes its matcher
+  // when dispatch begins and rejects subsequent route registration.
   otpApp.use('/otp/request', createAuthRateLimitMiddleware(() => db, '/auth/register/email-otp/request', 3, 600_000));
   otpApp.post('/otp/request', (context) => context.json({ status: 'ok' }));
+  otpApp.use('/otp/verify', createAuthRateLimitMiddleware(() => db, '/auth/register/email-otp/verify', 5, 600_000));
+  otpApp.post('/otp/verify', (context) => context.json({ status: 'ok' }));
   let otpRequestAllowed = 0;
   for (let i = 0; i < 3; i++) {
     const response = await otpApp.request('/otp/request', {
@@ -103,8 +107,6 @@ export async function runAuthRateLimitSyntheticTests(): Promise<Record<string, b
   });
   assert(otpRequestAllowed === 3 && otpRequestBlocked.status === 429, 'email OTP request permits 3 per ten minutes');
 
-  otpApp.use('/otp/verify', createAuthRateLimitMiddleware(() => db, '/auth/register/email-otp/verify', 5, 600_000));
-  otpApp.post('/otp/verify', (context) => context.json({ status: 'ok' }));
   let otpVerifyAllowed = 0;
   for (let i = 0; i < 5; i++) {
     const response = await otpApp.request('/otp/verify', {
