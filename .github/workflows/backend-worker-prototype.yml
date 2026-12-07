@@ -393,6 +393,15 @@ jobs:
           grep -q '"inactiveCanonicalUserRejected":true' /tmp/application-jwt-middleware.json
           grep -q '"databaseOutageFailsClosed":true' /tmp/application-jwt-middleware.json
           grep -q '"syntheticOnly":true' /tmp/application-jwt-middleware.json
+          application_role_status=$(curl --silent --show-error --output /tmp/application-role-middleware.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/application-role-middleware-test)
+          cat /tmp/application-role-middleware.json
+          test "$application_role_status" = "200"
+          grep -q '"status":"ok"' /tmp/application-role-middleware.json
+          grep -q '"canonicalAdminAllowed":true' /tmp/application-role-middleware.json
+          grep -q '"canonicalOwnerAllowed":true' /tmp/application-role-middleware.json
+          grep -q '"canonicalUserDenied":true' /tmp/application-role-middleware.json
+          grep -q '"denialHasStableError":true' /tmp/application-role-middleware.json
+          grep -q '"syntheticOnly":true' /tmp/application-role-middleware.json
           grep -q '"canonicalRoleAttached":"verified"' /tmp/firebase-auth-middleware.json
           grep -q '"syntheticVerifierOnly":true' /tmp/firebase-auth-middleware.json
           user_scalars_status=$(curl --silent --show-error --output /tmp/user-scalars.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-scalars-test)
