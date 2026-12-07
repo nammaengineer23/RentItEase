@@ -7,6 +7,7 @@ import { createFirebasePhoneTokenVerifier } from './auth/auth-verified-registrat
 import { D1FirebaseGoogleLoginRepository } from './auth/auth-firebase-google-login.d1-repository';
 import { createFirebaseGoogleLoginHandler } from './auth/auth-firebase-google-login-route';
 import { runFirebaseGoogleLoginSyntheticTests } from './auth/auth-firebase-google-login-route.synthetic-test';
+import { runD1FirebaseGoogleLoginIntegrationTests } from './auth/auth-firebase-google-login.d1.integration-test';
 import { D1PhoneOtpLoginRepository } from './auth/auth-phone-otp-login.d1-repository';
 import { createPhoneOtpLoginHandler } from './auth/auth-phone-otp-login-route';
 import { runPhoneOtpLoginSyntheticTests } from './auth/auth-phone-otp-login-route.synthetic-test';
@@ -3132,6 +3133,19 @@ app.post('/db/firebase-id-token-synthetic-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'firebase-id-token', ...checks, syntheticOnly: true }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'failed', test: 'firebase-id-token', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+app.post('/db/auth-firebase-google-login-d1-test', async (context) => {
+  try {
+    const accessSecret = context.env.JWT_ACCESS_SECRET;
+    const refreshSecret = context.env.JWT_REFRESH_SECRET;
+    if (!accessSecret || !refreshSecret) return context.json({ status: 'unavailable' }, 503);
+    const checks = await runD1FirebaseGoogleLoginIntegrationTests(context.env.DB as never, accessSecret, refreshSecret);
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'auth-firebase-google-login-d1', ...checks, isolatedFixturesOnly: true }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'auth-firebase-google-login-d1', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
 
