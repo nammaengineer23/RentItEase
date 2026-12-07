@@ -1,4 +1,8 @@
 import bcrypt from 'bcryptjs';
+import { Hono } from 'hono';
+import { apiErrorHandler } from '../http/api-error';
+import { createAuthLoginHandler } from './auth-login-route';
+import { createAuthRateLimitMiddleware } from './auth-rate-limit.d1';
 import { compareStoredRefreshToken } from './bcrypt-refresh-hash';
 import { D1AuthLoginRepository, type AuthLoginD1 } from './auth-login.d1-repository';
 
@@ -66,6 +70,41 @@ export async function runD1AuthLoginRepositoryIntegrationTests(
     checks.realD1SevenDaySessionExpiry = stored?.expiresAt ===
       new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
     checks.realD1SessionCreatedAt = stored?.createdAt === now.toISOString();
+
+    const app = new Hono();
+    app.onError(apiErrorHandler);
+    app.use('/auth/login', createAuthRateLimitMiddleware(
+      () => db as never,
+      `/auth/login-integration-${suffix}`,
+    ));
+    app.post('/auth/login', createAuthLoginHandler(
+      (identifier) => repository.findAccount(identifier),
+      (account) => repository.createSession(account),
+    ));
+    const loginRequest = (login: string, suppliedPassword: string) => app.request('/auth/login', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'CF-Connecting-IP': '198.51.100.30',
+      },
+      body: JSON.stringify({ login, password: suppliedPassword }),
+    });
+    const emailLogin = await loginRequest(email.toUpperCase(), password);
+    const emailBody = await emailLogin.json() as Record<string, unknown>;
+    const safeUser = emailBody.user as Record<string, unknown>;
+    checks.realD1HttpEmailLogin = emailLogin.status === 200 && emailBody.success === true &&
+      typeof emailBody.accessToken === 'string' && typeof emailBody.refreshToken === 'string';
+    checks.realD1HttpNestUserProjection = safeUser?.id === userId &&
+      safeUser?.role === 'USER' && !('passwordHash' in safeUser) &&
+      !('isActive' in safeUser) && !('photoUrl' in safeUser);
+    const phoneLogin = await loginRequest(phone, password);
+    checks.realD1HttpPhoneLogin = phoneLogin.status === 200;
+    const invalidPassword = await loginRequest(email, 'WrongPassword123');
+    checks.realD1HttpWrongPasswordRejected = invalidPassword.status === 401;
+    const sessionCount = await db.prepare(
+      'SELECT COUNT(*) AS count FROM "RefreshToken" WHERE "userId" = ?',
+    ).bind(userId).first<{ count: number }>();
+    checks.realD1HttpOnlySuccessfulLoginsCreateSessions = sessionCount?.count === 3;
 
     if (Object.values(checks).some((value) => value !== true)) {
       throw new Error('One or more real D1 password-login repository checks failed');
