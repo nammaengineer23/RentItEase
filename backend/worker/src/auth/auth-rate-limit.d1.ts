@@ -29,12 +29,13 @@ export async function consumeAuthRateLimit(
   clientIp: string,
   nowMs = Date.now(),
   limit = DEFAULT_LIMIT,
+  windowMs = WINDOW_MS,
 ): Promise<AuthRateLimitResult> {
-  if (!route.trim() || !clientIp.trim() || !Number.isSafeInteger(nowMs) || nowMs < 0 || !Number.isInteger(limit) || limit < 1) {
+  if (!route.trim() || !clientIp.trim() || !Number.isSafeInteger(nowMs) || nowMs < 0 || !Number.isInteger(limit) || limit < 1 || !Number.isSafeInteger(windowMs) || windowMs < 1000 || windowMs > 86_400_000) {
     throw new Error('Invalid authentication rate-limit input');
   }
   const key = await digestKey(route, clientIp);
-  const cutoff = nowMs - WINDOW_MS;
+  const cutoff = nowMs - windowMs;
   const row = await db.prepare(
     `INSERT INTO "AuthRateLimit" ("key", "windowStartedAt", "requestCount", "updatedAt")
      VALUES (?, ?, 1, ?)
@@ -47,7 +48,7 @@ export async function consumeAuthRateLimit(
   if (!row || !Number.isInteger(row.requestCount) || row.requestCount < 1) {
     throw new Error('Authentication rate-limit storage returned an invalid result');
   }
-  const retryAfterSeconds = Math.max(1, Math.ceil((row.windowStartedAt + WINDOW_MS - nowMs) / 1000));
+  const retryAfterSeconds = Math.max(1, Math.ceil((row.windowStartedAt + windowMs - nowMs) / 1000));
   return { allowed: row.requestCount <= limit, count: row.requestCount, retryAfterSeconds };
 }
 
@@ -56,6 +57,7 @@ export function createAuthRateLimitMiddleware(
   resolveDb: (context: import('hono').Context) => AuthRateLimitD1,
   route: string,
   limit = DEFAULT_LIMIT,
+  windowMs = WINDOW_MS,
 ): import('hono').MiddlewareHandler {
   return async (context, next) => {
     const clientIp = context.req.header('CF-Connecting-IP')?.trim();
@@ -67,7 +69,7 @@ export function createAuthRateLimitMiddleware(
     }
     let result: AuthRateLimitResult;
     try {
-      result = await consumeAuthRateLimit(resolveDb(context), route, clientIp, Date.now(), limit);
+      result = await consumeAuthRateLimit(resolveDb(context), route, clientIp, Date.now(), limit, windowMs);
     } catch {
       // Never bypass authentication throttling when D1 is unavailable.
       return context.json({
