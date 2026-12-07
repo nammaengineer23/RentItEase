@@ -89,7 +89,8 @@ export function createVerifiedRegistrationHandler(
     const input = await parseValidatedJson(context.req.raw,validateVerifiedRegistration);
     const now = clock();
     await verifyEmailProof(input.emailVerificationToken,accessSecret,input.email,now);
-    // Match NestJS: retain the trimmed submitted value in User.phone; normalize only for proof comparison.\n    const phone = input.phone?.trim() || null;
+    // Match NestJS: retain the trimmed submitted value in User.phone; normalize only for proof comparison.
+    const phone = input.phone?.trim() || null;
     if (phone) {
       if (!input.phoneIdToken) throw new ApiError('unauthorized','Verify the mobile number before registering it.');
       const verifiedPhone = await firebase.verifyPhoneIdToken(input.phoneIdToken);
