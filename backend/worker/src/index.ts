@@ -14,6 +14,10 @@ import { createAuthRefreshHandler } from './auth/auth-refresh-route';
 import { runAuthLoginRouteSyntheticTests } from './auth/auth-login-route.synthetic-test';
 import { runAuthEmailOtpSyntheticTests } from './auth/auth-email-otp-route.synthetic-test';
 import { runD1EmailOtpIntegrationTests } from './auth/auth-email-otp.d1.integration-test';
+import { runVerifiedRegistrationSyntheticTests } from './auth/auth-verified-registration-route.synthetic-test';
+import { runD1VerifiedRegistrationIntegrationTests } from './auth/auth-verified-registration.d1.integration-test';
+import { D1VerifiedRegistrationRepository } from './auth/auth-verified-registration.d1-repository';
+import { createVerifiedRegistrationHandler } from './auth/auth-verified-registration-route';
 import { runAuthRateLimitSyntheticTests } from './auth/auth-rate-limit.d1.synthetic-test';
 import { runD1AuthRateLimitIntegrationTests } from './auth/auth-rate-limit.d1.integration-test';
 import { runD1AuthLoginRepositoryIntegrationTests } from './auth/auth-login.d1-repository.integration-test';
@@ -3064,6 +3068,27 @@ app.post('/db/auth-email-otp-d1-test', async (context) => {
     return context.json({ status: 'ok', test: 'auth-email-otp-d1', ...checks, isolatedFixturesOnly: true });
   } catch (error) {
     return context.json({ status: 'failed', test: 'auth-email-otp-d1', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+app.post('/db/auth-verified-registration-route-test', async (context) => {
+  try {
+    const checks = await runVerifiedRegistrationSyntheticTests();
+    return context.json({ status: 'ok', test: 'auth-verified-registration-route', ...checks, syntheticOnly: true });
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'auth-verified-registration-route', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+app.post('/db/auth-verified-registration-d1-test', async (context) => {
+  try {
+    const accessSecret = context.env.JWT_ACCESS_SECRET;
+    const refreshSecret = context.env.JWT_REFRESH_SECRET;
+    if (!accessSecret || !refreshSecret) return context.json({ status: 'unavailable', reason: 'JWT secrets are required for the D1 integration test' }, 503);
+    const checks = await runD1VerifiedRegistrationIntegrationTests(context.env.DB as never, accessSecret, refreshSecret);
+    return context.json({ status: 'ok', test: 'auth-verified-registration-d1', ...checks, isolatedFixturesOnly: true });
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'auth-verified-registration-d1', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
 
