@@ -67,6 +67,8 @@ import { runHttpFoundationSyntheticTests } from './http/http-foundation.syntheti
 import { compareStoredRefreshToken, hashRefreshTokenForStorage } from './auth/bcrypt-refresh-hash';
 import { consumeCanonicalRefreshSessionCas } from './auth/application-refresh-session-cas';
 import { runApplicationRefreshRotationSyntheticTests } from './auth/application-refresh-rotation.synthetic-test';
+import { createRequestOwnerHandler } from './users/request-owner-route';
+import { runRequestOwnerSyntheticTests } from './users/request-owner-route.synthetic-test';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -236,6 +238,33 @@ app.get('/health', (context) => {
     service: 'rentitease-backend-worker-prototype',
   });
 });
+
+// Owner access request: only a canonical USER account can request; approval remains tied to property submission review.
+app.patch('/users/request-owner',
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try { return await resolveCanonicalApplicationUser(prisma, userId); }
+      finally { await prisma.$disconnect(); }
+    },
+  }),
+  async (context) => {
+    const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+    try {
+      return await createRequestOwnerHandler({
+        findUser: async (id) => prisma.user.findUnique({
+          where: { id },
+          select: { id: true, role: true, ownerRequestStatus: true },
+        }) as Promise<{id:string;role:string;ownerRequestStatus:string}|null>,
+        setPending: async (id, requestedAt) => prisma.user.update({
+          where: { id },
+          data: { ownerRequestStatus: 'PENDING', ownerRequestedAt: requestedAt, ownerReviewedAt: null },
+          select: { id: true, role: true, ownerRequestStatus: true, ownerRequestedAt: true },
+        }) as Promise<{id:string;role:string;ownerRequestStatus:string;ownerRequestedAt:Date|null}>,
+      })(context);
+    } finally { await prisma.$disconnect(); }
+  },
+);
 
 // Authenticated profile endpoint; all identity and role fields come from the canonical D1 User row.
 app.get('/auth/me',
@@ -2820,6 +2849,17 @@ app.post('/db/application-access-jwt-test', async (context) => {
 });
 
 
+
+// Synthetic contract test for the owner-access request lifecycle.
+app.post('/db/request-owner-route-test', async (context) => {
+  try {
+    const checks = await runRequestOwnerSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'request-owner-route', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'unavailable', test: 'request-owner-route', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
 
 // Exercises the application JWT middleware boundary with synthetic identities only.
 app.post('/db/application-jwt-middleware-test', async (context) => {
