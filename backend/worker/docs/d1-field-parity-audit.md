@@ -13,8 +13,8 @@ actions, check constraints, generated SQL, or runtime behavior.
 
 ## Summary
 
-- 17 canonical model names are shared with the Worker schema.
-- 10 enum names are shared; all 10 have identical enum member names.
+- 19 canonical model names are shared with the Worker schema.
+- 12 enum names are shared; all 10 have identical enum member names.
 - Among shared models, no differing scalar field type tokens were detected.
 - The detected field-name differences are relation fields omitted while their
   related canonical models are not yet implemented, plus the intentional
@@ -27,12 +27,11 @@ actions, check constraints, generated SQL, or runtime behavior.
 These omissions are expected while the related aggregates remain unimplemented;
 they must not be mistaken for full relation parity.
 
-- `User`: bookings, ownerConversations, tenantConversations, favorites,
-  invoices, leases, memberships, sentMessages, notificationOutboxEvents,
-  premiumListings, visits, reviews, socialMarketingConsents, propertyEnquiries.
+- `User`: bookings, ownerConversations, tenantConversations, invoices, leases, memberships, sentMessages, notificationOutboxEvents,
+  premiumListings, socialMarketingConsents.
 - `UserDevice`: outboxDeliveries.
 - `Property`: bookings, conversations, favorites, leases, premiumListings,
-  visits, reviews, socialMarketingConsent, socialMediaPosts, enquiries.
+  socialMarketingConsent, socialMediaPosts.
 - `Notification`: outboxEvent.
 
 ## Intentional scalar/storage mappings requiring explicit conversion tests
