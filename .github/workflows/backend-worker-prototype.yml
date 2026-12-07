@@ -475,6 +475,20 @@ jobs:
           grep -q '"malformedJsonRejected":true' /tmp/auth-reset-password-route.json
           grep -q '"expiredTokenRejected":true' /tmp/auth-reset-password-route.json
           grep -q '"concurrentResetHasOneWinner":true' /tmp/auth-reset-password-route.json
+          password_reset_d1_status=$(curl --silent --show-error --output /tmp/password-reset-d1-repository.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/password-reset-d1-repository-test)
+          cat /tmp/password-reset-d1-repository.json
+          test "$password_reset_d1_status" = "200"
+          grep -q '"status":"ok"' /tmp/password-reset-d1-repository.json
+          grep -q '"recipientLookupUsesCanonicalUser":true' /tmp/password-reset-d1-repository.json
+          grep -q '"failedReplacementRollsBackPriorTokenDelete":true' /tmp/password-reset-d1-repository.json
+          grep -q '"replacementFailureLeavesSinglePriorToken":true' /tmp/password-reset-d1-repository.json
+          grep -q '"successfulReplacementStoresOnlyDigest":true' /tmp/password-reset-d1-repository.json
+          grep -q '"strictExpiryBoundaryRejected":true' /tmp/password-reset-d1-repository.json
+          grep -q '"concurrentConsumptionHasExactlyOneWinner":true' /tmp/password-reset-d1-repository.json
+          grep -q '"winnerUpdatesPasswordAndConsumesToken":true' /tmp/password-reset-d1-repository.json
+          grep -q '"winnerRevokesOnlyOwningUsersSessions":true' /tmp/password-reset-d1-repository.json
+          grep -q '"consumedTokenCannotBeReplayed":true' /tmp/password-reset-d1-repository.json
+          grep -q '"syntheticRowsOnly":true' /tmp/password-reset-d1-repository.json
           forgot_password_route_status=$(curl --silent --show-error --output /tmp/auth-forgot-password-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-forgot-password-route-test)
           cat /tmp/auth-forgot-password-route.json
           test "$forgot_password_route_status" = "200"
@@ -776,6 +790,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-profile-update-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-change-password-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-reset-password-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/password-reset-d1-repository-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-forgot-password-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-logout-route-test)" = "404"
           kill "$guard_worker_pid"
