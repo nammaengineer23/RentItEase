@@ -338,3 +338,17 @@ The Worker now mounts `POST /properties/:id/submit` alongside draft creation.
 Synthetic coverage checks accepted terms/version, photo requirement, rejection of unknown fields, non-owner access, repeat submission, missing property and ADMIN denial. The CI probe checks the diagnostic endpoint is inaccessible in normal Worker mode.
 
 **Still outstanding:** admin property review/approval and audit/notification parity; owner capability grant must remain tied to successful property approval. The R2 upload pipeline and private image authorization must be implemented before production use. No production deploy or data migration is part of this slice.
+
+
+## Admin property approval port — 2026-12-07
+
+The Worker prototype now mounts `PATCH /admin/properties/:id/approve` behind the canonical application JWT middleware and the ADMIN role gate.
+
+- Only a canonical ADMIN principal can invoke the route; the role is loaded from D1 rather than trusted from JWT claims.
+- Only an unverified property in `SUBMITTED` lifecycle can be approved. Missing, already-approved, draft, and other non-submitted records are rejected.
+- The owner account must exist, be active, and not be soft-deleted.
+- Approval atomically transitions the property to `PUBLISHED`, `isVerified=true`, and `isAvailable=true`; it promotes a non-admin owner account to `OWNER` and sets owner request status to `APPROVED`.
+- The same D1-backed Prisma transaction writes `PROPERTY_APPROVE` audit evidence and, when owner capability changes, `USER_ROLE_PROMOTION` audit evidence. Audit context uses `CF-Connecting-IP` and user-agent, not untrusted `X-Forwarded-For`.
+- The synthetic route tests cover successful publication and owner promotion, duplicate approval rejection, non-admin denial, and missing-property rejection. CI also verifies that the diagnostic test endpoint is 404 in normal Worker mode.
+
+This approval slice intentionally does not yet invoke the optional social-media reel preparation side effect. The production NestJS service calls that after the approval transaction when `approveForSocialMedia=true`; the Worker must port that behavior only after its R2/Remotion/YouTube pipeline is ready. No production deployment, data migration, or cutover occurred.
