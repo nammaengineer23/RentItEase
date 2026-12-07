@@ -118,3 +118,19 @@ Static routes such as `/properties/my-properties` are registered before the
 dynamic detail route to avoid route shadowing. Worker CI covers safe detail
 serialization, missing/private listing concealment, and hidden diagnostic
 endpoints in normal mode.
+
+
+## Public property home aggregation (prototype)
+
+`GET /properties/home` returns the home-screen featured RENT listings, latest
+public listings, and popular city/locality groups. All listing queries require
+verified, available, `PUBLISHED` rows belonging to active, non-deleted owners;
+the marketplace feature flag controls whether non-RENT categories appear in
+the latest section. Money and media fields use the same safe public serializer
+as catalog/detail.
+
+The current D1 schema does not yet contain the production favorites and reviews
+relations needed for the NestJS `mostFavorited` and `topRated` sections. Those
+sections are intentionally not fabricated; they remain pending until their
+canonical relation models and indexes are ported. The home response currently
+contains `featured`, `latest`, and `popularLocalities`.
