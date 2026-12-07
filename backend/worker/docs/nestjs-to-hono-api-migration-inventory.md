@@ -391,3 +391,12 @@ The Worker prototype now mounts authenticated `DELETE /properties/:id`. The owne
 Media cleanup is intentionally not copied from the old NestJS Firebase/GCS path. This migration is R2-only for property media: the Worker deletes the property/database references first and does not issue Firebase/GCS deletion calls or delete an R2 object before an R2 inventory/reference-safe cleanup workflow exists. R2 orphan reconciliation remains outstanding.
 
 Synthetic tests cover owner deletion, cross-owner denial, admin deletion, and missing-property handling. CI probes the test endpoint and verifies it is hidden in normal Worker mode. No production data or media was modified.
+
+
+## Property deletion and dedicated amenity update ports — 2026-12-07
+
+The Worker now mounts:
+- `DELETE /properties/:id`: owner or ADMIN may delete; unrelated users are denied. The database property and cascading relational references are removed first. No legacy Firebase/GCS cleanup is called; R2 orphan cleanup awaits a safe reference-aware reconciliation workflow.
+- `POST /properties/:id/amenities`: only the property owner may replace amenities, matching NestJS authorization. The payload requires a non-empty array of strings; duplicate IDs are de-duplicated, and relation replacement is executed as a Prisma D1 transaction batch.
+
+Synthetic tests cover deletion authorization and missing records, plus amenity owner-only access, deduplication, empty-array rejection and strict payload shape. CI includes both probes and verifies their test-only endpoints are 404 in normal Worker mode.
