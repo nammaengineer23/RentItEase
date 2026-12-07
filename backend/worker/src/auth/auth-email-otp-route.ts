@@ -48,7 +48,7 @@ async function signSignupVerificationToken(email: string, secret: string, nowSec
     const bytes = new TextEncoder().encode(JSON.stringify(value));
     let binary = '';
     for (const byte of bytes) binary += String.fromCharCode(byte);
-    return btoa(binary).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+    return btoa(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
   };
   const header = encode({ alg: 'HS256', typ: 'JWT' });
   const payload = encode({ type: 'SIGNUP_EMAIL', email, iat: nowSeconds, exp: nowSeconds + 10 * 60 });
@@ -58,7 +58,7 @@ async function signSignupVerificationToken(email: string, secret: string, nowSec
   const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(signingInput));
   let binary = '';
   for (const byte of new Uint8Array(signature)) binary += String.fromCharCode(byte);
-  const encodedSignature = btoa(binary).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  const encodedSignature = btoa(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
   return signingInput + '.' + encodedSignature;
 }
 
