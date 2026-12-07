@@ -3,6 +3,7 @@ import { PrismaClient } from './generated/prisma';
 import { Hono } from 'hono';
 import { createR2PresignedGetUrl } from './storage/r2-presigner';
 import { createPropertyMediaUploadHandler } from './storage/property-media-upload-route';
+import { runPropertyMediaUploadSyntheticTests } from './storage/property-media-upload-route.synthetic-test';
 import { runR2PresignerSyntheticTests } from './storage/r2-presigner.synthetic-test';
 import { verifyFirebaseIdToken } from './auth/firebase-id-token';
 import { createFirebasePhoneTokenVerifier } from './auth/auth-verified-registration-route';
@@ -5191,6 +5192,20 @@ app.post('/db/prisma-property-image-test', async (context) => {
   }
 });
 
+
+// Upload authorization and intent tests use synthetic credentials and no external R2 request.
+app.post('/db/property-media-upload-route-test', async (context) => {
+  try {
+    const checks = await runPropertyMediaUploadSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'property-media-upload-route', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({
+      status: 'failed', test: 'property-media-upload-route',
+      reason: error instanceof Error ? error.message : 'unknown error',
+    }, 500);
+  }
+});
 
 // Cryptographic presigner probe uses synthetic credentials only; no R2 request occurs.
 app.post('/db/r2-presigner-test', async (context) => {
