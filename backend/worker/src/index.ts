@@ -3,6 +3,7 @@ import { PrismaClient } from './generated/prisma';
 import { Hono } from 'hono';
 import { createR2PresignedGetUrl } from './storage/r2-presigner';
 import { verifyFirebaseIdToken } from './auth/firebase-id-token';
+import { runFirebaseIdTokenSyntheticTests } from './auth/firebase-id-token.synthetic-test';
 import { resolveCanonicalFirebaseUser } from './auth/canonical-user';
 import { createFirebaseAuthMiddleware } from './auth/firebase-auth-middleware';
 import type { FirebaseAuthVariables } from './auth/firebase-auth-middleware';
@@ -3068,6 +3069,16 @@ app.post('/db/auth-email-otp-d1-test', async (context) => {
     return context.json({ status: 'ok', test: 'auth-email-otp-d1', ...checks, isolatedFixturesOnly: true });
   } catch (error) {
     return context.json({ status: 'failed', test: 'auth-email-otp-d1', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+app.post('/db/firebase-id-token-synthetic-test', async (context) => {
+  try {
+    const checks = await runFirebaseIdTokenSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'firebase-id-token', ...checks, syntheticOnly: true }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'firebase-id-token', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
 
