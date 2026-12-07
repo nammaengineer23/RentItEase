@@ -794,6 +794,16 @@ jobs:
           grep -q '"realD1PhoneUniquenessDetected":true' /tmp/auth-verified-registration-d1.json
           grep -q '"realD1RefreshSessionPersisted":true' /tmp/auth-verified-registration-d1.json
           grep -q '"isolatedFixturesOnly":true' /tmp/auth-verified-registration-d1.json
+          firebase_id_token_status=$(curl --silent --show-error --output /tmp/firebase-id-token.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/firebase-id-token-synthetic-test)
+          cat /tmp/firebase-id-token.json
+          test "$firebase_id_token_status" = "200"
+          grep -q '"status":"ok"' /tmp/firebase-id-token.json
+          grep -q '"validRs256PhoneClaimAccepted":true' /tmp/firebase-id-token.json
+          grep -q '"jwksCachedBetweenVerifications":true' /tmp/firebase-id-token.json
+          grep -q '"wrongAudienceRejected":true' /tmp/firebase-id-token.json
+          grep -q '"invalidSignatureRejected":true' /tmp/firebase-id-token.json
+          grep -q '"syntheticOnly":true' /tmp/firebase-id-token.json
+
 
 
 
@@ -962,6 +972,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-email-otp-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-email-otp-d1-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-verified-registration-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/firebase-id-token-synthetic-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-verified-registration-d1-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-email-otp-d1-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-rate-limit-synthetic-test)" = "404"
