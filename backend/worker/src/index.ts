@@ -94,6 +94,8 @@ import { createUpdateAmenitiesHandler } from './properties/update-amenities-rout
 import { runUpdateAmenitiesSyntheticTests } from './properties/update-amenities-route.synthetic-test';
 import { runUpdatePropertySyntheticTests } from './properties/update-property-route.synthetic-test';
 import { requireApplicationRoles } from './auth/application-role-middleware';
+import { createAddFavoriteHandler, createCheckFavoriteHandler, createListFavoritesHandler, createRemoveFavoriteHandler } from './favorites/favorites-route';
+import { runFavoritesSyntheticTests } from './favorites/favorites-route.synthetic-test';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -378,6 +380,95 @@ app.post('/properties',
     } finally { await prisma.$disconnect(); }
   },
 );
+
+// Favorites are private to the canonical authenticated account. Listing responses never expose private media keys or owner contact fields.
+const favoritesAuth = createApplicationJwtMiddleware<WorkerEnv>({
+  resolveUser: async (userId, env) => {
+    const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+    try { return await resolveCanonicalApplicationUser(prisma, userId); }
+    finally { await prisma.$disconnect(); }
+  },
+});
+app.post('/favorites/:propertyId', favoritesAuth, async (context) => {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try {
+    const store = {
+      findPublicProperty: async (id: string, marketplace: boolean) => prisma.property.findFirst({
+        where: { id, isVerified: true, isAvailable: true, lifecycleStatus: 'PUBLISHED',
+          owner: { isActive: true, deletedAt: null }, ...(marketplace ? {} : { transactionType: 'RENT' }) },
+        select: { id: true },
+      }),
+      findFavorite: async (userId: string, propertyId: string) => prisma.favorite.findUnique({
+        where: { userId_propertyId: { userId, propertyId } }, select: { id: true },
+      }),
+      createFavorite: async (userId: string, propertyId: string) => prisma.favorite.create({
+        data: { userId, propertyId }, select: { id: true, userId: true, propertyId: true, createdAt: true },
+      }),
+      listFavorites: async (userId: string, marketplace: boolean) => prisma.favorite.findMany({
+        where: { userId, property: { is: { isVerified: true, isAvailable: true, lifecycleStatus: 'PUBLISHED',
+          owner: { isActive: true, deletedAt: null }, ...(marketplace ? {} : { transactionType: 'RENT' }) } } },
+        orderBy: { createdAt: 'desc' },
+        include: { property: { include: { owner: { select: { id: true } }, images: { where: { isPrimary: true }, orderBy: { displayOrder: 'asc' } } } } },
+      }) as never,
+      deleteFavorite: async (id: string) => { await prisma.favorite.delete({ where: { id } }); },
+    };
+    return await createAddFavoriteHandler(store)(context);
+  } finally { await prisma.$disconnect(); }
+});
+app.get('/favorites', favoritesAuth, async (context) => {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try {
+    const store = {
+      findPublicProperty: async () => null,
+      findFavorite: async () => null,
+      createFavorite: async () => ({}),
+      listFavorites: async (userId: string, marketplace: boolean) => prisma.favorite.findMany({
+        where: { userId, property: { is: { isVerified: true, isAvailable: true, lifecycleStatus: 'PUBLISHED',
+          owner: { isActive: true, deletedAt: null }, ...(marketplace ? {} : { transactionType: 'RENT' }) } } },
+        orderBy: { createdAt: 'desc' },
+        include: { property: { include: { owner: { select: { id: true } }, images: { where: { isPrimary: true }, orderBy: { displayOrder: 'asc' } } } } },
+      }) as never,
+      deleteFavorite: async () => {},
+    };
+    return await createListFavoritesHandler(store)(context);
+  } finally { await prisma.$disconnect(); }
+});
+app.delete('/favorites/:propertyId', favoritesAuth, async (context) => {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try {
+    const store = {
+      findPublicProperty: async () => null,
+      findFavorite: async (userId: string, propertyId: string) => prisma.favorite.findUnique({
+        where: { userId_propertyId: { userId, propertyId } }, select: { id: true },
+      }),
+      createFavorite: async () => ({}),
+      listFavorites: async () => [],
+      deleteFavorite: async (id: string) => { await prisma.favorite.delete({ where: { id } }); },
+    };
+    return await createRemoveFavoriteHandler(store)(context);
+  } finally { await prisma.$disconnect(); }
+});
+app.get('/favorites/check/:propertyId', favoritesAuth, async (context) => {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try {
+    const store = {
+      findPublicProperty: async () => null,
+      findFavorite: async (userId: string, propertyId: string) => prisma.favorite.findUnique({
+        where: { userId_propertyId: { userId, propertyId } }, select: { id: true },
+      }),
+      createFavorite: async () => ({}),
+      listFavorites: async () => [],
+      deleteFavorite: async () => {},
+    };
+    return await createCheckFavoriteHandler(store)(context);
+  } finally { await prisma.$disconnect(); }
+});
+app.post('/db/favorites-route-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  const checks = await runFavoritesSyntheticTests();
+  const passed = Object.values(checks).every((value) => value === true);
+  return context.json({ status: passed ? 'ok' : 'failed', test: 'favorites-route', ...checks }, passed ? 200 : 500);
+});
 
 // Public catalog: only verified, available, PUBLISHED rows owned by active accounts are discoverable.
 app.get('/properties', async (context) => {
