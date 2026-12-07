@@ -10,13 +10,13 @@ relation, cascade, precision, or query parity.
 ## Current structural coverage
 
 - PostgreSQL schema: 40 models and 24 enums.
-- Worker schema: 27 models and 14 enums.
+- Worker schema: 29 models and 16 enums.
 - The Worker schema contains 10 explicitly isolated compatibility/probe models
   (WorkerProbe, OtpCodeUserProbe/OtpCodeProbe, UserScalarProbe, TokenUserProbe,
   RefreshTokenProbe/PasswordResetTokenProbe, and AuthPortUserProbe/
   AuthPortRefreshTokenProbe/AuthPortPasswordResetTokenProbe).
-- The remaining 17 Worker models are canonical application model slices.
-- The Worker schema intentionally has not yet implemented 23 PostgreSQL models
+- The remaining 19 Worker models are canonical application model slices.
+- The Worker schema intentionally has not yet implemented 21 PostgreSQL models
   listed below. Do not infer that an endpoint or repository exists merely because
   a model is present in the Prisma schema.
 
@@ -28,9 +28,6 @@ relation, cascade, precision, or query parity.
 - SocialMediaPost
 - SocialMediaAuditEvent
 - SocialMediaSetting
-- Favorite
-- Review
-- PropertyVisit
 - Booking
 - Invoice
 - MembershipPlan
@@ -44,7 +41,6 @@ relation, cascade, precision, or query parity.
 - SocialCampaign
 - SocialAccountConnection
 - SocialAnalyticsSnapshot
-- PropertyEnquiry
 
 The corresponding PostgreSQL enum types not yet represented are:
 
@@ -54,14 +50,12 @@ The corresponding PostgreSQL enum types not yet represented are:
 - PremiumListingStatus
 - PaymentStatus
 - PropertyStatus
-- VisitStatus
 - MessageType
 - BookingStatus
 - LeaseStatus
 - MembershipPlanCode
 - MembershipStatus
 - SocialCampaignStatus
-- PropertyEnquiryStatus
 
 ## Important intentional representation differences
 
