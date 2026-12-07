@@ -3,6 +3,9 @@ export interface FirebaseIdentity {
   email?: string;
   emailVerified?: boolean;
   phoneNumber?: string;
+  signInProvider?: string;
+  displayName?: string;
+  picture?: string;
   issuedAt: number;
   authTime: number;
   expiresAt: number;
@@ -234,7 +237,10 @@ export async function verifyFirebaseIdToken(
   if (
     (claims.email !== undefined && typeof claims.email !== 'string') ||
     (claims.email_verified !== undefined && typeof claims.email_verified !== 'boolean') ||
-    (claims.phone_number !== undefined && (typeof claims.phone_number !== 'string' || claims.phone_number.length > 32))
+    (claims.phone_number !== undefined && (typeof claims.phone_number !== 'string' || claims.phone_number.length > 32)) ||
+    (claims.name !== undefined && (typeof claims.name !== 'string' || claims.name.length > 256)) ||
+    (claims.picture !== undefined && (typeof claims.picture !== 'string' || claims.picture.length > 2048)) ||
+    (claims.firebase !== undefined && (!isRecord(claims.firebase) || (claims.firebase.sign_in_provider !== undefined && typeof claims.firebase.sign_in_provider !== 'string')))
   ) {
     throw new Error('Firebase ID token optional claims are invalid');
   }
@@ -246,6 +252,9 @@ export async function verifyFirebaseIdToken(
       ? { emailVerified: claims.email_verified }
       : {}),
     ...(typeof claims.phone_number === 'string' ? { phoneNumber: claims.phone_number } : {}),
+    ...(isRecord(claims.firebase) && typeof claims.firebase.sign_in_provider === 'string' ? { signInProvider: claims.firebase.sign_in_provider } : {}),
+    ...(typeof claims.name === 'string' ? { displayName: claims.name } : {}),
+    ...(typeof claims.picture === 'string' ? { picture: claims.picture } : {}),
     issuedAt: claims.iat,
     authTime: claims.auth_time,
     expiresAt: claims.exp,
