@@ -40,6 +40,22 @@ Migration `0025_create_property_media_upload_intents.sql` adds the intent ledger
 
 **Important:** this is not yet a complete media lifecycle. The signed URL's path necessarily identifies the object to the uploader, and the intent is not considered a verified media record until an authenticated finalize route performs an R2 HEAD/metadata check and persists the corresponding PropertyImage/original-video reference. Do not publish or display the object based only on the upload intent.
 
+## Image upload finalization
+
+The authenticated route `POST /properties/:id/media/:uploadId/finalize` is implemented for images only.
+
+- It looks up the upload intent using both the property ID and opaque upload ID.
+- It authorizes the original uploader or ADMIN.
+- It rejects non-pending and expired intents.
+- It performs `R2_MEDIA_BUCKET.head(objectKey)` against the private R2 bucket binding.
+- It rejects missing objects, empty objects, images larger than 10 MiB, and content-type mismatches.
+- It atomically changes the D1 intent to `COMPLETED` and inserts the private `PropertyImage` record through a D1 batch.
+- The image record stores only the object key, verified content type and byte size; no public URL is persisted.
+
+The Worker needs an R2 bucket binding named `R2_MEDIA_BUCKET` pointing to the same private bucket used by the S3-compatible presigned PUT credentials. Add this binding only after the private bucket is provisioned and staging configuration is explicitly approved. Without it, finalization returns 503.
+
+Original-video intents deliberately cannot be finalized through the image route. They remain separate until the original-video reference and YouTube publication lifecycle are migrated.
+
 ## Required route contract before enabling uploads
 
 1. Require a valid RentItEase application JWT and resolve the canonical D1 user.
