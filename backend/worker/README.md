@@ -218,3 +218,17 @@ compare-and-set conflicts. The diagnostic endpoint is available only in
 Creation/scheduling, tenant and owner visit lists, visit detail, pending-visit
 editing/deletion, and best-effort notifications are not yet ported. Those are
 the next visit API slices; booking/lease remain separate.
+
+
+### Property visit booking and query APIs
+
+The Worker prototype now mounts authenticated visit routes using canonical application JWT identity:
+
+- `POST /property-visits` creates a request only for a verified, available, published `RENT` listing; rejects self-booking, invalid/past dates, unknown fields, notes over 500 characters, and accounts reaching 50 requests in one hour.
+- `GET /property-visits` returns the caller's tenant visit history; ADMIN receives the all-visits view, matching NestJS.
+- `GET /property-visits/owner` returns requests for properties owned by the canonical caller.
+- `GET /property-visits/:id` is limited to the tenant, property owner, or ADMIN.
+
+D1 migration `0023_unique_active_property_visit_slot.sql` adds a partial unique index for each property/time pair while the visit is PENDING or APPROVED, preventing simultaneous duplicate bookings. Rejected, cancelled, and completed visits release the slot. Creation and query handlers have synthetic authorization/validation tests; the CI probe is disabled in normal Worker mode.
+
+The current slice does not yet port visit update/delete or notification delivery. Production deployment and data migration remain gated.
