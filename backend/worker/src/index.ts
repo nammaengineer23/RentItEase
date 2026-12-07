@@ -488,7 +488,7 @@ const propertyVisitAuth = createApplicationJwtMiddleware<WorkerEnv>({
     finally { await prisma.$disconnect(); }
   },
 });
-async function withPropertyVisitLifecycle(context: Parameters<typeof createApprovePropertyVisitHandler>[0] extends never ? never : any, handler: (store: D1PropertyVisitLifecycleRepository) => (context: any) => Promise<Response>) {
+async function withPropertyVisitLifecycle(context: any, handler: (store: D1PropertyVisitLifecycleRepository) => (context: any) => Promise<Response>) {
   const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
   try {
     return await handler(new D1PropertyVisitLifecycleRepository(prisma as never))(context);
