@@ -3,6 +3,11 @@ import { PrismaClient } from './generated/prisma';
 import { Hono } from 'hono';
 import { createR2PresignedGetUrl } from './storage/r2-presigner';
 import { verifyFirebaseIdToken } from './auth/firebase-id-token';
+import { createFirebasePhoneTokenVerifier } from './auth/auth-verified-registration-route';
+import { D1PhoneOtpLoginRepository } from './auth/auth-phone-otp-login.d1-repository';
+import { createPhoneOtpLoginHandler } from './auth/auth-phone-otp-login-route';
+import { runPhoneOtpLoginSyntheticTests } from './auth/auth-phone-otp-login-route.synthetic-test';
+import { runD1PhoneOtpLoginIntegrationTests } from './auth/auth-phone-otp-login.d1.integration-test';
 import { runFirebaseIdTokenSyntheticTests } from './auth/firebase-id-token.synthetic-test';
 import { resolveCanonicalFirebaseUser } from './auth/canonical-user';
 import { createFirebaseAuthMiddleware } from './auth/firebase-auth-middleware';
@@ -121,6 +126,32 @@ app.post('/auth/login',
     return createAuthLoginHandler(
       (identifier) => repository.findAccount(identifier),
       (account) => repository.createSession(account),
+    )(context);
+  },
+);
+
+// Firebase phone-OTP login: verify Google's signed token, resolve the canonical D1 phone, then issue the existing RentItEase session.
+app.post('/auth/login/phone-otp',
+  createAuthRateLimitMiddleware(
+    (context) => context.env.DB as never,
+    '/auth/login/phone-otp',
+    10,
+  ),
+  async (context) => {
+    const accessSecret = context.env.JWT_ACCESS_SECRET;
+    const refreshSecret = context.env.JWT_REFRESH_SECRET;
+    const projectId = context.env.FIREBASE_PROJECT_ID;
+    if (!accessSecret || !refreshSecret || !projectId) {
+      return context.json({ status: 'unavailable' }, 503);
+    }
+    const repository = new D1PhoneOtpLoginRepository(
+      context.env.DB as never,
+      accessSecret,
+      refreshSecret,
+    );
+    return createPhoneOtpLoginHandler(
+      repository,
+      createFirebasePhoneTokenVerifier(projectId),
     )(context);
   },
 );
@@ -3079,6 +3110,29 @@ app.post('/db/firebase-id-token-synthetic-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'firebase-id-token', ...checks, syntheticOnly: true }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'failed', test: 'firebase-id-token', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+app.post('/db/auth-phone-otp-login-route-test', async (context) => {
+  try {
+    const checks = await runPhoneOtpLoginSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'auth-phone-otp-login-route', ...checks, syntheticOnly: true }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'auth-phone-otp-login-route', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+app.post('/db/auth-phone-otp-login-d1-test', async (context) => {
+  try {
+    const accessSecret = context.env.JWT_ACCESS_SECRET;
+    const refreshSecret = context.env.JWT_REFRESH_SECRET;
+    if (!accessSecret || !refreshSecret) return context.json({ status: 'unavailable' }, 503);
+    const checks = await runD1PhoneOtpLoginIntegrationTests(context.env.DB as never, accessSecret, refreshSecret);
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'auth-phone-otp-login-d1', ...checks, isolatedFixturesOnly: true }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'auth-phone-otp-login-d1', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
 
