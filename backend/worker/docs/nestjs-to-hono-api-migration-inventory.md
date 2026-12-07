@@ -204,3 +204,17 @@ This is still a partial port pending route-level tests, local-D1 CAS integration
 Added a guarded Hono route-contract probe for `POST /auth/refresh` and CI assertions. It verifies the successful token-pair response, canonical D1 identity/email passed to token preparation, exact replacement hash passed to the CAS callback, invalid JWT rejection, strict input validation, losing-CAS unauthorized response with no credentials, and fail-closed propagation of a session lookup database failure. The existing local-D1 CAS probe separately exercises same-token concurrency, replay, independent sessions, expiry/account eligibility, logout ordering, and password-revocation ordering.
 
 These are prototype/synthetic and isolated local-D1 checks; they are not production or staging acceptance. The route still needs rate-limit parity (NestJS limit 20/minute), runtime-secret configuration, full client integration, and end-to-end staging acceptance.
+
+
+## Password login port — 2026-12-07
+
+Added a Worker-compatible password-login handler and canonical D1 repository adapter, plus a guarded synthetic route-contract probe and CI assertions.
+
+Compatibility covered by the handler:
+- Accepts the existing `login` identifier as email or phone; trims the identifier and lowercases email only.
+- Enforces the NestJS DTO's 6–128 character password boundary and rejects unknown fields.
+- Rejects unknown users, inactive accounts, and invalid passwords using the existing API error envelope.
+- Creates no session until credentials are valid.
+- Uses canonical User fields and creates a bcrypt-cost-10 refresh-token hash in the canonical `RefreshToken` table; returns only the expected safe user fields and JWT pair.
+
+The new D1 adapter is implemented but the public `POST /auth/login` route is not mounted yet. Before mounting, add and verify persistent per-IP throttling matching NestJS (10 requests/minute), exercise the repository against isolated local D1 canonical User/RefreshToken rows, and confirm JWT/refresh-session contract parity. Existing email OTP registration and Firebase phone OTP login remain separate, not replaced by this password-login slice. No mail provider or OTP route has been switched.
