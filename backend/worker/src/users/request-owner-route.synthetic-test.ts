@@ -13,7 +13,7 @@ export async function runRequestOwnerSyntheticTests(): Promise<Record<string, bo
       return { id, role, ownerRequestStatus: status, ownerRequestedAt: requestedAt };
     },
   };
-  const app = new Hono();
+  const app = new Hono<{ Variables: { applicationUser: { id: string; role: string } } }>();
   app.onError(apiErrorHandler);
   app.patch('/users/request-owner', async (c, next) => {
     c.set('applicationUser', { id: 'canonical-user', role: 'USER' });
