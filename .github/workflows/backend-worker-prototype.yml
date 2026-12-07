@@ -1003,6 +1003,15 @@ jobs:
           grep -q '"allForeignKeyTargetsAndCascadeActionsPreserved":true' /tmp/property-graph-shadow-rebuild.json
           grep -q '"foreignKeyCheckClean":true' /tmp/property-graph-shadow-rebuild.json
           grep -q '"syntheticTablesOnly":true' /tmp/property-graph-shadow-rebuild.json
+          request_owner_status=$(curl --silent --show-error --output /tmp/request-owner-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/request-owner-route-test)
+          cat /tmp/request-owner-route.json
+          test "$request_owner_status" = "200"
+          grep -q '"status":"ok"' /tmp/request-owner-route.json
+          grep -q '"pendingRequestCreated":true' /tmp/request-owner-route.json
+          grep -q '"duplicatePendingRejected":true' /tmp/request-owner-route.json
+          grep -q '"rejectedRequestCanRetry":true' /tmp/request-owner-route.json
+          grep -q '"ownerRoleRejected":true' /tmp/request-owner-route.json
+          grep -q '"adminRoleRejected":true' /tmp/request-owner-route.json
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8787/not-a-route)" = "404"
 
           # A normal Worker start must not expose diagnostics or synthetic test routes.
@@ -1043,6 +1052,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/password-reset-d1-repository-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-forgot-password-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-logout-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/request-owner-route-test)" = "404"
           kill "$guard_worker_pid"
           cat /tmp/health.json
           cat /tmp/db-health.json
