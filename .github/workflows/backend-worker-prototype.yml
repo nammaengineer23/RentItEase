@@ -475,6 +475,19 @@ jobs:
           grep -q '"malformedJsonRejected":true' /tmp/auth-reset-password-route.json
           grep -q '"expiredTokenRejected":true' /tmp/auth-reset-password-route.json
           grep -q '"concurrentResetHasOneWinner":true' /tmp/auth-reset-password-route.json
+          forgot_password_route_status=$(curl --silent --show-error --output /tmp/auth-forgot-password-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-forgot-password-route-test)
+          cat /tmp/auth-forgot-password-route.json
+          test "$forgot_password_route_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-forgot-password-route.json
+          grep -q '"emailNormalizedBeforeLookup":true' /tmp/auth-forgot-password-route.json
+          grep -q '"onlyTokenDigestPersisted":true' /tmp/auth-forgot-password-route.json
+          grep -q '"tokenExpiresAfterOneHour":true' /tmp/auth-forgot-password-route.json
+          grep -q '"rawTokenSentOnlyToMailAdapter":true' /tmp/auth-forgot-password-route.json
+          grep -q '"tokenPersistedBeforeEmailDelivery":true' /tmp/auth-forgot-password-route.json
+          grep -q '"unknownAccountGetsGenericResponse":true' /tmp/auth-forgot-password-route.json
+          grep -q '"mailFailureDoesNotLeakAccountExistence":true' /tmp/auth-forgot-password-route.json
+          grep -q '"malformedJsonRejected":true' /tmp/auth-forgot-password-route.json
+          grep -q '"invalidEmailRejected":true' /tmp/auth-forgot-password-route.json
           auth_logout_status=$(curl --silent --show-error --output /tmp/auth-logout-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-logout-route-test)
           cat /tmp/auth-logout-route.json
           test "$auth_logout_status" = "200"
@@ -763,6 +776,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-profile-update-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-change-password-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-reset-password-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-forgot-password-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-logout-route-test)" = "404"
           kill "$guard_worker_pid"
           cat /tmp/health.json
