@@ -1137,6 +1137,20 @@ jobs:
           grep -q '"duplicateIsRejected":true' /tmp/favorites-route.json
           grep -q '"listIsTenantScopedAndSafe":true' /tmp/favorites-route.json
           grep -q '"removeDeletesOnlyResolvedFavorite":true' /tmp/favorites-route.json
+          property_visit_lifecycle_status=$(curl --silent --show-error --output /tmp/property-visit-lifecycle-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/property-visit-lifecycle-route-test)
+          cat /tmp/property-visit-lifecycle-route.json
+          test "$property_visit_lifecycle_status" = "200"
+          grep -q '"status":"ok"' /tmp/property-visit-lifecycle-route.json
+          grep -q '"ownerCanApprovePending":true' /tmp/property-visit-lifecycle-route.json
+          grep -q '"tenantCannotApprove":true' /tmp/property-visit-lifecycle-route.json
+          grep -q '"ownerCanRejectPending":true' /tmp/property-visit-lifecycle-route.json
+          grep -q '"ownerCanCompleteApproved":true' /tmp/property-visit-lifecycle-route.json
+          grep -q '"tenantCanCancelActiveVisit":true' /tmp/property-visit-lifecycle-route.json
+          grep -q '"completedVisitCannotBeCancelled":true' /tmp/property-visit-lifecycle-route.json
+          grep -q '"unrelatedUserCannotCancel":true' /tmp/property-visit-lifecycle-route.json
+          grep -q '"concurrentStatusChangeReturnsConflict":true' /tmp/property-visit-lifecycle-route.json
+          grep -q '"missingVisitIsConcealed":true' /tmp/property-visit-lifecycle-route.json
+
           public_home_response=$(curl --silent --show-error --output /tmp/public-property-home.json --write-out '%{http_code}' http://127.0.0.1:8787/properties/home)
           test "$public_home_response" = "200"
           grep -q '"success":true' /tmp/public-property-home.json
