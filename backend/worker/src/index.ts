@@ -117,7 +117,7 @@ app.post('/auth/refresh', async (context) => {
       },
       (matched, replacementHash, replacementExpiresAt, now) =>
         consumeCanonicalRefreshSessionCas(
-          context.env.DB,
+          context.env.DB as never,
           matched,
           replacementHash,
           replacementExpiresAt,
