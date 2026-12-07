@@ -5,7 +5,7 @@ import type { PhoneOtpLoginRepository } from './auth-phone-otp-login.d1-reposito
 import type { PasswordLoginAccount, PasswordLoginSession } from './auth-login-route';
 
 export async function runPhoneOtpLoginSyntheticTests():Promise<Record<string,boolean>> {
-  const account:PasswordLoginAccount={id:'phone-user',fullName:'Phone User',email:'phone@example.invalid',phone:'+919876543210',role:'USER',passwordHash:'unused',isActive:true,photoUrl:null};
+  const account:PasswordLoginAccount={id:'phone-user',fullName:'Phone User',email:'phone@example.invalid',phone:'+919876543210',role:'USER',passwordHash:'unused',isActive:true,photoUrl:'profile-images/phone-user/avatar.jpg'};
   let sessionCount=0, lookupCount=0, receivedPhone='';
   const repository:PhoneOtpLoginRepository={
     async findActivePhoneAccount(phone){lookupCount++;receivedPhone=phone;return phone==='+919876543210'?account:null;},
@@ -27,8 +27,9 @@ export async function runPhoneOtpLoginSyntheticTests():Promise<Record<string,boo
   const successfulSession=success.status===200&&payload.success===true&&payload.user?.id==='phone-user'&&Boolean(payload.accessToken&&payload.refreshToken);
   const phoneNormalized=receivedPhone==='+919876543210';
   const tokenNotEchoed=JSON.stringify(payload).indexOf('valid')===-1;
+  const privatePhotoKeyNotExposed=payload.user?.photoUrl===null;
   const extra=await post({idToken:'valid',role:'ADMIN'});
   const unknownFieldRejected=extra.status===422&&sessionCount===1;
   const malformed=await app.request('/login/phone-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:'{'});
-  return {invalidFirebaseTokenRejected:invalidTokenRejected,missingPhoneClaimRejected,unknownPhoneAccountRejected:unknownPhoneRejected,successfulPhoneLoginCreatesSession:successfulSession,verifiedPhonePassedToCanonicalLookup:phoneNormalized,firebaseTokenNotEchoed:tokenNotEchoed,unknownFieldsRejected:unknownFieldRejected,malformedJsonRejected:malformed.status===400};
+  return {invalidFirebaseTokenRejected:invalidTokenRejected,missingPhoneClaimRejected,unknownPhoneAccountRejected:unknownPhoneRejected,successfulPhoneLoginCreatesSession:successfulSession,verifiedPhonePassedToCanonicalLookup:phoneNormalized,firebaseTokenNotEchoed:tokenNotEchoed,privatePhotoKeyNotExposed,unknownFieldsRejected:unknownFieldRejected,malformedJsonRejected:malformed.status===400};
 }
