@@ -1,5 +1,4 @@
 import type { Context } from 'hono';
-import { ApiError } from '../http/api-error';
 import { parseValidatedJson, type JsonValidator } from '../http/json-validation';
 import type { PasswordResetRepository } from './password-reset.repository';
 import { sha256Hex } from './auth-reset-password-route';
