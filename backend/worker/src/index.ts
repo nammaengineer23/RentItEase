@@ -21,6 +21,7 @@ import { authMeHandler } from './auth/auth-me-route';
 import { createAuthProfileUpdateHandler } from './auth/auth-profile-update-route';
 import { createAuthChangePasswordHandler } from './auth/auth-change-password-route';
 import { createAuthResetPasswordHandler } from './auth/auth-reset-password-route';
+import { D1PasswordResetRepository } from './auth/password-reset.d1-repository';
 import { runAuthResetPasswordSyntheticTests } from './auth/auth-reset-password-route.synthetic-test';
 import { runAuthForgotPasswordSyntheticTests } from './auth/auth-forgot-password-route.synthetic-test';
 import { runAuthChangePasswordSyntheticTests } from './auth/auth-change-password-route.synthetic-test';
@@ -184,30 +185,18 @@ app.post('/auth/change-password',
   },
 );
 
-// Public password reset: SHA-256 token lookup and atomic D1 password/token/session update.
+// Public password reset uses the same D1 repository contract as forgot-password.
 app.post('/auth/reset-password', async (context) => {
+  const repository = new D1PasswordResetRepository(context.env.DB);
   const handler = createAuthResetPasswordHandler(
-    async (tokenHash, at) => {
-      const row = await context.env.DB.prepare(
-        'SELECT id, userId, expiresAt FROM PasswordResetToken WHERE token = ? AND expiresAt > ? LIMIT 1',
-      ).bind(tokenHash, at.toISOString()).first<{ id: string; userId: string; expiresAt: string }>();
-      return row ? { id: row.id, userId: row.userId, expiresAt: new Date(row.expiresAt) } : null;
-    },
-    async ({ tokenHash, userId, newPasswordHash, now: at }) => {
-      const expiresAt = at.toISOString();
-      const results = await context.env.DB.batch([
-        context.env.DB.prepare(
-          'UPDATE "User" SET "passwordHash" = ?, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = ? AND EXISTS (SELECT 1 FROM "PasswordResetToken" WHERE "token" = ? AND "userId" = ? AND "expiresAt" > ?)',
-        ).bind(newPasswordHash, userId, tokenHash, userId, expiresAt),
-        context.env.DB.prepare(
-          'DELETE FROM "PasswordResetToken" WHERE "token" = ? AND "userId" = ? AND "expiresAt" > ? AND EXISTS (SELECT 1 FROM "User" WHERE "id" = ? AND "passwordHash" = ?)',
-        ).bind(tokenHash, userId, expiresAt, userId, newPasswordHash),
-        context.env.DB.prepare(
-          'DELETE FROM "RefreshToken" WHERE "userId" = ? AND EXISTS (SELECT 1 FROM "User" WHERE "id" = ? AND "passwordHash" = ?)',
-        ).bind(userId, userId, newPasswordHash),
-      ]);
-      return (results[0]?.meta?.changes ?? 0) === 1
-        && (results[1]?.meta?.changes ?? 0) === 1;
+    (tokenHash, at) => repository.findValidResetToken(tokenHash, at),
+    async ({ tokenHash, newPasswordHash, now: at }) => {
+      const result = await repository.consumeResetAndRevokeSessions({
+        tokenHash,
+        newPasswordHash,
+        now: at,
+      });
+      return result.status === 'consumed';
     },
   );
   return handler(context);
