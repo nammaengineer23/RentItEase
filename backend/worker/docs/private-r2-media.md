@@ -25,6 +25,21 @@ Worker secrets:
 
 Never put credentials in `wrangler.jsonc`, source files, CI output, or client applications. Do not configure real credentials or provision a bucket as part of this prototype change.
 
+## Implemented upload URL issuance
+
+The authenticated Worker route `POST /properties/:id/media/upload-url` now:
+- resolves the canonical application user from the RentItEase JWT;
+- allows only the property owner or ADMIN;
+- accepts only `IMAGE` or `ORIGINAL_VIDEO` and matching allowlisted MIME types;
+- generates a random, property-scoped object key on the server;
+- persists a five-minute `PropertyMediaUploadIntent` in D1 before returning the signed PUT URL;
+- returns an opaque upload ID, signed URL, required content-type header and expiry, but no standalone object-key field;
+- keeps image and original-video object prefixes separate.
+
+Migration `0025_create_property_media_upload_intents.sql` adds the intent ledger. The endpoint returns 503 until all four R2 settings are configured. It has not been enabled against a live bucket.
+
+**Important:** this is not yet a complete media lifecycle. The signed URL's path necessarily identifies the object to the uploader, and the intent is not considered a verified media record until an authenticated finalize route performs an R2 HEAD/metadata check and persists the corresponding PropertyImage/original-video reference. Do not publish or display the object based only on the upload intent.
+
 ## Required route contract before enabling uploads
 
 1. Require a valid RentItEase application JWT and resolve the canonical D1 user.
