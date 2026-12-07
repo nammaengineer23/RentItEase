@@ -33,7 +33,7 @@ export async function runAuthChangePasswordSyntheticTests(): Promise<Record<stri
   ));
 
   const token = await signApplicationJwtTestToken({
-    sub: account.id, role: 'ADMIN', iat: now - 5, exp: now + 300,
+    sub: account.id, email: 'change-password@example.invalid', role: 'ADMIN', iat: now - 5, exp: now + 300,
   }, secret);
   const request = (body: unknown) => app.request('/auth/change-password', {
     method: 'POST',
@@ -65,7 +65,7 @@ export async function runAuthChangePasswordSyntheticTests(): Promise<Record<stri
     async () => false,
   ));
   const staleToken = await signApplicationJwtTestToken({
-    sub: account.id, iat: now - 5, exp: now + 300,
+    sub: account.id, email: 'change-password@example.invalid', iat: now - 5, exp: now + 300,
   }, secret);
   const staleWrite = await staleApp.request('/stale', {
     method: 'POST',
@@ -99,7 +99,7 @@ async function createPasswordlessProbe(secret: string, now: number): Promise<Res
     async () => true,
   ));
   const token = await signApplicationJwtTestToken({
-    sub: 'passwordless-user', iat: now - 5, exp: now + 300,
+    sub: 'passwordless-user', email: 'passwordless@example.invalid', iat: now - 5, exp: now + 300,
   }, secret);
   return app.request('/probe', {
     method: 'POST',
