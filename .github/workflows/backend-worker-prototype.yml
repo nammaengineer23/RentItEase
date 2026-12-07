@@ -850,6 +850,7 @@ jobs:
           grep -q '"refreshRouteTwentyPerMinute":true' /tmp/auth-rate-limit-synthetic.json
           grep -q '"emailOtpRequestThreePerTenMinutes":true' /tmp/auth-rate-limit-synthetic.json
           grep -q '"emailOtpVerifyFivePerTenMinutes":true' /tmp/auth-rate-limit-synthetic.json
+          grep -q '"firebasePhoneLoginTenPerMinute":true' /tmp/auth-rate-limit-synthetic.json
 
           grep -q '"syntheticOnly":true' /tmp/auth-rate-limit-synthetic.json
 
