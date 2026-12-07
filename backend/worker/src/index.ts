@@ -426,27 +426,6 @@ app.get('/properties', async (context) => {
   } finally { await prisma.$disconnect(); }
 });
 
-// Public detail lookup intentionally returns only approved catalog entries; private owner drafts remain hidden.
-app.get('/properties/:id', async (context) => {
-  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
-  try {
-    return await createPublicPropertyDetailHandler({
-      findPublishedById: async (id) => prisma.property.findFirst({
-        where: {
-          id, isVerified: true, isAvailable: true, lifecycleStatus: 'PUBLISHED',
-          owner: { isActive: true, deletedAt: null },
-          ...(context.env.PROPERTY_MARKETPLACE_ENABLED === 'true' ? {} : { transactionType: 'RENT' }),
-        },
-        include: {
-          owner: { select: { id: true, fullName: true } },
-          images: { orderBy: { displayOrder: 'asc' } },
-          amenities: { include: { amenity: true } },
-        },
-      }) as never,
-    })(context);
-  } finally { await prisma.$disconnect(); }
-});
-
 // Private owner listing: media URLs/object keys are deliberately withheld until R2 authorization signing is wired.
 app.get('/properties/my-properties',
   createApplicationJwtMiddleware<WorkerEnv>({
@@ -474,6 +453,27 @@ app.get('/properties/my-properties',
     } finally { await prisma.$disconnect(); }
   },
 );
+
+// Public detail lookup intentionally returns only approved catalog entries; private owner drafts remain hidden.
+app.get('/properties/:id', async (context) => {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try {
+    return await createPublicPropertyDetailHandler({
+      findPublishedById: async (id) => prisma.property.findFirst({
+        where: {
+          id, isVerified: true, isAvailable: true, lifecycleStatus: 'PUBLISHED',
+          owner: { isActive: true, deletedAt: null },
+          ...(context.env.PROPERTY_MARKETPLACE_ENABLED === 'true' ? {} : { transactionType: 'RENT' }),
+        },
+        include: {
+          owner: { select: { id: true, fullName: true } },
+          images: { orderBy: { displayOrder: 'asc' } },
+          amenities: { include: { amenity: true } },
+        },
+      }) as never,
+    })(context);
+  } finally { await prisma.$disconnect(); }
+});
 
 // Delete DB property and cascading references first; do not delete media from legacy Firebase/GCS.
 app.delete('/properties/:id',
