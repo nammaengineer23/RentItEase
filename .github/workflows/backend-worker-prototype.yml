@@ -432,6 +432,17 @@ jobs:
           grep -q '"deletedOrMissingAccountRejected":true' /tmp/auth-me-route.json
           grep -q '"databaseFailureFailsClosed":true' /tmp/auth-me-route.json
           grep -q '"missingBearerRejected":true' /tmp/auth-me-route.json
+          auth_logout_status=$(curl --silent --show-error --output /tmp/auth-logout-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-logout-route-test)
+          cat /tmp/auth-logout-route.json
+          test "$auth_logout_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-logout-route.json
+          grep -q '"authenticatedLogoutSucceeds":true' /tmp/auth-logout-route.json
+          grep -q '"nestJsSuccessMessagePreserved":true' /tmp/auth-logout-route.json
+          grep -q '"canonicalPrincipalIdUsed":true' /tmp/auth-logout-route.json
+          grep -q '"allUserSessionsRevoked":true' /tmp/auth-logout-route.json
+          grep -q '"otherUsersSessionsPreserved":true' /tmp/auth-logout-route.json
+          grep -q '"requestBodyCannotChooseAccount":true' /tmp/auth-logout-route.json
+          grep -q '"missingBearerRejected":true' /tmp/auth-logout-route.json
           grep -q '"canonicalRoleAttached":"verified"' /tmp/firebase-auth-middleware.json
           grep -q '"syntheticVerifierOnly":true' /tmp/firebase-auth-middleware.json
           user_scalars_status=$(curl --silent --show-error --output /tmp/user-scalars.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-user-scalars-test)
@@ -706,6 +717,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/request-id-middleware-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/http-foundation-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-me-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-logout-route-test)" = "404"
           kill "$guard_worker_pid"
           cat /tmp/health.json
           cat /tmp/db-health.json
