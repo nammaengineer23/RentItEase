@@ -49,7 +49,7 @@ export const validateProfileUpdate: JsonValidator<UpdateProfileInput> = (value) 
 
   if (input.phone !== undefined && input.phone !== null) {
     if (typeof input.phone !== 'string' ||
-      !/^\\+91[6-9]\\d{9}$/.test(input.phone)) {
+      !/^\+91[6-9]\d{9}$/.test(input.phone)) {
       issues.push({ path: 'phone', message: 'Must be a valid Indian mobile number in +91 E.164 format' });
     } else {
       result.phone = input.phone;
