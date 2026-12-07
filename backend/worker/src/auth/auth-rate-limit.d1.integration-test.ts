@@ -43,5 +43,9 @@ export async function runD1AuthRateLimitIntegrationTests(db: IntegrationD1): Pro
     const digest = await crypto.subtle.digest('SHA-256', bytes);
     const key = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
     await db.prepare('DELETE FROM "AuthRateLimit" WHERE "key" = ?').bind(key).run().catch(() => undefined);
+    const isolatedBytes = new TextEncoder().encode(`${route}\\u0000198.51.100.11`);
+    const isolatedDigest = await crypto.subtle.digest('SHA-256', isolatedBytes);
+    const isolatedKey = Array.from(new Uint8Array(isolatedDigest), (b) => b.toString(16).padStart(2, '0')).join('');
+    await db.prepare('DELETE FROM "AuthRateLimit" WHERE "key" = ?').bind(isolatedKey).run().catch(() => undefined);
   }
 }
