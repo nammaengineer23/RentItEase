@@ -20,6 +20,7 @@ import { apiErrorHandler } from './http/api-error';
 import { authMeHandler } from './auth/auth-me-route';
 import { createAuthProfileUpdateHandler } from './auth/auth-profile-update-route';
 import { createAuthChangePasswordHandler } from './auth/auth-change-password-route';
+import { runAuthChangePasswordSyntheticTests } from './auth/auth-change-password-route.synthetic-test';
 import { runAuthMeSyntheticTests } from './auth/auth-me-route.synthetic-test';
 import { runAuthProfileUpdateSyntheticTests } from './auth/auth-profile-update-route.synthetic-test';
 import { createAuthLogoutHandler } from './auth/auth-logout-route';
@@ -2685,6 +2686,25 @@ app.post('/db/auth-logout-route-test', async (context) => {
     return context.json({
       status: 'unavailable',
       test: 'auth-logout-route',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 500);
+  }
+});
+
+// Exercises password-change validation and session-revocation behavior using synthetic fixtures only.
+app.post('/db/auth-change-password-route-test', async (context) => {
+  try {
+    const checks = await runAuthChangePasswordSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({
+      status: passed ? 'ok' : 'failed',
+      test: 'auth-change-password-route',
+      ...checks,
+    }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'auth-change-password-route',
       reason: error instanceof Error ? error.message : String(error),
     }, 500);
   }
