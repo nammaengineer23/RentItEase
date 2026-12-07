@@ -39,7 +39,7 @@ export async function runAuthLogoutSyntheticTests(): Promise<Record<string, bool
   }));
 
   const token = await signApplicationJwtTestToken({
-    sub: 'logout-user',
+    sub: 'logout-user', email: 'logout@example.invalid',
     email: 'attacker-controlled@example.invalid',
     role: 'ADMIN',
     iat: now - 5,
