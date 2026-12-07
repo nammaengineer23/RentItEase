@@ -15,7 +15,7 @@ export interface R2HeadObject {
 export interface PropertyMediaFinalizeStore {
   findIntent(uploadId: string, propertyId: string): Promise<PendingIntent | null>;
   completeImage(input: {
-    uploadId: string; propertyId: string; objectKey: string; byteSize: number;
+    uploadId: string; propertyId: string; objectKey: string; contentType: string; byteSize: number;
     isPrimary: boolean; displayOrder: number;
   }): Promise<{ imageId: string }>;
 }
@@ -69,7 +69,7 @@ export function createPropertyMediaFinalizeHandler(
 
     const result = await store.completeImage({
       uploadId: intent.id, propertyId: intent.propertyId, objectKey: intent.objectKey,
-      byteSize: object.size, isPrimary: false, displayOrder: 0,
+      contentType: intent.contentType, byteSize: object.size, isPrimary: false, displayOrder: 0,
     });
     return context.json({
       success: true,
