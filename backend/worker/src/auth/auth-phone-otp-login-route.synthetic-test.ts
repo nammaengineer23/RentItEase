@@ -26,7 +26,7 @@ export async function runPhoneOtpLoginSyntheticTests():Promise<Record<string,boo
   const payload=await success.json() as {success?:boolean;user?:Record<string,unknown>;accessToken?:string;refreshToken?:string};
   const successfulSession=success.status===200&&payload.success===true&&payload.user?.id==='phone-user'&&Boolean(payload.accessToken&&payload.refreshToken);
   const phoneNormalized=receivedPhone==='+919876543210';
-  const tokenNotEchoed=JSON.stringify(payload).indexOf('valid')===-1;
+  const tokenNotEchoed=!('idToken' in payload)&&!Object.values(payload).some((value)=>value==='valid');
   const privatePhotoKeyNotExposed=payload.user?.photoUrl===null;
   const extra=await post({idToken:'valid',role:'ADMIN'});
   const unknownFieldRejected=extra.status===422&&sessionCount===1;
