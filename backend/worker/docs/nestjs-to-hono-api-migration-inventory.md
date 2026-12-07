@@ -400,3 +400,16 @@ The Worker now mounts:
 - `POST /properties/:id/amenities`: only the property owner may replace amenities, matching NestJS authorization. The payload requires a non-empty array of strings; duplicate IDs are de-duplicated, and relation replacement is executed as a Prisma D1 transaction batch.
 
 Synthetic tests cover deletion authorization and missing records, plus amenity owner-only access, deduplication, empty-array rejection and strict payload shape. CI includes both probes and verifies their test-only endpoints are 404 in normal Worker mode.
+
+
+## Property visit lifecycle schema and transition routes — 2026-12-07
+
+The Worker D1 prototype now has the canonical `PropertyVisit` and `PropertyEnquiry` tables, with Prisma models, foreign keys, status CHECK constraints, and supporting indexes. The parity manifest now distinguishes direct Property dependants already created by Worker migrations from models still pending migration.
+
+The visit transition routes are mounted behind canonical application JWT identity:
+- `PATCH /property-visits/:id/approve` — owner/admin, PENDING to APPROVED
+- `PATCH /property-visits/:id/reject` — owner/admin, PENDING to REJECTED
+- `PATCH /property-visits/:id/complete` — owner/admin, APPROVED to COMPLETED
+- `PATCH /property-visits/:id/cancel` — tenant, owner, or admin; terminal states cannot be cancelled
+
+Transitions use conditional D1 updates to prevent stale concurrent writes. The synthetic route suite covers authorization, allowed transitions, terminal-state protection, missing records, and update races. Visit creation/scheduling, tenant history, owner inbox, detail, update/delete, and notifications remain outstanding. No production deployment or data migration occurred.
