@@ -731,6 +731,33 @@ jobs:
           grep -q '"malformedJsonRejected":true' /tmp/auth-login-route.json
           grep -q '"sessionCreatedOnlyForSuccessfulCredentials":true' /tmp/auth-login-route.json
           grep -q '"syntheticOnly":true' /tmp/auth-login-route.json
+          auth_rate_limit_synthetic_status=$(curl --silent --show-error --output /tmp/auth-rate-limit-synthetic.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-rate-limit-synthetic-test)
+          cat /tmp/auth-rate-limit-synthetic.json
+          test "$auth_rate_limit_synthetic_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-rate-limit-synthetic.json
+          grep -q '"firstRequestAllowed":true' /tmp/auth-rate-limit-synthetic.json
+          grep -q '"tenthRequestAllowed":true' /tmp/auth-rate-limit-synthetic.json
+          grep -q '"eleventhRequestBlocked":true' /tmp/auth-rate-limit-synthetic.json
+          grep -q '"perIpIsolation":true' /tmp/auth-rate-limit-synthetic.json
+          grep -q '"perRouteIsolation":true' /tmp/auth-rate-limit-synthetic.json
+          grep -q '"expiredWindowReset":true' /tmp/auth-rate-limit-synthetic.json
+          grep -q '"rawIpNotPersisted":true' /tmp/auth-rate-limit-synthetic.json
+          grep -q '"storageFailurePropagates":true' /tmp/auth-rate-limit-synthetic.json
+          grep -q '"syntheticOnly":true' /tmp/auth-rate-limit-synthetic.json
+
+          auth_rate_limit_d1_status=$(curl --silent --show-error --output /tmp/auth-rate-limit-d1.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-rate-limit-d1-test)
+          cat /tmp/auth-rate-limit-d1.json
+          test "$auth_rate_limit_d1_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-rate-limit-d1.json
+          grep -q '"realD1FirstRequestAllowed":true' /tmp/auth-rate-limit-d1.json
+          grep -q '"realD1TenthRequestAllowed":true' /tmp/auth-rate-limit-d1.json
+          grep -q '"realD1EleventhRequestBlocked":true' /tmp/auth-rate-limit-d1.json
+          grep -q '"realD1ClientIsolation":true' /tmp/auth-rate-limit-d1.json
+          grep -q '"realD1WindowReset":true' /tmp/auth-rate-limit-d1.json
+          grep -q '"realD1StoresDigestOnly":true' /tmp/auth-rate-limit-d1.json
+          grep -q '"realD1PersistsCurrentWindow":true' /tmp/auth-rate-limit-d1.json
+          grep -q '"isolatedFixturesOnly":true' /tmp/auth-rate-limit-d1.json
+
 
           auth_refresh_route_status=$(curl --silent --show-error --output /tmp/auth-refresh-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-refresh-route-test)
           cat /tmp/auth-refresh-route.json
@@ -835,6 +862,10 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/request-id-middleware-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/http-foundation-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-me-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-login-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-rate-limit-synthetic-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-rate-limit-d1-test)" = "404"
+
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-profile-update-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-change-password-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-reset-password-route-test)" = "404"
