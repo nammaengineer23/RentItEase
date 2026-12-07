@@ -139,3 +139,93 @@ export async function createR2PresignedGetUrl(
 
   return endpoint.origin + canonicalUri + '?' + query + '&X-Amz-Signature=' + signature;
 }
+
+
+/**
+ * Creates a short-lived S3-compatible PUT URL for a private R2 object.
+ * The caller must authorize the property owner/admin and constrain objectKey
+ * to that property's generated media prefix before calling this function.
+ * The returned Content-Type header is part of the signature and must be sent
+ * unchanged by the uploading client.
+ */
+export async function createR2PresignedPutUrl(
+  config: R2PresignConfig,
+  objectKey: string,
+  contentType: string,
+  options: R2PresignOptions = {},
+): Promise<{ url: string; headers: { 'Content-Type': string } }> {
+  const expiresInSeconds = options.expiresInSeconds ?? 300;
+  const now = options.now ?? new Date();
+  const allowedTypes = new Set([
+    'image/jpeg', 'image/png', 'image/webp',
+    'video/mp4', 'video/quicktime', 'video/x-m4v',
+  ]);
+
+  assertObjectKey(objectKey);
+  if (!allowedTypes.has(contentType)) {
+    throw new Error('Unsupported private property-media content type');
+  }
+  if (!Number.isInteger(expiresInSeconds) || expiresInSeconds < 1 || expiresInSeconds > 900) {
+    throw new Error('R2 signed URL expiry must be between 1 and 900 seconds');
+  }
+  if (!config.accessKeyId || !config.secretAccessKey || !config.bucket) {
+    throw new Error('R2 signing credentials and bucket are required');
+  }
+
+  const endpoint = new URL(config.endpoint);
+  if (
+    endpoint.protocol !== 'https:' || endpoint.username || endpoint.password ||
+    endpoint.search || endpoint.hash ||
+    (endpoint.pathname !== '/' && endpoint.pathname !== '')
+  ) {
+    throw new Error('R2 S3 endpoint must be an HTTPS origin');
+  }
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(config.bucket)) {
+    throw new Error('Invalid R2 bucket name');
+  }
+
+  const parts = toAmzDate(now);
+  const region = 'auto';
+  const service = 's3';
+  const scope = parts.date + '/' + region + '/' + service + '/aws4_request';
+  const host = endpoint.host;
+  const canonicalUri = '/' + awsEncode(config.bucket) + '/' +
+    objectKey.split('/').map(awsEncode).join('/');
+  const signedHeaders = 'content-type;host';
+  const query = canonicalQuery([
+    ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
+    ['X-Amz-Credential', config.accessKeyId + '/' + scope],
+    ['X-Amz-Date', parts.timestamp],
+    ['X-Amz-Expires', String(expiresInSeconds)],
+    ['X-Amz-SignedHeaders', signedHeaders],
+  ]);
+  const canonicalHeaders = 'content-type:' + contentType + '\\n' + 'host:' + host + '\\n';
+  const canonicalRequest = [
+    'PUT',
+    canonicalUri,
+    query,
+    canonicalHeaders,
+    signedHeaders,
+    'UNSIGNED-PAYLOAD',
+  ].join('\\n');
+  const stringToSign = [
+    'AWS4-HMAC-SHA256',
+    parts.timestamp,
+    scope,
+    await sha256Hex(canonicalRequest),
+  ].join('\\n');
+
+  const dateKey = await hmac(encoder.encode('AWS4' + config.secretAccessKey), parts.date);
+  const regionKey = await hmac(dateKey, region);
+  const serviceKey = await hmac(regionKey, service);
+  const signingKey = await hmac(serviceKey, 'aws4_request');
+  const signatureBytes = new Uint8Array(await hmac(signingKey, stringToSign));
+  const signature = Array.from(signatureBytes, (byte) =>
+    byte.toString(16).padStart(2, '0')
+  ).join('');
+
+  return {
+    url: endpoint.origin + canonicalUri + '?' + query + '&X-Amz-Signature=' + signature,
+    headers: { 'Content-Type': contentType },
+  };
+}
