@@ -56,7 +56,7 @@ export async function runAuthChangePasswordSyntheticTests(): Promise<Record<stri
   const passwordless = await createPasswordlessProbe(secret, now);
   return {
     authenticatedPasswordChangeSucceeds: success.status === 200,
-    bcryptCostTenHashAccepted: /^\\$2[aby]\\$10\\$/.test(account.passwordHash),
+    bcryptCostTenHashAccepted: /^\$2[aby]\$10\$/.test(account.passwordHash),
     newPasswordStoredAndOldPasswordRejected: newPasswordWorks && oldPasswordFails,
     allRefreshSessionsRevoked: sessionsRevoked,
     incorrectOldPasswordRejected: wrongOld.status === 401,
