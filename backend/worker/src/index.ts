@@ -22,6 +22,7 @@ import { createAuthProfileUpdateHandler } from './auth/auth-profile-update-route
 import { createAuthChangePasswordHandler } from './auth/auth-change-password-route';
 import { createAuthResetPasswordHandler } from './auth/auth-reset-password-route';
 import { runAuthResetPasswordSyntheticTests } from './auth/auth-reset-password-route.synthetic-test';
+import { runAuthForgotPasswordSyntheticTests } from './auth/auth-forgot-password-route.synthetic-test';
 import { runAuthChangePasswordSyntheticTests } from './auth/auth-change-password-route.synthetic-test';
 import { runAuthMeSyntheticTests } from './auth/auth-me-route.synthetic-test';
 import { runAuthProfileUpdateSyntheticTests } from './auth/auth-profile-update-route.synthetic-test';
@@ -2736,6 +2737,25 @@ app.post('/db/auth-change-password-route-test', async (context) => {
     return context.json({
       status: 'unavailable',
       test: 'auth-change-password-route',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 500);
+  }
+});
+
+// Exercises forgot-password token persistence and provider-neutral delivery behavior using synthetic fixtures only.
+app.post('/db/auth-forgot-password-route-test', async (context) => {
+  try {
+    const checks = await runAuthForgotPasswordSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({
+      status: passed ? 'ok' : 'failed',
+      test: 'auth-forgot-password-route',
+      ...checks,
+    }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'auth-forgot-password-route',
       reason: error instanceof Error ? error.message : String(error),
     }, 500);
   }
