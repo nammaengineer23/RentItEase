@@ -218,3 +218,14 @@ Compatibility covered by the handler:
 - Uses canonical User fields and creates a bcrypt-cost-10 refresh-token hash in the canonical `RefreshToken` table; returns only the expected safe user fields and JWT pair.
 
 The new D1 adapter is implemented but the public `POST /auth/login` route is not mounted yet. Before mounting, add and verify persistent per-IP throttling matching NestJS (10 requests/minute), exercise the repository against isolated local D1 canonical User/RefreshToken rows, and confirm JWT/refresh-session contract parity. Existing email OTP registration and Firebase phone OTP login remain separate, not replaced by this password-login slice. No mail provider or OTP route has been switched.
+
+
+## Authentication rate-limit foundation (2026-12-07)
+
+- Added migration `0020_create_auth_rate_limit.sql` for persistent D1 fixed-window counters.
+- Added a reusable atomic `INSERT .. ON CONFLICT .. RETURNING` limiter with a 10-request / 60-second policy, matching the current NestJS password-login limit.
+- The storage key is SHA-256(route + trusted client IP); raw client IP values are not persisted. The future route integration must use Cloudflare's `CF-Connecting-IP` header only and must not trust caller-supplied `X-Forwarded-For`.
+- D1 storage errors propagate so a future route wrapper can fail closed (503) rather than silently bypass throttling. The result includes a bounded retry-after value for HTTP response headers.
+- Added synthetic coverage for the first/tenth/eleventh requests, IP and route isolation, window expiry, privacy, and storage failure.
+- Added a local-D1 integration probe for the actual SQLite upsert/returning behavior and CI assertions. Diagnostic probes remain behind `PROTOTYPE_TEST_MODE` and are checked as 404 in a normal Worker start.
+- **Not yet mounted on `POST /auth/login`**: the rate limiter must be wrapped around the route before the login handler is mounted. The D1 password-login adapter also still needs its canonical local-D1 integration test and the public route must retain NestJS response/error parity. No production rate-limit table or runtime has been changed.
