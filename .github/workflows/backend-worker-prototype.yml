@@ -1098,6 +1098,15 @@ jobs:
           grep -q '"transactionTypeIsValidated":true' /tmp/public-property-list-route.json
           grep -q '"invertedRangeRejected":true' /tmp/public-property-list-route.json
           grep -q '"fractionalPaginationRejected":true' /tmp/public-property-list-route.json
+          public_property_detail_status=$(curl --silent --show-error --output /tmp/public-property-detail-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/public-property-detail-route-test)
+          cat /tmp/public-property-detail-route.json
+          test "$public_property_detail_status" = "200"
+          grep -q '"status":"ok"' /tmp/public-property-detail-route.json
+          grep -q '"publishedDetailReturnsSafeProperty":true' /tmp/public-property-detail-route.json
+          grep -q '"privateOrMissingPropertyIsHidden":true' /tmp/public-property-detail-route.json
+          grep -q '"requestedIdPassedToStore":true' /tmp/public-property-detail-route.json
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8787/db/public-property-detail-route-test)" = "404"
+
           public_catalog_status=$(curl --silent --show-error --output /tmp/public-catalog.json --write-out '%{http_code}' http://127.0.0.1:8787/properties)
           test "$public_catalog_status" = "200"
           grep -q '"success":true' /tmp/public-catalog.json
@@ -1117,6 +1126,8 @@ jobs:
           done
           test "$guard_worker_ready" = "true"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8788/db/health)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8788/db/public-property-detail-route-test)" = "404"
+
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/application-refresh-rotation-safety-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/request-id-middleware-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/http-foundation-test)" = "404"
