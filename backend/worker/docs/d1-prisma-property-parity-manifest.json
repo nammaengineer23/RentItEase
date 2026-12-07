@@ -1240,5 +1240,9 @@
       }
     ],
     "note": "This static check verifies field inventory, mapped types, and nullability only; it does not prove conversion correctness, range equivalence, API serialization parity, or D1 runtime catalog parity."
-  }
+  },
+  "prismaPropertyDirectDependantsCreatedByCurrentWorkerMigrations": [
+    "PropertyEnquiry",
+    "PropertyVisit"
+  ]
 }
