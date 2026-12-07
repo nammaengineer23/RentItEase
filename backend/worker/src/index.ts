@@ -71,6 +71,8 @@ import { createRequestOwnerHandler } from './users/request-owner-route';
 import { runRequestOwnerSyntheticTests } from './users/request-owner-route.synthetic-test';
 import { createListOwnerRequestsHandler, createRejectOwnerRequestHandler } from './users/owner-request-admin-routes';
 import { runOwnerRequestAdminSyntheticTests } from './users/owner-request-admin-routes.synthetic-test';
+import { createPropertyDraftHandler } from './properties/create-property-route';
+import { runCreatePropertySyntheticTests } from './properties/create-property-route.synthetic-test';
 import { requireApplicationRoles } from './auth/application-role-middleware';
 
 interface D1PreparedStatement {
@@ -320,6 +322,41 @@ app.patch('/users/:id/owner-request/reject', ...adminOwnerRequestAuth, async (co
     })(context);
   } finally { await prisma.$disconnect(); }
 });
+
+// Property draft creation: authenticated canonical USER/OWNER only; drafts are never publicly available or verified.
+app.post('/properties',
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try { return await resolveCanonicalApplicationUser(prisma, userId); }
+      finally { await prisma.$disconnect(); }
+    },
+  }),
+  async (context) => {
+    const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+    try {
+      return await createPropertyDraftHandler({
+        createDraft: async (input) => {
+          const { amenityIds, ...propertyData } = input;
+          return prisma.property.create({
+            data: {
+              ...propertyData,
+              amenities: amenityIds.length ? {
+                create: amenityIds.map((amenityId) => ({ amenity: { connect: { id: amenityId } } })),
+              } : undefined,
+            } as never,
+            include: {
+              owner: { select: { id: true, fullName: true, email: true, phone: true } },
+              amenities: { include: { amenity: true } },
+              reviews: true,
+              images: true,
+            },
+          });
+        },
+      })(context);
+    } finally { await prisma.$disconnect(); }
+  },
+);
 
 // Authenticated profile endpoint; all identity and role fields come from the canonical D1 User row.
 app.get('/auth/me',
@@ -2913,6 +2950,16 @@ app.post('/db/request-owner-route-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'request-owner-route', ...checks }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'unavailable', test: 'request-owner-route', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+app.post('/db/create-property-route-test', async (context) => {
+  try {
+    const checks = await runCreatePropertySyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'create-property-route', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'unavailable', test: 'create-property-route', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
 
