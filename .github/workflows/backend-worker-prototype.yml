@@ -1198,6 +1198,15 @@ jobs:
           grep -q '"realD1PerDeviceDeliveryDefaults":true' /tmp/notification-outbox-d1.json
           grep -q '"realD1IdempotencyKeyUnique":true' /tmp/notification-outbox-d1.json
           grep -q '"realD1OneDeliveryPerDevice":true' /tmp/notification-outbox-d1.json
+          notification_processor_status=$(curl --silent --show-error --output /tmp/notification-outbox-processor-d1.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/notification-outbox-processor-d1-test)
+          cat /tmp/notification-outbox-processor-d1.json
+          test "$notification_processor_status" = "200"
+          grep -q '"status":"ok"' /tmp/notification-outbox-processor-d1.json
+          grep -q '"realD1EventClaimAndDeviceDelivery":true' /tmp/notification-outbox-processor-d1.json
+          grep -q '"userDisabledPushIsSkipped":true' /tmp/notification-outbox-processor-d1.json
+          grep -q '"transientFailureIsRetriedAndRecovered":true' /tmp/notification-outbox-processor-d1.json
+          grep -q '"unregisteredFcmTokenIsRemoved":true' /tmp/notification-outbox-processor-d1.json
+          grep -q '"concurrentEventClaimsAreUnique":true' /tmp/notification-outbox-processor-d1.json
           grep -q '"realD1OutboxStatusCheck":true' /tmp/notification-outbox-d1.json
           grep -q '"realD1UserDeleteCascadesOutboxAndDelivery":true' /tmp/notification-outbox-d1.json
           notifications_status=$(curl --silent --show-error --output /tmp/notifications-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/notifications-route-test)
