@@ -1,7 +1,6 @@
 import type { Context } from 'hono';
 import { ApiError } from '../http/api-error';
 import { parseValidatedJson, type JsonValidator } from '../http/json-validation';
-import { signRentItEaseJwt } from './application-token-signing';
 import { compareEmailOtp, hashEmailOtp, type EmailOtpRepository } from './auth-email-otp.d1-repository';
 
 interface RequestEmailOtpInput { email: string }
@@ -40,6 +39,28 @@ export const validateVerifyEmailOtp: JsonValidator<VerifyEmailOtpInput> = (value
   return issues.length ? { success: false, issues } :
     { success: true, data: { email: (input.email as string).trim().toLowerCase(), otp: input.otp as string } };
 };
+
+async function signSignupVerificationToken(email: string, secret: string, nowSeconds: number): Promise<string> {
+  if (!secret || secret.length < 32 || secret.length > 4096) {
+    throw new Error('JWT_ACCESS_SECRET is missing or invalid');
+  }
+  const encode = (value: unknown) => {
+    const bytes = new TextEncoder().encode(JSON.stringify(value));
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  };
+  const header = encode({ alg: 'HS256', typ: 'JWT' });
+  const payload = encode({ type: 'SIGNUP_EMAIL', email, iat: nowSeconds, exp: nowSeconds + 10 * 60 });
+  const signingInput = header + '.' + payload;
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(signingInput));
+  let binary = '';
+  for (const byte of new Uint8Array(signature)) binary += String.fromCharCode(byte);
+  const encodedSignature = btoa(binary).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  return signingInput + '.' + encodedSignature;
+}
 
 function generateOtp(): string {
   // Rejection sampling avoids modulo bias; never use Math.random for credentials.
@@ -99,12 +120,7 @@ export function createVerifySignupEmailOtpHandler(
     const consumed = await repository.consumeChallenge(challenge, now);
     if (!consumed) throw new ApiError('unauthorized', 'Invalid or expired verification code.');
     const issuedAt = Math.floor(now.getTime() / 1000);
-    const verificationToken = await signRentItEaseJwt({
-      sub: input.email,
-      email: input.email,
-      iat: issuedAt,
-      exp: issuedAt + 10 * 60,
-    }, jwtSecret);
+    const verificationToken = await signSignupVerificationToken(input.email, jwtSecret, issuedAt);
     return context.json({ success: true, message: 'Email verified.', verificationToken });
   };
 }
