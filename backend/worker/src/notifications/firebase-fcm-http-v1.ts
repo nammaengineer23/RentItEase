@@ -119,7 +119,6 @@ export function createFirebaseFcmHttpV1Sender(options: {
         const code = detail?.details?.find(item => item.errorCode)?.errorCode ?? detail?.status;
         const error = new Error('FCM send failed: ' + String(detail?.message ?? detail?.status ?? 'Unknown FCM error').slice(0, 300)) as Error & { code?: string };
         if (code === 'UNREGISTERED') error.code = 'messaging/registration-token-not-registered';
-        else if (code === 'INVALID_ARGUMENT') error.code = 'messaging/invalid-registration-token';
         else if (code) error.code = 'messaging/' + code.toLowerCase();
         throw error;
       }
