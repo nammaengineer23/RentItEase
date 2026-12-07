@@ -18,6 +18,7 @@ import { signApplicationJwtTestToken } from './auth/application-jwt-middleware.s
 import { runApplicationJwtMiddlewareSyntheticTests } from './auth/application-jwt-middleware.synthetic-test';
 import { runApplicationRoleMiddlewareSyntheticTests } from './auth/application-role-middleware.synthetic-test';
 import { runRequestIdMiddlewareSyntheticTests } from './http/request-id-middleware.synthetic-test';
+import { runHttpFoundationSyntheticTests } from './http/http-foundation.synthetic-test';
 import { compareStoredRefreshToken, hashRefreshTokenForStorage } from './auth/bcrypt-refresh-hash';
 import { consumeCanonicalRefreshSessionCas } from './auth/application-refresh-session-cas';
 import { runApplicationRefreshRotationSyntheticTests } from './auth/application-refresh-rotation.synthetic-test';
@@ -2527,6 +2528,25 @@ app.post('/db/application-jwt-middleware-test', async (context) => {
     return context.json({
       status: 'unavailable',
       test: 'application-jwt-middleware',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 500);
+  }
+});
+
+// Exercises the shared API error and JSON validation contract with synthetic requests only.
+app.post('/db/http-foundation-test', async (context) => {
+  try {
+    const checks = await runHttpFoundationSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({
+      status: passed ? 'ok' : 'failed',
+      test: 'http-foundation',
+      ...checks,
+    }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'http-foundation',
       reason: error instanceof Error ? error.message : String(error),
     }, 500);
   }
