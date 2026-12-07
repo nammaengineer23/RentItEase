@@ -8,7 +8,8 @@
     "currentD1PropertyMigrations": [
       "backend/worker/migrations/0017_create_canonical_property.sql",
       "backend/worker/migrations/0018_create_property_terms_acceptance.sql",
-      "backend/worker/migrations/0019_create_property_image.sql"
+      "backend/worker/migrations/0019_create_property_image.sql",
+      "backend/worker/migrations/0021_create_favorites_and_reviews.sql"
     ]
   },
   "currentD1PropertyGraph": {
@@ -91,9 +92,62 @@
           "createdAt",
           "section"
         ]
+      },
+      {
+        "table": "Favorite",
+        "migration": "0021_create_favorites_and_reviews.sql",
+        "foreignKeys": [
+          {
+            "column": "userId",
+            "target": "User.id",
+            "onDelete": "CASCADE",
+            "onUpdate": "CASCADE"
+          },
+          {
+            "column": "propertyId",
+            "target": "Property.id",
+            "onDelete": "CASCADE",
+            "onUpdate": "CASCADE"
+          }
+        ],
+        "preserve": [
+          "every favorite id",
+          "userId",
+          "propertyId",
+          "createdAt",
+          "unique user/property constraint"
+        ]
+      },
+      {
+        "table": "Review",
+        "migration": "0021_create_favorites_and_reviews.sql",
+        "foreignKeys": [
+          {
+            "column": "userId",
+            "target": "User.id",
+            "onDelete": "CASCADE",
+            "onUpdate": "CASCADE"
+          },
+          {
+            "column": "propertyId",
+            "target": "Property.id",
+            "onDelete": "CASCADE",
+            "onUpdate": "CASCADE"
+          }
+        ],
+        "preserve": [
+          "every review id",
+          "rating",
+          "comment",
+          "userId",
+          "propertyId",
+          "createdAt",
+          "updatedAt",
+          "unique user/property constraint"
+        ]
       }
     ],
-    "note": "This describes tables created by the current Worker migration history, not a claim about any remote or live D1 database catalog.",
+    "note": "This describes tables created by the current Worker migration history, not a claim about any remote or live D1 database catalog. Favorite and Review are now included in the isolated Worker migration history; no production database is changed.",
     "catalogExpectations": {
       "Property": {
         "columnCount": 50,
@@ -441,18 +495,114 @@
             "default": "'OTHER'"
           }
         }
+      },
+      "Favorite": {
+        "columnCount": 4,
+        "indexes": [
+          "Favorite_userId_createdAt_idx"
+        ],
+        "foreignKeyCount": 2,
+        "columns": [
+          "id",
+          "userId",
+          "propertyId",
+          "createdAt"
+        ],
+        "indexColumns": {
+          "Favorite_userId_createdAt_idx": [
+            "userId",
+            "createdAt"
+          ]
+        },
+        "uniqueIndexes": {
+          "Favorite_userId_propertyId_key": [
+            "userId",
+            "propertyId"
+          ]
+        },
+        "columnContracts": {
+          "id": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 1
+          },
+          "createdAt": {
+            "type": "DATETIME",
+            "notnull": 1,
+            "pk": 0,
+            "default": "CURRENT_TIMESTAMP"
+          }
+        }
+      },
+      "Review": {
+        "columnCount": 7,
+        "indexes": [
+          "Review_propertyId_idx",
+          "Review_propertyId_createdAt_idx"
+        ],
+        "foreignKeyCount": 2,
+        "columns": [
+          "id",
+          "rating",
+          "comment",
+          "userId",
+          "propertyId",
+          "createdAt",
+          "updatedAt"
+        ],
+        "indexColumns": {
+          "Review_propertyId_idx": [
+            "propertyId"
+          ],
+          "Review_propertyId_createdAt_idx": [
+            "propertyId",
+            "createdAt"
+          ]
+        },
+        "uniqueIndexes": {
+          "Review_userId_propertyId_key": [
+            "userId",
+            "propertyId"
+          ]
+        },
+        "columnContracts": {
+          "id": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 1
+          },
+          "rating": {
+            "type": "INTEGER",
+            "notnull": 1,
+            "pk": 0
+          },
+          "comment": {
+            "type": "TEXT",
+            "notnull": 0,
+            "pk": 0
+          },
+          "createdAt": {
+            "type": "DATETIME",
+            "notnull": 1,
+            "pk": 0,
+            "default": "CURRENT_TIMESTAMP"
+          },
+          "updatedAt": {
+            "type": "DATETIME",
+            "notnull": 1,
+            "pk": 0
+          }
+        }
       }
     }
   },
   "prismaPropertyDirectDependantsNotYetCreatedByCurrentWorkerMigrations": [
     "Booking",
     "Conversation",
-    "Favorite",
     "Lease",
     "PremiumListing",
     "PropertyEnquiry",
     "PropertyVisit",
-    "Review",
     "SocialMarketingConsent",
     "SocialMediaPost"
   ],
