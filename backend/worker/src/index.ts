@@ -199,8 +199,8 @@ app.post('/auth/reset-password', async (context) => {
           'UPDATE "User" SET "passwordHash" = ?, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = ? AND EXISTS (SELECT 1 FROM "PasswordResetToken" WHERE "token" = ? AND "userId" = ? AND "expiresAt" > ?)',
         ).bind(newPasswordHash, userId, tokenHash, userId, expiresAt),
         context.env.DB.prepare(
-          'DELETE FROM "PasswordResetToken" WHERE "token" = ? AND "userId" = ? AND "expiresAt" > ?',
-        ).bind(tokenHash, userId, expiresAt),
+          'DELETE FROM "PasswordResetToken" WHERE "token" = ? AND "userId" = ? AND "expiresAt" > ? AND EXISTS (SELECT 1 FROM "User" WHERE "id" = ? AND "passwordHash" = ?)',
+        ).bind(tokenHash, userId, expiresAt, userId, newPasswordHash),
         context.env.DB.prepare(
           'DELETE FROM "RefreshToken" WHERE "userId" = ? AND EXISTS (SELECT 1 FROM "User" WHERE "id" = ? AND "passwordHash" = ?)',
         ).bind(userId, userId, newPasswordHash),
