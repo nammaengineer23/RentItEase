@@ -58,7 +58,7 @@ export function createListPropertyVisitsHandler(store:PropertyVisitsStore){
 }
 export function createOwnerPropertyVisitsHandler(store:PropertyVisitsStore){
  return async(c:RouteContext)=>{
-  const u=user(c); if(u.role!=='OWNER'&&u.role!=='ADMIN')throw new ApiError('forbidden','Owner access required.');
+  const u=user(c);
   const visits=await store.listOwnerVisits(u.id);
   return c.json({success:true,total:visits.length,visits});
  };
