@@ -185,12 +185,7 @@ constrained to OPEN, CONTACTED, and CLOSED. Both tables enforce cascading
 foreign keys to canonical users and properties and include the canonical
 tenant/sender, property, date, and status indexes.
 
-This is a schema-only compatibility slice. Visit scheduling, owner approval,
-cancellation/completion transitions, notification delivery, enquiry creation
-and owner/admin status updates are not yet mounted in the Worker. Booking and
-Lease remain separate pending models; the Worker must not create a booking
-without an approved rental visit or port the booking/payment state machine
-without explicit handling for D1 atomicity and currency paise mappings.
+Visit scheduling, owner approval, cancellation/completion transitions, and participant query/update APIs are now mounted as separate authenticated slices. Property Enquiry APIs are also mounted: `POST /property-enquiries`, `GET /property-enquiries/mine`, `GET /property-enquiries/owner`, and `PATCH /property-enquiries/:id/status`. Enquiries are gated by `PROPERTY_MARKETPLACE_ENABLED=true`, exclude RENT and self-enquiries, require a verified/available listing and a 5–2000 character message, and permit only the listing owner or ADMIN to update OPEN/CONTACTED/CLOSED status. The create route is limited to five requests per minute. The D1 table and Prisma model were added in migration 0022. Synthetic CI covers the feature flag, validation, participant scopes, and status permissions. Notification delivery and Booking/Lease remain separate pending slices; the Worker must not create a booking without an approved rental visit or port the booking/payment state machine without explicit handling for D1 atomicity and currency paise mappings.
 
 
 ## Property visit lifecycle API
