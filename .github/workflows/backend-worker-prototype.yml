@@ -1021,6 +1021,16 @@ jobs:
           grep -q '"pendingListClearedAfterReject":true' /tmp/owner-request-admin-routes.json
           grep -q '"duplicateReviewRejected":true' /tmp/owner-request-admin-routes.json
           grep -q '"nonAdminReviewRejected":true' /tmp/owner-request-admin-routes.json
+          create_property_status=$(curl --silent --show-error --output /tmp/create-property-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/create-property-route-test)
+          cat /tmp/create-property-route.json
+          test "$create_property_status" = "200"
+          grep -q '"status":"ok"' /tmp/create-property-route.json
+          grep -q '"draftCreated":true' /tmp/create-property-route.json
+          grep -q '"allSixCategoriesAccepted":true' /tmp/create-property-route.json
+          grep -q '"contradictoryFieldsRejected":true' /tmp/create-property-route.json
+          grep -q '"saleRequiresAskingPrice":true' /tmp/create-property-route.json
+          grep -q '"siteRequiresLandArea":true' /tmp/create-property-route.json
+          grep -q '"callerCannotSetOwnerOrPublishState":true' /tmp/create-property-route.json
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8787/not-a-route)" = "404"
 
           # A normal Worker start must not expose diagnostics or synthetic test routes.
@@ -1063,6 +1073,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-logout-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/request-owner-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/owner-request-admin-routes-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/create-property-route-test)" = "404"
           kill "$guard_worker_pid"
           cat /tmp/health.json
           cat /tmp/db-health.json
