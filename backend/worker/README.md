@@ -246,3 +246,8 @@ This is not yet a live push-delivery worker. D1 outbox claiming, per-device
 delivery processing, retries, invalid-token cleanup, and a scheduled trigger
 remain pending. Do not infer that FCM delivery is active from the presence of
 the transport module.
+
+
+## Scheduled D1 notification delivery
+
+The D1 outbox processor now claims due events with conditional SQL updates and two-minute leases, creates per-device delivery rows, checks user push preferences, records successful sends, retries transient failures with capped exponential backoff, removes confirmed unregistered tokens, and reconciles event terminal states. A one-minute scheduled trigger is configured. The scheduled handler deliberately does nothing until `FIREBASE_SERVICE_ACCOUNT_JSON` is configured as a Worker secret; it never claims outbox rows without credentials. Local D1 integration tests exercise successful delivery, preference opt-out, retry recovery, invalid-token cleanup, concurrent event claims, and normal-mode diagnostic isolation. This remains prototype code and has not been deployed or given live credentials.
