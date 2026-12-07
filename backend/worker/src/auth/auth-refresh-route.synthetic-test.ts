@@ -119,7 +119,7 @@ export async function runAuthRefreshRouteSyntheticTests(): Promise<Record<string
       matched.user.id + ':' + matched.user.email,
     exactPreparedHashPassedToConsume: consumedHash === '$2b$10$' + 'b'.repeat(53),
     validRequestVerifiedAndLookedUpOnce: verifyCalls === 2 && lookupCalls === 2,
-    losingCasReturnsUnauthorized: loser.status === 401 && loserBody.status === 'unauthorized',
+    losingCasReturnsUnauthorized: loser.status === 401 && (loserBody.error as Record<string, unknown> | undefined)?.code === 'unauthorized',
     losingCasReleasesNoCredentials: !('accessToken' in loserBody) && !('refreshToken' in loserBody),
     losingCasConsumesOnce: losingRaceConsumeCalls === 1,
     invalidJwtRejected: invalid.status === 401,
