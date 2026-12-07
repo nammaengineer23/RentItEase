@@ -14,6 +14,8 @@ export interface PropertyVisitsStore {
   listTenantVisits(tenantId:string|null):Promise<VisitView[]>;
   listOwnerVisits(ownerId:string):Promise<VisitView[]>;
   findVisitForParticipant(id:string):Promise<VisitView|null>;
+  updatePendingVisit(id:string,patch:{visitDate?:Date;notes?:string|null}):Promise<VisitView|null>;
+  deleteVisit(id:string):Promise<boolean>;
 }
 function user(c:RouteContext):Principal {
  const value=c.get('applicationUser');
@@ -71,5 +73,42 @@ export function createGetPropertyVisitHandler(store:PropertyVisitsStore){
   if(!visit)throw new ApiError('not_found','Visit not found.');
   authorized(visit,u);
   return c.json({success:true,data:visit});
+ };
+}
+
+export function createUpdatePropertyVisitHandler(store:PropertyVisitsStore){
+ return async(c:RouteContext)=>{
+  const u=user(c),id=c.req.param('id');
+  if(!id||id.length>128)throw new ApiError('not_found','Visit not found.');
+  const visit=await store.findVisitForParticipant(id);
+  if(!visit)throw new ApiError('not_found','Visit not found.');
+  authorized(visit,u);
+  if(visit.status!=='PENDING')throw new ApiError('bad_request','Only pending visits can be updated.');
+  let body:unknown;try{body=await c.req.json();}catch{throw new ApiError('bad_request','A valid JSON body is required.');}
+  if(!body||typeof body!=='object'||Array.isArray(body))throw new ApiError('bad_request','A valid request body is required.');
+  const b=body as Record<string,unknown>;
+  if(Object.keys(b).some(k=>!['propertyId','visitDate','notes'].includes(k)))throw new ApiError('bad_request','Unknown request fields are not allowed.');
+  const patch:{visitDate?:Date;notes?:string|null}={};
+  if(b.visitDate!==undefined){
+   if(typeof b.visitDate!=='string'||!/^\\d{4}-\\d{2}-\\d{2}T/.test(b.visitDate))throw new ApiError('bad_request','A valid ISO visitDate is required.');
+   const date=new Date(b.visitDate);if(!Number.isFinite(date.getTime())||date.getTime()<=Date.now())throw new ApiError('bad_request','Visit date must be in the future.');
+   patch.visitDate=date;
+  }
+  if(b.notes!==undefined){if(b.notes!==null&&(typeof b.notes!=='string'||b.notes.length>500))throw new ApiError('bad_request','Notes must be a string of at most 500 characters.');patch.notes=b.notes as string|null;}
+  if(!Object.keys(patch).length)throw new ApiError('bad_request','At least one visit field must be supplied.');
+  const updated=await store.updatePendingVisit(id,patch);
+  if(!updated)throw new ApiError('conflict','Visit status changed; refresh and try again.');
+  return c.json({success:true,message:'Visit updated successfully.',data:updated});
+ };
+}
+export function createDeletePropertyVisitHandler(store:PropertyVisitsStore){
+ return async(c:RouteContext)=>{
+  const u=user(c),id=c.req.param('id');
+  if(!id||id.length>128)throw new ApiError('not_found','Visit not found.');
+  const visit=await store.findVisitForParticipant(id);
+  if(!visit)throw new ApiError('not_found','Visit not found.');
+  authorized(visit,u);
+  if(!await store.deleteVisit(id))throw new ApiError('conflict','Visit changed; refresh and try again.');
+  return c.json({success:true,message:'Visit deleted successfully.'});
  };
 }
