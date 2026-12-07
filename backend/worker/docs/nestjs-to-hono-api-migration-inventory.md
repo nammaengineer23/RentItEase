@@ -229,3 +229,12 @@ The new D1 adapter is implemented but the public `POST /auth/login` route is not
 - Added synthetic coverage for the first/tenth/eleventh requests, IP and route isolation, window expiry, privacy, and storage failure.
 - Added a local-D1 integration probe for the actual SQLite upsert/returning behavior and CI assertions. Diagnostic probes remain behind `PROTOTYPE_TEST_MODE` and are checked as 404 in a normal Worker start.
 - **Not yet mounted on `POST /auth/login`**: the rate limiter must be wrapped around the route before the login handler is mounted. The D1 password-login adapter also still needs its canonical local-D1 integration test and the public route must retain NestJS response/error parity. No production rate-limit table or runtime has been changed.
+
+
+### Canonical D1 password-login repository integration (2026-12-07)
+
+- Added a local-D1 integration fixture for the canonical `User` and `RefreshToken` tables.
+- It creates a uniquely identified fixture user, verifies exact email and phone lookup, checks boolean normalization and password-hash retrieval for the password verifier, and removes the user with FK-cascade cleanup.
+- It invokes the actual D1 repository session creator using isolated test secrets, then verifies access/refresh JWT shape, safe user projection, persisted refresh session, bcrypt cost-10 hash verification (not raw token storage), creation timestamp, and seven-day expiry.
+- CI runs this probe only against its migrated local D1 database. The diagnostic endpoint remains unavailable unless `PROTOTYPE_TEST_MODE=true`.
+- **Still not a public login route**: this repository integration proves D1 lookup/session persistence but does not by itself prove the complete HTTP login contract, NestJS error/response parity, or route throttling under production load. The public route remains unmounted until those pieces are wired and tested together.
