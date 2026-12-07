@@ -13,6 +13,7 @@ export async function runApplicationRoleMiddlewareSyntheticTests() {
     });
     context.set('applicationIdentity', {
       userId: 'canonical-admin',
+      email: 'admin@example.invalid',
       issuedAt: 1,
       expiresAt: 2,
     });
@@ -27,6 +28,7 @@ export async function runApplicationRoleMiddlewareSyntheticTests() {
     });
     context.set('applicationIdentity', {
       userId: 'canonical-owner',
+      email: 'owner@example.invalid',
       issuedAt: 1,
       expiresAt: 2,
     });
@@ -49,6 +51,7 @@ export async function runApplicationRoleMiddlewareSyntheticTests() {
     });
     context.set('applicationIdentity', {
       userId: 'canonical-user',
+      email: 'user@example.invalid',
       issuedAt: 1,
       expiresAt: 2,
     });
