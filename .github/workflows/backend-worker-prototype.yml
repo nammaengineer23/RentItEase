@@ -116,7 +116,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npx wrangler dev --local --ip 127.0.0.1 --port 8787 --var PROTOTYPE_TEST_MODE:true > /tmp/rentitease-worker.log 2>&1 &
+          npx wrangler dev --local --ip 127.0.0.1 --port 8787 --var PROTOTYPE_TEST_MODE:true --var JWT_ACCESS_SECRET:local-ci-access-secret-32-bytes-minimum --var JWT_REFRESH_SECRET:local-ci-refresh-secret-32-bytes-minimum > /tmp/rentitease-worker.log 2>&1 &
           worker_pid=$!
           trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
           ready=0
@@ -765,6 +765,36 @@ jobs:
           grep -q '"realD1ExpiredChallengeNotConsumed":true' /tmp/auth-email-otp-d1.json
           grep -q '"realD1ExpiredChallengeRetainedForCleanup":true' /tmp/auth-email-otp-d1.json
           grep -q '"isolatedFixturesOnly":true' /tmp/auth-email-otp-d1.json
+          auth_verified_registration_status=$(curl --silent --show-error --output /tmp/auth-verified-registration.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-verified-registration-route-test)
+          cat /tmp/auth-verified-registration.json
+          test "$auth_verified_registration_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-verified-registration.json
+          grep -q '"phoneRequiresFirebaseProof":true' /tmp/auth-verified-registration.json
+          grep -q '"mismatchedFirebasePhoneRejected":true' /tmp/auth-verified-registration.json
+          grep -q '"verifiedRegistrationCreatesUserAndSession":true' /tmp/auth-verified-registration.json
+          grep -q '"phoneNumberNormalizedToIndiaE164":true' /tmp/auth-verified-registration.json
+          grep -q '"sessionOnlyCreatedAfterAllProofs":true' /tmp/auth-verified-registration.json
+          grep -q '"duplicateEmailRejected":true' /tmp/auth-verified-registration.json
+          grep -q '"duplicatePhoneRejected":true' /tmp/auth-verified-registration.json
+          grep -q '"emailProofBoundToNormalizedEmail":true' /tmp/auth-verified-registration.json
+          grep -q '"expiredEmailProofRejected":true' /tmp/auth-verified-registration.json
+          grep -q '"roleTamperingRejected":true' /tmp/auth-verified-registration.json
+          grep -q '"malformedJsonRejected":true' /tmp/auth-verified-registration.json
+          grep -q '"syntheticOnly":true' /tmp/auth-verified-registration.json
+          auth_verified_registration_d1_status=$(curl --silent --show-error --output /tmp/auth-verified-registration-d1.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-verified-registration-d1-test)
+          cat /tmp/auth-verified-registration-d1.json
+          test "$auth_verified_registration_d1_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-verified-registration-d1.json
+          grep -q '"realD1EmailInitiallyAvailable":true' /tmp/auth-verified-registration-d1.json
+          grep -q '"realD1PhoneInitiallyAvailable":true' /tmp/auth-verified-registration-d1.json
+          grep -q '"realD1UserCreated":true' /tmp/auth-verified-registration-d1.json
+          grep -q '"realD1PasswordStoredAsBcrypt":true' /tmp/auth-verified-registration-d1.json
+          grep -q '"realD1DefaultRoleAndActive":true' /tmp/auth-verified-registration-d1.json
+          grep -q '"realD1EmailUniquenessDetected":true' /tmp/auth-verified-registration-d1.json
+          grep -q '"realD1PhoneUniquenessDetected":true' /tmp/auth-verified-registration-d1.json
+          grep -q '"realD1RefreshSessionPersisted":true' /tmp/auth-verified-registration-d1.json
+          grep -q '"isolatedFixturesOnly":true' /tmp/auth-verified-registration-d1.json
+
 
 
           auth_rate_limit_synthetic_status=$(curl --silent --show-error --output /tmp/auth-rate-limit-synthetic.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-rate-limit-synthetic-test)
@@ -931,6 +961,8 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-login-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-email-otp-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-email-otp-d1-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-verified-registration-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-verified-registration-d1-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-email-otp-d1-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-rate-limit-synthetic-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-rate-limit-d1-test)" = "404"
