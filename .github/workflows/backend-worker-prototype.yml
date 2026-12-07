@@ -121,7 +121,7 @@ jobs:
           trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
           ready=0
           for attempt in $(seq 1 30); do
-            if curl --silent --fail http://127.0.0.1:8787/health > /tmp/health.json; then
+            if curl --silent --fail --dump-header /tmp/health.headers http://127.0.0.1:8787/health > /tmp/health.json; then
               ready=1
               break
             fi
@@ -133,6 +133,7 @@ jobs:
           fi
           grep -q '"status":"ok"' /tmp/health.json
           grep -q '"service":"rentitease-backend-worker-prototype"' /tmp/health.json
+          grep -Eiq '^X-Request-ID: [0-9a-f-]{36}' /tmp/health.headers
           curl --silent --show-error --fail http://127.0.0.1:8787/db/health > /tmp/db-health.json
           grep -q '"status":"ok"' /tmp/db-health.json
           grep -q '"database":"reachable"' /tmp/db-health.json
