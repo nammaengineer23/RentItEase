@@ -8,6 +8,10 @@ import { createFirebaseAuthMiddleware } from './auth/firebase-auth-middleware';
 import type { FirebaseAuthVariables } from './auth/firebase-auth-middleware';
 import { checkFirebaseAccountStatus, FirebaseAccountStatusUnavailableError } from './auth/firebase-account-status';
 import { verifyRentItEaseAccessToken } from './auth/application-access-jwt';
+import { verifyRentItEaseRefreshToken } from './auth/application-refresh-jwt';
+import { findCanonicalRefreshSession } from './auth/application-refresh-session';
+import { createAuthRefreshHandler } from './auth/auth-refresh-route';
+import { createRentItEaseTokenPair } from './auth/application-token-signing';
 import { runApplicationRefreshJwtSyntheticTests } from './auth/application-refresh-jwt.synthetic-test';
 import { runApplicationRefreshUserSyntheticTests } from './auth/application-refresh-user.synthetic-test';
 import { runApplicationRefreshSessionSyntheticTests } from './auth/application-refresh-session.synthetic-test';
@@ -80,6 +84,50 @@ app.use('/db/*', async (context, next) => {
     return context.json({ status: 'not_found' }, 404);
   }
   await next();
+});
+
+// Refresh-token rotation: validate the JWT, match its bcrypt-backed D1 session,
+ // then atomically replace that exact session before releasing new credentials.
+app.post('/auth/refresh', async (context) => {
+  const accessSecret = context.env.JWT_ACCESS_SECRET;
+  const refreshSecret = context.env.JWT_REFRESH_SECRET;
+  if (!accessSecret || !refreshSecret) {
+    return context.json({ status: 'unavailable' }, 503);
+  }
+
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try {
+    const handler = createAuthRefreshHandler(
+      (token) => verifyRentItEaseRefreshToken(token, { secret: refreshSecret }),
+      (identity, presentedToken, now) =>
+        findCanonicalRefreshSession(prisma as never, identity, presentedToken, now),
+      async (userId, email) => {
+        const tokens = await createRentItEaseTokenPair(
+          userId,
+          email,
+          accessSecret,
+          refreshSecret,
+        );
+        const replacementHash = await hashRefreshTokenForStorage(tokens.refreshToken);
+        return {
+          ...tokens,
+          replacementHash,
+          replacementExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        };
+      },
+      (matched, replacementHash, replacementExpiresAt, now) =>
+        consumeCanonicalRefreshSessionCas(
+          context.env.DB,
+          matched,
+          replacementHash,
+          replacementExpiresAt,
+          now,
+        ),
+    );
+    return await handler(context);
+  } finally {
+    await prisma.$disconnect();
+  }
 });
 
 app.get('/health', (context) => {
