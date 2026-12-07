@@ -743,6 +743,11 @@ jobs:
           grep -q '"expiredWindowReset":true' /tmp/auth-rate-limit-synthetic.json
           grep -q '"rawIpNotPersisted":true' /tmp/auth-rate-limit-synthetic.json
           grep -q '"storageFailurePropagates":true' /tmp/auth-rate-limit-synthetic.json
+          grep -q '"middlewareEnforcesEleventhRequest":true' /tmp/auth-rate-limit-synthetic.json
+          grep -q '"middlewareReturnsRetryAfter":true' /tmp/auth-rate-limit-synthetic.json
+          grep -q '"missingTrustedIpFailsClosed":true' /tmp/auth-rate-limit-synthetic.json
+          grep -q '"middlewareD1OutageFailsClosed":true' /tmp/auth-rate-limit-synthetic.json
+
           grep -q '"syntheticOnly":true' /tmp/auth-rate-limit-synthetic.json
 
           auth_rate_limit_d1_status=$(curl --silent --show-error --output /tmp/auth-rate-limit-d1.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-rate-limit-d1-test)
