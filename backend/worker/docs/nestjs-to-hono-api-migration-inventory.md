@@ -238,3 +238,13 @@ The new D1 adapter is implemented but the public `POST /auth/login` route is not
 - It invokes the actual D1 repository session creator using isolated test secrets, then verifies access/refresh JWT shape, safe user projection, persisted refresh session, bcrypt cost-10 hash verification (not raw token storage), creation timestamp, and seven-day expiry.
 - CI runs this probe only against its migrated local D1 database. The diagnostic endpoint remains unavailable unless `PROTOTYPE_TEST_MODE=true`.
 - The prototype `POST /auth/login` is now mounted with the D1 limiter and canonical D1 repository. The local-D1 integration probe exercises the actual HTTP handler for normalized email login, phone login, wrong-password rejection, safe NestJS-compatible response fields, and refresh-session creation only on successful credentials. Synthetic middleware tests separately cover the 11th request, `Retry-After`, missing trusted IP, and D1 failure. These tests are queued/running in CI and are not yet a production acceptance sign-off. The route is prototype code only; no production deployment or API/DNS cutover has occurred.
+
+
+### Public password login and refresh throttling update (2026-12-07)
+
+- Mounted `POST /auth/login` using the D1 canonical User/RefreshToken repository behind the persistent D1 rate-limit middleware (10 requests per 60 seconds per route/IP).
+- The HTTP response user projection now matches the NestJS login contract: `id`, `fullName`, `email`, `phone`, and `role` only. It does not expose `passwordHash`, `isActive`, or `photoUrl`.
+- The local-D1 integration probe now exercises email and phone login through the Hono handler, verifies invalid-password rejection, response shape, and that failed login does not create a refresh session.
+- Mounted the same persistent limiter on `POST /auth/refresh` with the existing NestJS policy of 20 requests per minute; route-specific limits are supported by the reusable middleware.
+- Synthetic tests cover both the 10/minute login and 20/minute refresh thresholds, trusted-IP absence, D1 outage fail-closed behavior, and Retry-After.
+- CI was triggered for these changes; the latest Worker prototype run has not yet reported a completed result. This is branch-only prototype work; no production deployment or data migration occurred.
