@@ -82,7 +82,7 @@ function sqlColumnsForTable(sql, table) {
   const escaped = table;
   const create = sql.match(new RegExp('CREATE\\s+TABLE\\s+"?' + escaped + '"?\\s*\\(([\\s\\S]*?)\\n\\);', "i"));
   assert.ok(create, "Missing CREATE TABLE statement for " + table);
-  return new Map(create[1].split("\n").flatMap((line) => {
+  const columns = new Map(create[1].split("\n").flatMap((line) => {
     const column = line.match(/^\s*"([^"]+)"\s+([A-Z]+)\b(.*)$/i);
     if (!column) return [];
     return [[column[1], {
@@ -92,6 +92,23 @@ function sqlColumnsForTable(sql, table) {
       defaultValue: column[3].match(/\bDEFAULT\s+('(?:''|[^'])*'|[^\s,]+)/i)?.[1] ?? null
     }]];
   }));
+  // Include additive D1 migrations so schema parity reflects the final catalog,
+  // not only the original CREATE TABLE statement.
+  const alterPattern = new RegExp(
+    'ALTER\\s+TABLE\\s+"?' + escaped + '"?\\s+ADD\\s+COLUMN\\s+"?([A-Za-z0-9_]+)"?\\s+([A-Z]+)\\b([^;]*);',
+    "gi"
+  );
+  for (const alter of sql.matchAll(alterPattern)) {
+    const name = alter[1];
+    assert.ok(!columns.has(name), "Duplicate D1 column migration for " + table + "." + name);
+    columns.set(name, {
+      type: alter[2].toUpperCase(),
+      optional: !/\\bNOT\\s+NULL\\b/i.test(alter[3]),
+      primaryKey: false,
+      defaultValue: alter[3].match(/\\bDEFAULT\\s+('(?:''|[^'])*'|[^\\s,]+)/i)?.[1] ?? null
+    });
+  }
+  return columns;
 }
 
 function expectedSqlType(prismaType, enumNames) {
