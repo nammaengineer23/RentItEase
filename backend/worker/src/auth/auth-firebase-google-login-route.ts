@@ -26,7 +26,6 @@ export function createFirebaseGoogleLoginHandler(repository:FirebaseGoogleLoginR
   const email=identity.email?.trim().toLowerCase();
   if(!identity.uid||!email||identity.emailVerified!==true)throw new ApiError('unauthorized','A verified Google identity is required.');
   let account=await repository.findByFirebaseUid(identity.uid);
-  let created=false;
   if(!account){
    const matches=await repository.findByEmail(email);
    if(matches.length>1)throw new ApiError('conflict','Multiple RentItEase accounts use this email. Contact support before linking Google sign-in.');
@@ -39,7 +38,6 @@ export function createFirebaseGoogleLoginHandler(repository:FirebaseGoogleLoginR
     if(!input.createAccount)throw new ApiError('unauthorized','No RentItEase account exists for this Google account. Create an account to continue.');
     try{
      account=await repository.createGoogleAccount({uid:identity.uid,email,fullName:identity.displayName??'RentItEase User',photoUrl:identity.picture??null});
-     created=true;
     }catch{ 
      const raced=await repository.findByFirebaseUid(identity.uid);
      if(!raced)throw new ApiError('conflict','A RentItEase account with this email already exists. Sign in to that account before linking Google.');
@@ -49,6 +47,6 @@ export function createFirebaseGoogleLoginHandler(repository:FirebaseGoogleLoginR
   }
   if(!account||!account.isActive)throw new ApiError('unauthorized','Your account has been deactivated.');
   const session=await repository.createSession(account);
-  return context.json({success:true,message:'Login successful.',user:{id:session.user.id,fullName:session.user.fullName,email:session.user.email,phone:session.user.phone,role:session.user.role,photoUrl:resolvePublicProfilePhotoUrl(session.user.photoUrl)},accessToken:session.accessToken,refreshToken:session.refreshToken,createdAccount:created});
+  return context.json({success:true,message:'Login successful.',user:{id:session.user.id,fullName:session.user.fullName,email:session.user.email,phone:session.user.phone,role:session.user.role,photoUrl:resolvePublicProfilePhotoUrl(session.user.photoUrl)},accessToken:session.accessToken,refreshToken:session.refreshToken});
  };
 }
