@@ -83,6 +83,7 @@ import { createUpdatePropertyHandler } from './properties/update-property-route'
 import { createMyPropertiesHandler } from './properties/my-properties-route';
 import { createPublicPropertyListHandler } from './properties/public-property-list-route';
 import { createPublicPropertyDetailHandler, runPublicPropertyDetailSyntheticTests } from './properties/public-property-detail-route';
+import { createPublicPropertyHomeHandler, runPublicPropertyHomeSyntheticTests } from './properties/public-property-home-route';
 import { runPublicPropertyListSyntheticTests } from './properties/public-property-list-route.synthetic-test';
 import { runMyPropertiesSyntheticTests } from './properties/my-properties-route.synthetic-test';
 import { createDeletePropertyHandler } from './properties/delete-property-route';
@@ -453,6 +454,48 @@ app.get('/properties/my-properties',
     } finally { await prisma.$disconnect(); }
   },
 );
+
+// Home aggregation uses only public approved listings; favorites and reviews await their D1 model port.
+app.get('/properties/home', async (context) => {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try {
+    const publicWhere: Record<string, unknown> = {
+      isVerified: true, isAvailable: true, lifecycleStatus: 'PUBLISHED',
+      owner: { isActive: true, deletedAt: null },
+    };
+    const marketplaceEnabled = context.env.PROPERTY_MARKETPLACE_ENABLED === 'true';
+    return await createPublicPropertyHomeHandler({
+      featured: async () => prisma.property.findMany({
+        where: { ...publicWhere, transactionType: 'RENT' }, take: 10,
+        orderBy: { createdAt: 'desc' },
+        include: { owner: { select: { id: true, fullName: true } }, images: { orderBy: { displayOrder: 'asc' }, take: 1 },
+          amenities: { include: { amenity: true } } },
+      }) as never,
+      latest: async () => prisma.property.findMany({
+        where: { ...publicWhere, ...(marketplaceEnabled ? {} : { transactionType: 'RENT' }) }, take: 10,
+        orderBy: { createdAt: 'desc' },
+        include: { owner: { select: { id: true, fullName: true } }, images: { orderBy: { displayOrder: 'asc' }, take: 1 },
+          amenities: { include: { amenity: true } } },
+      }) as never,
+      popularLocalities: async () => prisma.property.groupBy({
+        by: ['city', 'locality'],
+        where: { ...publicWhere, ...(marketplaceEnabled ? {} : { transactionType: 'RENT' }) } as never,
+        _count: { id: true }, orderBy: { _count: { id: 'desc' } }, take: 10,
+      }) as never,
+    })(context);
+  } finally { await prisma.$disconnect(); }
+});
+
+app.post('/db/public-property-home-route-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runPublicPropertyHomeSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'public-property-home-route', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'unavailable', test: 'public-property-home-route', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
 
 // Public detail lookup intentionally returns only approved catalog entries; private owner drafts remain hidden.
 app.get('/properties/:id', async (context) => {
