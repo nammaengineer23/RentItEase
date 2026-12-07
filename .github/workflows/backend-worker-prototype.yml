@@ -319,6 +319,13 @@ jobs:
           grep -q '"status":"ok"' /tmp/property-media-upload.json
           grep -q '"ownerUploadUrlIssued":true' /tmp/property-media-upload.json
           grep -q '"objectKeyGeneratedAndPersistedServerSide":true' /tmp/property-media-upload.json
+          finalize_status=$(curl --silent --show-error --output /tmp/property-media-finalize.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/property-media-finalize-test)
+          cat /tmp/property-media-finalize.json
+          test "$finalize_status" = "200"
+          grep -q '"status":"ok"' /tmp/property-media-finalize.json
+          grep -q '"verifiedImageRegistered":true' /tmp/property-media-finalize.json
+          grep -q '"contentTypeAndByteSizePersisted":true' /tmp/property-media-finalize.json
+          grep -q '"originalVideoLifecycleRemainsSeparate":true' /tmp/property-media-finalize.json
           grep -q '"unrelatedOwnerDenied":true' /tmp/property-media-upload.json
           grep -q '"adminOriginalVideoSeparatePrefix":true' /tmp/property-media-upload.json
 
@@ -1285,6 +1292,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8788/db/notification-outbox-processor-d1-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/r2-presigner-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/property-media-upload-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/property-media-finalize-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8788/db/public-property-home-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/favorites-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/nearby-properties-route-test)" = "404"
