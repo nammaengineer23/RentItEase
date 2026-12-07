@@ -109,6 +109,9 @@ import { runPropertyVisitLifecycleSyntheticTests } from './property-visits/prope
 import { D1PropertyVisitsRepository } from './property-visits/property-visits.d1-repository';
 import { createDeletePropertyVisitHandler, createGetPropertyVisitHandler, createListPropertyVisitsHandler, createOwnerPropertyVisitsHandler, createPropertyVisitHandler, createUpdatePropertyVisitHandler } from './property-visits/property-visits-route';
 import { runPropertyVisitsSyntheticTests } from './property-visits/property-visits-route.synthetic-test';
+import { D1PropertyEnquiriesRepository } from './property-enquiries/property-enquiries.d1-repository';
+import { createListMyPropertyEnquiriesHandler, createListOwnerPropertyEnquiriesHandler, createPropertyEnquiryHandler, createUpdatePropertyEnquiryStatusHandler } from './property-enquiries/property-enquiries-route';
+import { runPropertyEnquiriesSyntheticTests } from './property-enquiries/property-enquiries-route.synthetic-test';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -530,6 +533,26 @@ app.post('/db/property-visits-route-test', async (context) => {
   const passed = Object.values(checks).every((value) => value === true);
   return context.json({ status: passed ? 'ok' : 'failed', test: 'property-visits-route', ...checks }, passed ? 200 : 500);
 });
+ 
+// Property enquiry APIs preserve the canonical marketplace feature gate and owner/admin authorization.
+async function withPropertyEnquiries(context: any, handler: (store: D1PropertyEnquiriesRepository) => (context: any) => Promise<Response>) {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try { return await handler(new D1PropertyEnquiriesRepository(prisma as never))(context); }
+  finally { await prisma.$disconnect(); }
+}
+app.post('/property-enquiries', propertyVisitAuth,
+  createAuthRateLimitMiddleware((context) => context.env.DB as never, '/property-enquiries', 5),
+  (context) => withPropertyEnquiries(context, createPropertyEnquiryHandler));
+app.get('/property-enquiries/mine', propertyVisitAuth, (context) => withPropertyEnquiries(context, createListMyPropertyEnquiriesHandler));
+app.get('/property-enquiries/owner', propertyVisitAuth, (context) => withPropertyEnquiries(context, createListOwnerPropertyEnquiriesHandler));
+app.patch('/property-enquiries/:id/status', propertyVisitAuth, (context) => withPropertyEnquiries(context, createUpdatePropertyEnquiryStatusHandler));
+app.post('/db/property-enquiries-route-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  const checks = await runPropertyEnquiriesSyntheticTests();
+  const passed = Object.values(checks).every((value) => value === true);
+  return context.json({ status: passed ? 'ok' : 'failed', test: 'property-enquiries-route', ...checks }, passed ? 200 : 500);
+});
+
 
 // Public catalog: only verified, available, PUBLISHED rows owned by active accounts are discoverable.
 app.get('/properties', async (context) => {
