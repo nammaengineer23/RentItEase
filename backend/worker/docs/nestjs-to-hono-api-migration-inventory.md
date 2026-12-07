@@ -373,3 +373,12 @@ The Worker prototype now mounts authenticated `PATCH /properties/:id` using the 
 - Synthetic tests cover owner reset, cross-owner denial, owner publication denial, unknown-field rejection, admin preservation of approval state, and amenity replacement. CI probes the test endpoint and verifies it is hidden in normal Worker mode.
 
 This is a compatibility slice, not full NestJS DTO parity: the Worker validator must continue to be expanded against all DTO constraints and integration behavior before staging acceptance. Property deletion, amenity-only update, owner listing, public reads, contact eligibility, and private R2 media remain outstanding. No production deploy or data migration occurred.
+
+
+## Owner property listing port — 2026-12-07
+
+The Worker prototype now mounts authenticated `GET /properties/my-properties`, scoped to the canonical authenticated user ID and ordered newest-first. It returns the owner's property records with owner details, ordered image metadata, amenities, favorites, reviews, and the NestJS-compatible average-rating/review-count summary.
+
+Security boundary: this endpoint deliberately strips legacy `imageUrl`, storage `publicId`, and private `surveyReference` values. It does not return a permanent public media URL or expose an R2 object key. Short-lived image URLs will be added only after the private R2 authorization/signing path is implemented.
+
+Synthetic coverage checks canonical owner scoping, returned listing count, review aggregation, private survey-reference removal, and legacy media URL/key withholding. CI verifies the test-only probe is inaccessible in normal Worker mode. Property deletion, dedicated amenity update, public discovery/detail, and media signing remain outstanding.
