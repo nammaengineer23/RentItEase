@@ -1164,6 +1164,22 @@ jobs:
           grep -q '"unrelatedUserCannotUpdateVisit":true' /tmp/property-visits-route.json
           grep -q '"pendingVisitCanBeUpdatedByParticipant":true' /tmp/property-visits-route.json
           grep -q '"authorizedParticipantCanDeleteVisit":true' /tmp/property-visits-route.json
+          property_enquiries_status=$(curl --silent --show-error --output /tmp/property-enquiries-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/property-enquiries-route-test)
+          cat /tmp/property-enquiries-route.json
+          test "$property_enquiries_status" = "200"
+          grep -q '"status":"ok"' /tmp/property-enquiries-route.json
+          grep -q '"enquiryCreatedForEligibleSaleListing":true' /tmp/property-enquiries-route.json
+          grep -q '"marketplaceFlagRequired":true' /tmp/property-enquiries-route.json
+          grep -q '"rentalListingRejected":true' /tmp/property-enquiries-route.json
+          grep -q '"ownListingEnquiryRejected":true' /tmp/property-enquiries-route.json
+          grep -q '"unverifiedListingRejected":true' /tmp/property-enquiries-route.json
+          grep -q '"shortMessageRejected":true' /tmp/property-enquiries-route.json
+          grep -q '"senderCanListOwnEnquiries":true' /tmp/property-enquiries-route.json
+          grep -q '"ownerInboxScopedToOwnedListings":true' /tmp/property-enquiries-route.json
+          grep -q '"unrelatedUserCannotUpdateStatus":true' /tmp/property-enquiries-route.json
+          grep -q '"ownerCanUpdateStatus":true' /tmp/property-enquiries-route.json
+          grep -q '"adminCanUpdateStatus":true' /tmp/property-enquiries-route.json
+          grep -q '"invalidStatusRejected":true' /tmp/property-enquiries-route.json
 
           public_home_response=$(curl --silent --show-error --output /tmp/public-property-home.json --write-out '%{http_code}' http://127.0.0.1:8787/properties/home)
           test "$public_home_response" = "200"
@@ -1196,6 +1212,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/record-property-view-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/property-visit-lifecycle-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/property-visits-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/property-enquiries-route-test)" = "404"
 
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/application-refresh-rotation-safety-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/request-id-middleware-test)" = "404"
