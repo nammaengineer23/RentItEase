@@ -1,3 +1,4 @@
+import { apiErrorHandler } from '../http/api-error';
 import { Hono } from 'hono';
 import bcrypt from 'bcryptjs';
 import { createApplicationJwtMiddleware } from './application-jwt-middleware';
@@ -14,6 +15,7 @@ export async function runAuthChangePasswordSyntheticTests(): Promise<Record<stri
   const sessions = new Map([['synthetic-user', 2]]);
   let commitCalls = 0;
   const app = new Hono<{ Bindings: TestBindings; Variables: import('./application-jwt-middleware').ApplicationJwtVariables }>();
+  app.onError(apiErrorHandler);
   app.use('/auth/change-password', createApplicationJwtMiddleware<TestBindings>({
     resolveUser: async (id) => id === account.id
       ? { id, fullName: 'Test', email: 'test@example.invalid', phone: null, photoUrl: null, role: 'USER' }
@@ -70,6 +72,7 @@ export async function runAuthChangePasswordSyntheticTests(): Promise<Record<stri
 
 async function createPasswordlessProbe(secret: string, now: number): Promise<Response> {
   const app = new Hono<{ Bindings: TestBindings; Variables: import('./application-jwt-middleware').ApplicationJwtVariables }>();
+  app.onError(apiErrorHandler);
   app.use('/probe', createApplicationJwtMiddleware<TestBindings>({
     resolveUser: async (id) => ({ id, fullName: 'Federated', email: 'federated@example.invalid', phone: null, photoUrl: null, role: 'USER' }),
   }));
