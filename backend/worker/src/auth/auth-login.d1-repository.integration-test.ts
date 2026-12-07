@@ -28,6 +28,7 @@ export async function runD1AuthLoginRepositoryIntegrationTests(
   const now = new Date('2026-12-07T00:00:00.000Z');
   const secret = 'local-worker-prototype-secret-32-bytes-minimum';
   const checks: Record<string, boolean> = {};
+  let sessionSequence = 0;
   try {
     const inserted = await db.prepare(
       'INSERT INTO "User" ("id", "fullName", "email", "phone", "role", "passwordHash", "isActive", "updatedAt", "photoUrl") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -41,7 +42,7 @@ export async function runD1AuthLoginRepositoryIntegrationTests(
       secret,
       secret,
       () => now,
-      () => `refresh-session-${suffix}`,
+      () => `refresh-session-${suffix}-${++sessionSequence}`,
     );
     const byEmail = await repository.findAccount(email);
     const byPhone = await repository.findAccount(phone);
@@ -58,11 +59,11 @@ export async function runD1AuthLoginRepositoryIntegrationTests(
       !('passwordHash' in session.user) && !('isActive' in session.user);
     const stored = await db.prepare(
       'SELECT "id", "userId", "hashedToken", "expiresAt", "createdAt" FROM "RefreshToken" WHERE "id" = ?',
-    ).bind(`refresh-session-${suffix}`).first<{
+    ).bind(`refresh-session-${suffix}-1`).first<{
       id: string; userId: string; hashedToken: string; expiresAt: string; createdAt: string;
     }>();
     checks.realD1RefreshSessionPersisted = stored?.userId === userId &&
-      stored.id === `refresh-session-${suffix}`;
+      stored.id === `refresh-session-${suffix}-1`;
     checks.realD1RefreshTokenBcryptHashOnly = Boolean(
       stored?.hashedToken && stored.hashedToken !== session.refreshToken &&
       await compareStoredRefreshToken(session.refreshToken, stored.hashedToken),
