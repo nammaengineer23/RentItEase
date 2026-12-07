@@ -1114,6 +1114,13 @@ jobs:
           grep -q '"allHomeSectionsQueried":true' /tmp/public-property-home-route.json
           grep -q '"mostFavoritedCountReturned":true' /tmp/public-property-home-route.json
           grep -q '"topRatedAverageAndSortReturned":true' /tmp/public-property-home-route.json
+          favorites_route_status=$(curl --silent --show-error --output /tmp/favorites-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/favorites-route-test)
+          cat /tmp/favorites-route.json
+          test "$favorites_route_status" = "200"
+          grep -q '"status":"ok"' /tmp/favorites-route.json
+          grep -q '"duplicateIsRejected":true' /tmp/favorites-route.json
+          grep -q '"listIsTenantScopedAndSafe":true' /tmp/favorites-route.json
+          grep -q '"removeDeletesOnlyResolvedFavorite":true' /tmp/favorites-route.json
           public_home_response=$(curl --silent --show-error --output /tmp/public-property-home.json --write-out '%{http_code}' http://127.0.0.1:8787/properties/home)
           test "$public_home_response" = "200"
           grep -q '"success":true' /tmp/public-property-home.json
@@ -1140,6 +1147,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8788/db/health)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8788/db/public-property-detail-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8788/db/public-property-home-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/favorites-route-test)" = "404"
 
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/application-refresh-rotation-safety-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/request-id-middleware-test)" = "404"
