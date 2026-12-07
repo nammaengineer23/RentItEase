@@ -919,7 +919,7 @@ app.post('/properties/:id/media/:uploadId/finalize',
               'INSERT INTO "PropertyImage" ("id", "objectKey", "isPrimary", "displayOrder", "propertyId", "createdAt", "section", "contentType", "byteSize") SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM "PropertyMediaUploadIntent" WHERE "id" = ? AND "status" = ?) AND NOT EXISTS (SELECT 1 FROM "PropertyImage" WHERE "objectKey" = ?)'
             ).bind(
               imageId, input.objectKey, input.isPrimary ? 1 : 0, input.displayOrder,
-              input.propertyId, completedAt, 'OTHER', 'image/webp', input.byteSize,
+              input.propertyId, completedAt, 'OTHER', input.contentType, input.byteSize,
               input.uploadId, 'COMPLETED', input.objectKey,
             ),
           ]);
