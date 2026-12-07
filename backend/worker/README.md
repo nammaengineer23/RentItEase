@@ -216,8 +216,8 @@ compare-and-set conflicts. The diagnostic endpoint is available only in
 `PROTOTYPE_TEST_MODE=true`; normal-mode CI verifies it returns 404.
 
 Creation/scheduling, tenant and owner visit lists, visit detail, pending-visit
-editing/deletion, and best-effort notifications are not yet ported. Those are
-the next visit API slices; booking/lease remain separate.
+editing, participant-authorized deletion, and best-effort notifications are
+separate API slices; booking/lease remain separate.
 
 
 ### Property visit booking and query APIs
@@ -231,4 +231,6 @@ The Worker prototype now mounts authenticated visit routes using canonical appli
 
 D1 migration `0023_unique_active_property_visit_slot.sql` adds a partial unique index for each property/time pair while the visit is PENDING or APPROVED, preventing simultaneous duplicate bookings. Rejected, cancelled, and completed visits release the slot. Creation and query handlers have synthetic authorization/validation tests; the CI probe is disabled in normal Worker mode.
 
-The current slice does not yet port visit update/delete or notification delivery. Production deployment and data migration remain gated.
+`PATCH /property-visits/:id` allows the tenant, property owner, or ADMIN to edit only PENDING visits (future date and notes); `propertyId` is accepted for DTO compatibility but is not reassigned. `DELETE /property-visits/:id` allows only a participant or ADMIN and removes the visit record. Both operations use canonical identity and D1-backed persistence. Synthetic tests and CI assertions cover authorization and update/delete behavior.
+
+Notification delivery remains outstanding. Production deployment and data migration remain gated.
