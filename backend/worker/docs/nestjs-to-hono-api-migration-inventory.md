@@ -60,7 +60,7 @@ Additional root-level concerns that also require explicit Worker equivalents:
 - `PATCH /auth/me`: application JWT protected profile update; updates the selected profile fields through Prisma.
 - `POST /auth/logout`: application JWT protected refresh-session revocation for the canonical user.
 - `POST /auth/change-password`: application JWT protected password change; bcrypt verification and D1 batch update/session revocation.
-- `POST /auth/reset-password`: public password reset using SHA-256 token digest lookup and D1 repository batch consumption/session revocation.
+- `POST /auth/reset-password`: public password reset using SHA-256 token digest lookup and D1 repository batch consumption/session revocation.\n- `POST /auth/refresh`: public refresh-token exchange; verifies NestJS-compatible HS256 refresh JWT, matches the bcrypt-backed D1 session for the canonical active user, then performs a conditional D1 compare-and-swap before releasing the replacement access/refresh pair.
 
 These are partial ports only. They still require endpoint-level parity review, staging acceptance, rate-limit/App Check review and end-to-end tests against the Flutter clients. `POST /auth/forgot-password` remains intentionally unmounted until a mail provider is selected and configured.
 
@@ -183,8 +183,17 @@ The route inventory above was initially written before the recent auth route wor
 | PATCH /auth/me | Mounted partial port | Authenticated profile update |
 | POST /auth/logout | Mounted partial port | Revokes canonical user's refresh sessions |
 | POST /auth/change-password | Mounted partial port | bcrypt verification; D1 password/session batch |
-| POST /auth/reset-password | Mounted partial port | SHA-256 token digest; D1 reset repository |
+| POST /auth/reset-password | Mounted partial port | SHA-256 token digest; D1 reset repository |\n| POST /auth/refresh | Mounted partial port | HS256 refresh JWT; bcrypt session match; conditional D1 CAS rotation |
 | POST /auth/forgot-password | Not mounted | Handler and D1 repository exist; mail sender not configured |
 | /db/* | Diagnostic only | Must return 404 unless PROTOTYPE_TEST_MODE=true |
 
 Do not count the remaining NestJS Auth routes (email OTP request/verify, phone OTP login, register, password login, Firebase login, refresh, profile photo) as ported. User and Property business APIs also remain unported as live Hono application routes. Diagnostic probes and schema migrations do not count as customer-facing endpoint parity.
+
+
+## Refresh-token rotation implementation — 2026-12-07
+
+The Worker now has a mounted `POST /auth/refresh` route. It preserves the NestJS token contract (HS256; 15-minute access JWT; seven-day refresh JWT), verifies refresh tokens with the refresh secret, resolves the subject against the canonical active/non-deleted D1 user, matches the presented token against the user's unexpired bcrypt-backed refresh-session rows, and conditionally replaces only the exact matched row. New credentials are withheld until the D1 compare-and-swap reports exactly one changed row.
+
+The Worker route uses the current database email when minting replacement credentials. A losing concurrent refresh receives an unauthorized response and no replacement pair. A D1 write error is allowed to propagate; it is not blindly retried and no replacement credentials are returned on an ambiguous outcome.
+
+This is still a partial port pending route-level tests, local-D1 CAS integration coverage, rate-limit parity (NestJS currently applies 20 requests per minute), staging tests against the Flutter client, and operational configuration review. It does not port registration/login/OTP/Firebase login, and it does not authorize production cutover.
