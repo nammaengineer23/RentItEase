@@ -121,6 +121,7 @@ import { runD1NotificationOutboxSyntheticTests } from './notifications/d1-notifi
 import { D1PushDevicesRepository } from './notifications/push-devices.d1-repository';
 import { createRegisterPushDeviceHandler, createUnregisterPushDeviceHandler } from './notifications/push-devices-route';
 import { runPushDevicesSyntheticTests } from './notifications/push-devices-route.synthetic-test';
+import { runFirebaseFcmHttpV1SyntheticTests } from './notifications/firebase-fcm-http-v1.synthetic-test';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -146,6 +147,8 @@ interface WorkerEnv {
   JWT_REFRESH_SECRET?: string;
   FIREBASE_PROJECT_ID?: string;
   FIREBASE_WEB_API_KEY?: string;
+  // JSON service-account credential is configured only as a Worker secret; never commit it.
+  FIREBASE_SERVICE_ACCOUNT_JSON?: string;
   PROPERTY_MARKETPLACE_ENABLED?: string;
   // Diagnostic and synthetic routes are disabled unless explicitly enabled for local CI.
   PROTOTYPE_TEST_MODE?: string;
@@ -587,8 +590,9 @@ app.delete('/notifications/:id', propertyVisitAuth, (context) => withNotificatio
 app.post('/db/notifications-route-test', async (context) => {
   if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
   const checks = await runNotificationsSyntheticTests();
-  const passed = Object.values(checks).every((value) => value === true);
-  return context.json({ status: passed ? 'ok' : 'failed', test: 'notifications-route', ...checks }, passed ? 200 : 500);
+  const fcmChecks = await runFirebaseFcmHttpV1SyntheticTests();
+  const passed = Object.values(checks).every((value) => value === true) && Object.values(fcmChecks).every((value) => value === true);
+  return context.json({ status: passed ? 'ok' : 'failed', test: 'notifications-route', ...checks, fcmHttpV1: fcmChecks }, passed ? 200 : 500);
 });
  
 // Push device registration is tied to the canonical user; no FCM send is performed by these routes.
