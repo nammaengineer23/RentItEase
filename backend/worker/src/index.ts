@@ -69,6 +69,9 @@ import { consumeCanonicalRefreshSessionCas } from './auth/application-refresh-se
 import { runApplicationRefreshRotationSyntheticTests } from './auth/application-refresh-rotation.synthetic-test';
 import { createRequestOwnerHandler } from './users/request-owner-route';
 import { runRequestOwnerSyntheticTests } from './users/request-owner-route.synthetic-test';
+import { createListOwnerRequestsHandler, createRejectOwnerRequestHandler } from './users/owner-request-admin-routes';
+import { runOwnerRequestAdminSyntheticTests } from './users/owner-request-admin-routes.synthetic-test';
+import { requireApplicationRoles } from './auth/application-role-middleware';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -265,6 +268,58 @@ app.patch('/users/request-owner',
     } finally { await prisma.$disconnect(); }
   },
 );
+
+// Admin-only owner-request review. OWNER capability is not granted here; property approval remains the capability gate.
+const adminOwnerRequestAuth = [
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try { return await resolveCanonicalApplicationUser(prisma, userId); }
+      finally { await prisma.$disconnect(); }
+    },
+  }),
+  requireApplicationRoles('ADMIN'),
+] as const;
+
+app.get('/users/owner-requests', ...adminOwnerRequestAuth, async (context) => {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try {
+    return await createListOwnerRequestsHandler({
+      listPending: () => prisma.user.findMany({
+        where: { ownerRequestStatus: 'PENDING' },
+        select: { id: true, fullName: true, email: true, phone: true, ownerRequestStatus: true, ownerRequestedAt: true },
+        orderBy: { ownerRequestedAt: 'asc' },
+      }),
+      findUser: async () => null,
+      rejectPending: async () => { throw new Error('Not used by list route'); },
+      recordRejection: async () => { throw new Error('Not used by list route'); },
+    })(context);
+  } finally { await prisma.$disconnect(); }
+});
+
+app.patch('/users/:id/owner-request/reject', ...adminOwnerRequestAuth, async (context) => {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try {
+    return await createRejectOwnerRequestHandler({
+      listPending: async () => [],
+      findUser: (id) => prisma.user.findUnique({ where: { id }, select: { id: true, role: true, ownerRequestStatus: true } }),
+      rejectPending: (id, reviewedAt) => prisma.user.update({
+        where: { id },
+        data: { ownerRequestStatus: 'REJECTED', ownerReviewedAt: reviewedAt },
+        select: { id: true, role: true, ownerRequestStatus: true, ownerReviewedAt: true },
+      }),
+      recordRejection: async (input) => {
+        await prisma.adminAuditLog.create({
+          data: {
+            adminId: input.adminId, action: 'OWNER_REQUEST_REJECT', resource: 'USER',
+            resourceId: input.userId, before: input.before as never, after: input.after as never,
+            ipAddress: input.ipAddress, device: input.device, reason: input.reason,
+          },
+        });
+      },
+    })(context);
+  } finally { await prisma.$disconnect(); }
+});
 
 // Authenticated profile endpoint; all identity and role fields come from the canonical D1 User row.
 app.get('/auth/me',
@@ -2858,6 +2913,16 @@ app.post('/db/request-owner-route-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'request-owner-route', ...checks }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'unavailable', test: 'request-owner-route', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+app.post('/db/owner-request-admin-routes-test', async (context) => {
+  try {
+    const checks = await runOwnerRequestAdminSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'owner-request-admin-routes', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'unavailable', test: 'owner-request-admin-routes', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
 
