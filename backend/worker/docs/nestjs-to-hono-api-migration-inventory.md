@@ -260,3 +260,14 @@ The new D1 adapter is implemented but the public `POST /auth/login` route is not
 - Added synthetic probes, local-D1 CI assertions, and checks that diagnostics return 404 when `PROTOTYPE_TEST_MODE` is not enabled.
 - **Public route mounting is intentionally blocked** until a Workers-compatible email delivery provider is selected and configured. The existing NestJS Nodemailer SMTP transport cannot be assumed to run unchanged in Workers. The sender remains an explicit adapter; no OTP is issued to the user until delivery is operational.
 - Registration itself and Firebase phone-OTP login remain separate follow-up ports. No switch to Google-only authentication is being made.
+
+
+### Verified registration port (2026-12-07)
+
+- Added a D1 repository for canonical `User` creation and persisted refresh-session creation. Passwords are bcrypt cost 10; role is explicitly `USER`; refresh tokens are stored only as bcrypt hashes with the existing seven-day expiry contract.
+- Added a provider-injected Hono handler matching NestJS `POST /auth/register`: it verifies the short-lived HS256 `SIGNUP_EMAIL` proof against `JWT_ACCESS_SECRET`, binds proof to the normalized email, optionally requires and verifies a Firebase phone ID token, compares its signed `phone_number` claim to the submitted number after the NestJS India-number normalization, rejects duplicate email/phone, and returns the existing registration response contract.
+- Extended the Firebase token verifier's identity projection to expose the signed `phone_number` claim after signature, issuer, audience, and time validation.
+- Added synthetic handler tests for invalid/expired/email-mismatched proof, missing or mismatched Firebase phone proof, duplicate email/phone, role tampering, and session creation only after successful proof checks.
+- Added local-D1 integration coverage for canonical User insertion, bcrypt password storage, USER/active defaults, unique email/phone lookup, and seven-day hashed refresh-session persistence. CI now runs both probes and verifies their diagnostic routes are unavailable without prototype test mode.
+- **Neither email OTP nor verified registration is publicly mounted yet.** Email OTP delivery still requires a selected Workers-compatible mail provider. The phone verifier is implemented using the existing strict Firebase Secure Token JWKS verifier, but must be exercised in staging with real Firebase test accounts before enabling the route.
+- Firebase phone-OTP login remains a separate pending endpoint; this change does not replace the existing authentication system with Google-only login.
