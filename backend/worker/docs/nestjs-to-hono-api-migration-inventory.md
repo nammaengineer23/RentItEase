@@ -197,3 +197,10 @@ The Worker now has a mounted `POST /auth/refresh` route. It preserves the NestJS
 The Worker route uses the current database email when minting replacement credentials. A losing concurrent refresh receives an unauthorized response and no replacement pair. A D1 write error is allowed to propagate; it is not blindly retried and no replacement credentials are returned on an ambiguous outcome.
 
 This is still a partial port pending route-level tests, local-D1 CAS integration coverage, rate-limit parity (NestJS currently applies 20 requests per minute), staging tests against the Flutter client, and operational configuration review. It does not port registration/login/OTP/Firebase login, and it does not authorize production cutover.
+
+
+## Refresh route test coverage — 2026-12-07
+
+Added a guarded Hono route-contract probe for `POST /auth/refresh` and CI assertions. It verifies the successful token-pair response, canonical D1 identity/email passed to token preparation, exact replacement hash passed to the CAS callback, invalid JWT rejection, strict input validation, losing-CAS unauthorized response with no credentials, and fail-closed propagation of a session lookup database failure. The existing local-D1 CAS probe separately exercises same-token concurrency, replay, independent sessions, expiry/account eligibility, logout ordering, and password-revocation ordering.
+
+These are prototype/synthetic and isolated local-D1 checks; they are not production or staging acceptance. The route still needs rate-limit parity (NestJS limit 20/minute), runtime-secret configuration, full client integration, and end-to-end staging acceptance.
