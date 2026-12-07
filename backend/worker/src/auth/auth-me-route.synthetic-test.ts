@@ -35,10 +35,10 @@ export async function runAuthMeSyntheticTests(): Promise<Record<string, boolean>
     exp: now + 300,
   }, secret);
   const deletedToken = await signApplicationJwtTestToken({
-    sub: 'synthetic-deleted', iat: now - 5, exp: now + 300,
+    sub: 'synthetic-deleted', email: 'deleted@example.invalid', iat: now - 5, exp: now + 300,
   }, secret);
   const failureToken = await signApplicationJwtTestToken({
-    sub: 'synthetic-db-failure', iat: now - 5, exp: now + 300,
+    sub: 'synthetic-db-failure', email: 'failure@example.invalid', iat: now - 5, exp: now + 300,
   }, secret);
 
   const success = await app.request('/auth/me', {
