@@ -53,7 +53,16 @@ export function createPropertyVisitHandler(store:PropertyVisitsStore){
   const propertyView=visit.property as {id?:string;title?:string;owner?:{id?:string}}|undefined;
   const tenantView=visit.tenant as {fullName?:string}|undefined;
   if(store.notify&&propertyView?.owner?.id){
-   void store.notify({userId:propertyView.owner.id,title:'New Visit Request',message:`+String.raw``${tenantView?.fullName||'A tenant'} requested a property visit.`,`+String.raw`pushBody:`${tenantView?.fullName||'A tenant'} requested a property visit for "${propertyView.title||'your property'}".`,type:'VISIT_REQUEST',data:{propertyId:visit.propertyId,visitId:visit.id}}).catch(()=>undefined);
+   const tenantName=tenantView?.fullName||'A tenant';
+   const propertyTitle=propertyView.title||'your property';
+   void store.notify({
+    userId:propertyView.owner.id,
+    title:'New Visit Request',
+    message:tenantName+' requested a property visit.',
+    pushBody:tenantName+' requested a property visit for "'+propertyTitle+'".',
+    type:'VISIT_REQUEST',
+    data:{propertyId:visit.propertyId,visitId:visit.id},
+   }).catch(()=>undefined);
   }
   return c.json({success:true,message:'Visit booked successfully.',data:visit},201);
  };
