@@ -505,7 +505,7 @@ const propertyVisitAuth = createApplicationJwtMiddleware<WorkerEnv>({
 async function withPropertyVisitLifecycle(context: any, handler: (store: D1PropertyVisitLifecycleRepository) => (context: any) => Promise<Response>) {
   const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
   try {
-    return await handler(new D1PropertyVisitLifecycleRepository(prisma as never))(context);
+    return await handler(new D1PropertyVisitLifecycleRepository(prisma as never, (input) => createD1NotificationOutbox(context.env.DB as never, input)))(context);
   } finally { await prisma.$disconnect(); }
 }
 app.patch('/property-visits/:id/approve', propertyVisitAuth, (context) =>
