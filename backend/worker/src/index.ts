@@ -13,6 +13,7 @@ import { findCanonicalRefreshSession } from './auth/application-refresh-session'
 import { createAuthRefreshHandler } from './auth/auth-refresh-route';
 import { runAuthLoginRouteSyntheticTests } from './auth/auth-login-route.synthetic-test';
 import { runAuthEmailOtpSyntheticTests } from './auth/auth-email-otp-route.synthetic-test';
+import { runD1EmailOtpIntegrationTests } from './auth/auth-email-otp.d1.integration-test';
 import { runAuthRateLimitSyntheticTests } from './auth/auth-rate-limit.d1.synthetic-test';
 import { runD1AuthRateLimitIntegrationTests } from './auth/auth-rate-limit.d1.integration-test';
 import { runD1AuthLoginRepositoryIntegrationTests } from './auth/auth-login.d1-repository.integration-test';
@@ -3057,6 +3058,15 @@ app.post('/db/application-refresh-session-test', async (context) => {
 });
 
 // Verifies that replacement tokens are released only after confirmed CAS success.
+app.post('/db/auth-email-otp-d1-test', async (context) => {
+  try {
+    const checks = await runD1EmailOtpIntegrationTests(context.env.DB as never);
+    return context.json({ status: 'ok', test: 'auth-email-otp-d1', ...checks, isolatedFixturesOnly: true });
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'auth-email-otp-d1', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
 app.post('/db/auth-email-otp-route-test', async (context) => {
   try {
     const checks = await runAuthEmailOtpSyntheticTests();
