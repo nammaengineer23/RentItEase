@@ -1,3 +1,4 @@
+import { apiErrorHandler } from '../http/api-error';
 import { Hono } from 'hono';
 import { createApplicationJwtMiddleware } from './application-jwt-middleware';
 import { authMeHandler } from './auth-me-route';
@@ -9,6 +10,7 @@ export async function runAuthMeSyntheticTests(): Promise<Record<string, boolean>
   const secret = 'synthetic-auth-me-secret-at-least-32-bytes';
   const now = Math.floor(Date.now() / 1000);
   const app = new Hono<{ Bindings: TestBindings; Variables: import('./application-jwt-middleware').ApplicationJwtVariables }>();
+  app.onError(apiErrorHandler);
   app.use('/auth/me', createApplicationJwtMiddleware<TestBindings>({
     resolveUser: async (id) => {
       if (id === 'synthetic-db-failure') throw new Error('synthetic database failure');
