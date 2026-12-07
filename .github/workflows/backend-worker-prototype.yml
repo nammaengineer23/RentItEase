@@ -762,6 +762,22 @@ jobs:
           grep -q '"realD1StoresDigestOnly":true' /tmp/auth-rate-limit-d1.json
           grep -q '"realD1PersistsCurrentWindow":true' /tmp/auth-rate-limit-d1.json
           grep -q '"isolatedFixturesOnly":true' /tmp/auth-rate-limit-d1.json
+          auth_login_repository_status=$(curl --silent --show-error --output /tmp/auth-login-repository-d1.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-login-repository-d1-test)
+          cat /tmp/auth-login-repository-d1.json
+          test "$auth_login_repository_status" = "200"
+          grep -q '"status":"ok"' /tmp/auth-login-repository-d1.json
+          grep -q '"realD1EmailLookup":true' /tmp/auth-login-repository-d1.json
+          grep -q '"realD1PhoneLookup":true' /tmp/auth-login-repository-d1.json
+          grep -q '"realD1PasswordHashPreservedForVerifier":true' /tmp/auth-login-repository-d1.json
+          grep -q '"realD1ActiveFlagNormalized":true' /tmp/auth-login-repository-d1.json
+          grep -q '"realD1AccessAndRefreshTokensIssued":true' /tmp/auth-login-repository-d1.json
+          grep -q '"realD1SafeUserProjection":true' /tmp/auth-login-repository-d1.json
+          grep -q '"realD1RefreshSessionPersisted":true' /tmp/auth-login-repository-d1.json
+          grep -q '"realD1RefreshTokenBcryptHashOnly":true' /tmp/auth-login-repository-d1.json
+          grep -q '"realD1SevenDaySessionExpiry":true' /tmp/auth-login-repository-d1.json
+          grep -q '"realD1SessionCreatedAt":true' /tmp/auth-login-repository-d1.json
+          grep -q '"isolatedFixturesOnly":true' /tmp/auth-login-repository-d1.json
+
 
 
           auth_refresh_route_status=$(curl --silent --show-error --output /tmp/auth-refresh-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-refresh-route-test)
@@ -870,6 +886,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-login-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-rate-limit-synthetic-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-rate-limit-d1-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-login-repository-d1-test)" = "404"
 
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-profile-update-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/auth-change-password-route-test)" = "404"
