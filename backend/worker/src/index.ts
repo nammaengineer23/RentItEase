@@ -107,7 +107,7 @@ import {
 } from './property-visits/property-visit-lifecycle-route';
 import { runPropertyVisitLifecycleSyntheticTests } from './property-visits/property-visit-lifecycle-route.synthetic-test';
 import { D1PropertyVisitsRepository } from './property-visits/property-visits.d1-repository';
-import { createGetPropertyVisitHandler, createListPropertyVisitsHandler, createOwnerPropertyVisitsHandler, createPropertyVisitHandler } from './property-visits/property-visits-route';
+import { createDeletePropertyVisitHandler, createGetPropertyVisitHandler, createListPropertyVisitsHandler, createOwnerPropertyVisitsHandler, createPropertyVisitHandler, createUpdatePropertyVisitHandler } from './property-visits/property-visits-route';
 import { runPropertyVisitsSyntheticTests } from './property-visits/property-visits-route.synthetic-test';
 
 interface D1PreparedStatement {
@@ -522,6 +522,8 @@ app.post('/property-visits', propertyVisitAuth, (context) => withPropertyVisits(
 app.get('/property-visits', propertyVisitAuth, (context) => withPropertyVisits(context, createListPropertyVisitsHandler));
 app.get('/property-visits/owner', propertyVisitAuth, (context) => withPropertyVisits(context, createOwnerPropertyVisitsHandler));
 app.get('/property-visits/:id', propertyVisitAuth, (context) => withPropertyVisits(context, createGetPropertyVisitHandler));
+app.patch('/property-visits/:id', propertyVisitAuth, (context) => withPropertyVisits(context, createUpdatePropertyVisitHandler));
+app.delete('/property-visits/:id', propertyVisitAuth, (context) => withPropertyVisits(context, createDeletePropertyVisitHandler));
 app.post('/db/property-visits-route-test', async (context) => {
   if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
   const checks = await runPropertyVisitsSyntheticTests();
