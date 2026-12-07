@@ -126,6 +126,8 @@ model User {
   propertyTermsAcceptances PropertyTermsAcceptance[]
   favorites             Favorite[]
   reviews               Review[]
+  tenantVisits          PropertyVisit[] @relation("TenantVisits")
+  propertyEnquiries     PropertyEnquiry[]
 }
 
 
@@ -379,6 +381,8 @@ model Property {
   termsAcceptances      PropertyTermsAcceptance[]
   favorites             Favorite[]
   reviews               Review[]
+  visits                PropertyVisit[]
+  enquiries             PropertyEnquiry[]
   images                PropertyImage[]
 
   @@index([dailyRentEnabled])
@@ -611,4 +615,54 @@ model Review {
   @@unique([userId, propertyId])
   @@index([propertyId])
   @@index([propertyId, createdAt])
+}
+
+
+// Canonical property visit workflow foundation. Route/state-machine port follows separately.
+enum VisitStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  COMPLETED
+}
+
+model PropertyVisit {
+  id         String      @id @default(cuid())
+  propertyId String
+  tenantId   String
+  visitDate  DateTime
+  status     VisitStatus @default(PENDING)
+  notes      String?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  property   Property    @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  tenant     User        @relation("TenantVisits", fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId])
+  @@index([tenantId])
+  @@index([visitDate])
+  @@index([tenantId, createdAt])
+  @@index([propertyId, visitDate, status])
+}
+
+enum PropertyEnquiryStatus {
+  OPEN
+  CONTACTED
+  CLOSED
+}
+
+model PropertyEnquiry {
+  id         String                @id @default(cuid())
+  propertyId String
+  senderId   String
+  message    String
+  status     PropertyEnquiryStatus @default(OPEN)
+  createdAt  DateTime              @default(now())
+  updatedAt  DateTime              @updatedAt
+  property   Property              @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  sender     User                  @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId, status, createdAt])
+  @@index([senderId, createdAt])
 }
