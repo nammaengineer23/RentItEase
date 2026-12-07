@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import { ApiError } from '../http/api-error';
 import { parseValidatedJson, type JsonValidator } from '../http/json-validation';
 import type { PhoneOtpLoginRepository } from './auth-phone-otp-login.d1-repository';
+import { resolvePublicProfilePhotoUrl } from './auth-me-route';
 import type { FirebasePhoneTokenVerifier } from './auth-verified-registration-route';
 
 interface PhoneOtpLoginInput { idToken: string }
@@ -35,7 +36,7 @@ export function createPhoneOtpLoginHandler(
     return context.json({
       success:true,
       message:'Login successful.',
-      user:{id:session.user.id,fullName:session.user.fullName,email:session.user.email,phone:session.user.phone,role:session.user.role},
+      user:{id:session.user.id,fullName:session.user.fullName,email:session.user.email,phone:session.user.phone,role:session.user.role,photoUrl:resolvePublicProfilePhotoUrl(session.user.photoUrl)},
       accessToken:session.accessToken,
       refreshToken:session.refreshToken,
     });
