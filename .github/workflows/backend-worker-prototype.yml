@@ -313,6 +313,14 @@ jobs:
           grep -q '"secretNotIncludedInUrl":"verified"' /tmp/r2-presigner.json
           grep -q '"signatureFormat":"verified"' /tmp/r2-presigner.json
           grep -q '"syntheticCredentialsOnly":true' /tmp/r2-presigner.json
+          media_upload_status=$(curl --silent --show-error --output /tmp/property-media-upload.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/property-media-upload-route-test)
+          cat /tmp/property-media-upload.json
+          test "$media_upload_status" = "200"
+          grep -q '"status":"ok"' /tmp/property-media-upload.json
+          grep -q '"ownerUploadUrlIssued":true' /tmp/property-media-upload.json
+          grep -q '"objectKeyGeneratedAndPersistedServerSide":true' /tmp/property-media-upload.json
+          grep -q '"unrelatedOwnerDenied":true' /tmp/property-media-upload.json
+          grep -q '"adminOriginalVideoSeparatePrefix":true' /tmp/property-media-upload.json
 
           firebase_token_status=$(curl --silent --show-error --output /tmp/firebase-id-token.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/firebase-id-token-test)
           cat /tmp/firebase-id-token.json
@@ -1276,6 +1284,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8788/db/public-property-detail-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8788/db/notification-outbox-processor-d1-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/r2-presigner-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/property-media-upload-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8788/db/public-property-home-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/favorites-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/nearby-properties-route-test)" = "404"
