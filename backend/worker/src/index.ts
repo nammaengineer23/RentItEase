@@ -80,6 +80,8 @@ import { runApprovePropertySyntheticTests } from './properties/approve-property-
 import { createAdminPropertyListHandler } from './properties/admin-property-list-route';
 import { runAdminPropertyListSyntheticTests } from './properties/admin-property-list-route.synthetic-test';
 import { createUpdatePropertyHandler } from './properties/update-property-route';
+import { createMyPropertiesHandler } from './properties/my-properties-route';
+import { runMyPropertiesSyntheticTests } from './properties/my-properties-route.synthetic-test';
 import { runUpdatePropertySyntheticTests } from './properties/update-property-route.synthetic-test';
 import { requireApplicationRoles } from './auth/application-role-middleware';
 
@@ -361,6 +363,34 @@ app.post('/properties',
             },
           });
         },
+      })(context);
+    } finally { await prisma.$disconnect(); }
+  },
+);
+
+// Private owner listing: media URLs/object keys are deliberately withheld until R2 authorization signing is wired.
+app.get('/properties/my-properties',
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try { return await resolveCanonicalApplicationUser(prisma, userId); }
+      finally { await prisma.$disconnect(); }
+    },
+  }),
+  async (context) => {
+    const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+    try {
+      return await createMyPropertiesHandler({
+        listByOwner: async (ownerId) => prisma.property.findMany({
+          where: { ownerId }, orderBy: { createdAt: 'desc' },
+          include: {
+            owner: { select: { id: true, fullName: true, email: true, phone: true } },
+            images: { orderBy: { displayOrder: 'asc' } },
+            amenities: { include: { amenity: true } },
+            favorites: true,
+            reviews: { include: { user: { select: { id: true, fullName: true } } } },
+          },
+        }) as Promise<Array<Record<string, unknown>>>,
       })(context);
     } finally { await prisma.$disconnect(); }
   },
@@ -3118,6 +3148,17 @@ app.post('/db/create-property-route-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'create-property-route', ...checks }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'unavailable', test: 'create-property-route', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+app.post('/db/my-properties-route-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runMyPropertiesSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'my-properties-route', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'unavailable', test: 'my-properties-route', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
 
