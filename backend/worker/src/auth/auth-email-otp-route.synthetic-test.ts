@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import bcrypt from 'bcryptjs';
 import { apiErrorHandler } from '../http/api-error';
 import { createRequestSignupEmailOtpHandler, createVerifySignupEmailOtpHandler } from './auth-email-otp-route';
 import { hashEmailOtp, type EmailOtpRepository, type EmailOtpChallenge } from './auth-email-otp.d1-repository';
@@ -47,10 +48,9 @@ export async function runAuthEmailOtpSyntheticTests(): Promise<Record<string, bo
   const requested = await post('/request', { email: ' PERSON@EXAMPLE.INVALID ' });
   const storedHash = challenge?.otpHash ?? '';
   const requestNormalized = requested.status === 200 && challenge?.target === 'person@example.invalid';
-  const bcryptStored = Boolean(storedHash && storedHash !== '123456' && await import('bcryptjs').then(m => m.default.compare('123456', storedHash)));
+  const bcryptStored = Boolean(storedHash && storedHash !== '123456' && await bcrypt.compare('123456', storedHash));
   const tenMinuteExpiry = challenge?.expiresAt.toISOString() === '2026-12-07T06:10:00.000Z';
   const emailDelivery = deliveries === 1 && deliveredCode === '123456';
-  const duplicateBeforeSend = await post('/request', { email: 'exists@example.invalid' });
   exists = true;
   const duplicateStatus = await post('/request', { email: 'exists@example.invalid' });
   const duplicateRejected = duplicateStatus.status === 409 && deliveries === 1;
