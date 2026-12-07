@@ -52,7 +52,7 @@ export async function runVerifiedRegistrationSyntheticTests(): Promise<Record<st
   const successful=await post({...base,phone:'9876543210',phoneIdToken:'valid-firebase-token'});
   const response=await successful.json() as {success?:boolean;message?:string;user?:Record<string,unknown>;accessToken?:string;refreshToken?:string};
   const registrationCreated=successful.status===200 && response.success===true && response.user?.email==='person@example.invalid' && response.user?.role==='USER' && Boolean(response.accessToken&&response.refreshToken);
-  const phoneNormalized=accounts[0]?.phone==='+919876543210';
+  const submittedPhoneStoredAsNestJsDoes=accounts[0]?.phone==='9876543210';
   const sessionOnlyAfterValid= sessionCreates===1 && firebaseCalls===2;
   const duplicateEmail=await post({...base});
   const duplicateEmailRejected=duplicateEmail.status===409 && sessionCreates===1;
@@ -70,7 +70,7 @@ export async function runVerifiedRegistrationSyntheticTests(): Promise<Record<st
     phoneRequiresFirebaseProof:phoneProofRequired,
     mismatchedFirebasePhoneRejected:mismatchedPhoneRejected,
     verifiedRegistrationCreatesUserAndSession:registrationCreated,
-    phoneNumberNormalizedToIndiaE164:phoneNormalized,
+    submittedPhoneStoredAsNestJsDoes,
     sessionOnlyCreatedAfterAllProofs:sessionOnlyAfterValid,
     duplicateEmailRejected:duplicateEmailRejected,
     duplicatePhoneRejected:duplicatePhoneRejected,
