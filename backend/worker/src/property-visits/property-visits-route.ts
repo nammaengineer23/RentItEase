@@ -105,7 +105,7 @@ export function createUpdatePropertyVisitHandler(store:PropertyVisitsStore){
   if(Object.keys(b).some(k=>!['propertyId','visitDate','notes'].includes(k)))throw new ApiError('bad_request','Unknown request fields are not allowed.');
   const patch:{visitDate?:Date;notes?:string|null}={};
   if(b.visitDate!==undefined){
-   if(typeof b.visitDate!=='string'||!/^\\d{4}-\\d{2}-\\d{2}T/.test(b.visitDate))throw new ApiError('bad_request','A valid ISO visitDate is required.');
+   if(typeof b.visitDate!=='string'||!/^\d{4}-\d{2}-\d{2}T/.test(b.visitDate))throw new ApiError('bad_request','A valid ISO visitDate is required.');
    const date=new Date(b.visitDate);if(!Number.isFinite(date.getTime())||date.getTime()<=Date.now())throw new ApiError('bad_request','Visit date must be in the future.');
    patch.visitDate=date;
   }
