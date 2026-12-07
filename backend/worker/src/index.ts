@@ -75,6 +75,8 @@ import { createPropertyDraftHandler } from './properties/create-property-route';
 import { runCreatePropertySyntheticTests } from './properties/create-property-route.synthetic-test';
 import { createSubmitPropertyHandler } from './properties/submit-property-route';
 import { runSubmitPropertySyntheticTests } from './properties/submit-property-route.synthetic-test';
+import { createApprovePropertyHandler } from './properties/approve-property-route';
+import { runApprovePropertySyntheticTests } from './properties/approve-property-route.synthetic-test';
 import { requireApplicationRoles } from './auth/application-role-middleware';
 
 interface D1PreparedStatement {
@@ -391,6 +393,66 @@ app.post('/properties/:id/submit',
         },
       })(context);
     } finally { await prisma.$disconnect(); }
+  },
+);
+
+// Admin approval is the only route that publishes a submitted property and grants OWNER capability.
+app.patch('/admin/properties/:id/approve', ...adminOwnerRequestAuth, async (context) => {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try {
+    return await createApprovePropertyHandler({
+      findProperty: (id) => prisma.property.findUnique({
+        where: { id },
+        select: { id: true, ownerId: true, title: true, transactionType: true, isVerified: true, isAvailable: true, lifecycleStatus: true },
+      }),
+      findOwner: (id) => prisma.user.findUnique({
+        where: { id },
+        select: { id: true, role: true, ownerRequestStatus: true, isActive: true, deletedAt: true },
+      }),
+      approveSubmitted: async (input) => {
+        const propertyUpdate = prisma.property.update({
+          where: { id: input.propertyId, lifecycleStatus: 'SUBMITTED', isVerified: false },
+          data: { isVerified: true, isAvailable: true, lifecycleStatus: 'PUBLISHED' },
+          select: { id: true, title: true, ownerId: true, isVerified: true, isAvailable: true, lifecycleStatus: true, transactionType: true },
+        });
+        const promoteOwner = (input.ownerBefore as {role:string;ownerRequestStatus:string}).role !== 'ADMIN';
+        const ownerNeedsPromotion = promoteOwner && (
+          (input.ownerBefore as {role:string;ownerRequestStatus:string}).role !== 'OWNER' ||
+          (input.ownerBefore as {role:string;ownerRequestStatus:string}).ownerRequestStatus !== 'APPROVED'
+        );
+        const statements = [
+          propertyUpdate,
+          ...(promoteOwner ? [prisma.user.update({
+            where: { id: input.ownerId },
+            data: { role: 'OWNER', ownerRequestStatus: 'APPROVED', ownerReviewedAt: input.approvedAt },
+            select: { id: true, role: true, ownerRequestStatus: true },
+          })] : []),
+          ...(ownerNeedsPromotion ? [prisma.adminAuditLog.create({
+            data: {
+              adminId: input.adminId, action: 'USER_ROLE_PROMOTION', resource: 'USER',
+              resourceId: input.ownerId, before: input.ownerBefore as never,
+              after: { id: input.ownerId, role: 'OWNER', ownerRequestStatus: 'APPROVED' },
+              ipAddress: context.req.header('CF-Connecting-IP') ?? null,
+              device: context.req.header('user-agent') ?? null,
+              reason: input.reason,
+            },
+          })] : []),
+          prisma.adminAuditLog.create({
+            data: {
+              adminId: input.adminId, action: 'PROPERTY_APPROVE', resource: 'PROPERTY',
+              resourceId: input.propertyId, before: input.before as never,
+              after: { isVerified: true, isAvailable: true, lifecycleStatus: 'PUBLISHED' },
+              ipAddress: context.req.header('CF-Connecting-IP') ?? null,
+              device: context.req.header('user-agent') ?? null,
+              reason: input.reason,
+            },
+          }),
+        ];
+        const results = await prisma.$transaction(statements as never);
+        return results[0];
+      },
+    })(context);
+  } finally { await prisma.$disconnect(); }
   },
 );
 
@@ -3006,6 +3068,16 @@ app.post('/db/submit-property-route-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'submit-property-route', ...checks }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'unavailable', test: 'submit-property-route', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+app.post('/db/approve-property-route-test', async (context) => {
+  try {
+    const checks = await runApprovePropertySyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'approve-property-route', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'unavailable', test: 'approve-property-route', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
 
