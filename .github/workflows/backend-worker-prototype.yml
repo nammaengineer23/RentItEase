@@ -1180,6 +1180,18 @@ jobs:
           grep -q '"ownerCanUpdateStatus":true' /tmp/property-enquiries-route.json
           grep -q '"adminCanUpdateStatus":true' /tmp/property-enquiries-route.json
           grep -q '"invalidStatusRejected":true' /tmp/property-enquiries-route.json
+          notification_outbox_status=$(curl --silent --show-error --output /tmp/notification-outbox-d1.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/notification-outbox-d1-test)
+          cat /tmp/notification-outbox-d1.json
+          test "$notification_outbox_status" = "200"
+          grep -q '"status":"ok"' /tmp/notification-outbox-d1.json
+          grep -q '"realD1OutboxCreatedWithPendingDefaults":true' /tmp/notification-outbox-d1.json
+          grep -q '"realD1OutboxLinksInAppNotification":true' /tmp/notification-outbox-d1.json
+          grep -q '"realD1PerDeviceDeliveryDefaults":true' /tmp/notification-outbox-d1.json
+          grep -q '"realD1IdempotencyKeyUnique":true' /tmp/notification-outbox-d1.json
+          grep -q '"realD1OneDeliveryPerDevice":true' /tmp/notification-outbox-d1.json
+          grep -q '"realD1OutboxStatusCheck":true' /tmp/notification-outbox-d1.json
+          grep -q '"realD1UserDeleteCascadesOutboxAndDelivery":true' /tmp/notification-outbox-d1.json
+          grep -q '"isolatedFixturesOnly":true' /tmp/notification-outbox-d1.json
 
           public_home_response=$(curl --silent --show-error --output /tmp/public-property-home.json --write-out '%{http_code}' http://127.0.0.1:8787/properties/home)
           test "$public_home_response" = "200"
@@ -1213,6 +1225,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/property-visit-lifecycle-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/property-visits-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/property-enquiries-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/notification-outbox-d1-test)" = "404"
 
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/application-refresh-rotation-safety-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/request-id-middleware-test)" = "404"
