@@ -359,3 +359,17 @@ This approval slice intentionally does not yet invoke the optional social-media 
 The Worker prototype now mounts `GET /admin/properties` behind the canonical JWT and ADMIN role middleware. It mirrors the NestJS admin list shape: property summary, owner identity, verification/availability/lifecycle state, primary image, and favorite/visit/review counts. Pending `SUBMITTED` records remain visible to admins while unavailable and unverified. A synthetic test covers visibility and non-admin denial; CI checks the test endpoint is hidden in normal mode.
 
 The existing NestJS properties service does not currently expose a dedicated property-rejection endpoint or a `REJECTED` lifecycle state. Its owner-edit path resets non-admin edits to `DRAFT`, clears verification/availability, and requires a fresh submission and review. The Worker migration will preserve this established correction-and-resubmit lifecycle rather than invent a new rejection state or endpoint.
+
+
+## Owner/admin property edit port — 2026-12-07
+
+The Worker prototype now mounts authenticated `PATCH /properties/:id` using the canonical application identity.
+
+- Owners can edit only their own property; admins can edit any property.
+- Owner edits always clear verification and availability and return lifecycle state to `DRAFT`, requiring a fresh submission and admin review.
+- An owner cannot set `isAvailable=true`; only an admin can change availability, and only for an already-verified property.
+- Amenity updates replace the property-amenity relation set in the same Prisma property update.
+- Category changes validate the new category's required sale/lease/site fields and clear category-specific fields that no longer apply.
+- Synthetic tests cover owner reset, cross-owner denial, owner publication denial, unknown-field rejection, admin preservation of approval state, and amenity replacement. CI probes the test endpoint and verifies it is hidden in normal Worker mode.
+
+This is a compatibility slice, not full NestJS DTO parity: the Worker validator must continue to be expanded against all DTO constraints and integration behavior before staging acceptance. Property deletion, amenity-only update, owner listing, public reads, contact eligibility, and private R2 media remain outstanding. No production deploy or data migration occurred.
