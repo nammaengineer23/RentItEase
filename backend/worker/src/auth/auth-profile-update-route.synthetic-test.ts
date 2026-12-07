@@ -1,3 +1,4 @@
+import { apiErrorHandler } from '../http/api-error';
 import { Hono } from 'hono';
 import { createApplicationJwtMiddleware } from './application-jwt-middleware';
 import { createAuthProfileUpdateHandler, validateProfileUpdate } from './auth-profile-update-route';
@@ -9,6 +10,7 @@ export async function runAuthProfileUpdateSyntheticTests(): Promise<Record<strin
   const secret = 'synthetic-profile-update-secret-at-least-32-bytes';
   const now = Math.floor(Date.now() / 1000);
   const app = new Hono<{ Bindings: TestBindings; Variables: import('./application-jwt-middleware').ApplicationJwtVariables }>();
+  app.onError(apiErrorHandler);
   const stored = new Map([['synthetic-user', {
     id: 'synthetic-user', fullName: 'Before Name', email: 'canonical@example.invalid',
     phone: null as string | null, photoUrl: 'profile-images/synthetic-user/avatar.webp',
@@ -47,6 +49,7 @@ export async function runAuthProfileUpdateSyntheticTests(): Promise<Record<strin
   const invalidName = await request({ fullName: '   ' });
   const unknownField = await request({ role: 'ADMIN' });
   const duplicateApp = new Hono<{ Bindings: TestBindings; Variables: import('./application-jwt-middleware').ApplicationJwtVariables }>();
+  duplicateApp.onError(apiErrorHandler);
   duplicateApp.use('/duplicate', createApplicationJwtMiddleware<TestBindings>({
     resolveUser: async (id) => stored.get(id) ?? null,
   }));
