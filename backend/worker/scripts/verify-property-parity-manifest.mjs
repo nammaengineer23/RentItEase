@@ -103,9 +103,9 @@ function sqlColumnsForTable(sql, table) {
     assert.ok(!columns.has(name), "Duplicate D1 column migration for " + table + "." + name);
     columns.set(name, {
       type: alter[2].toUpperCase(),
-      optional: !/\\bNOT\\s+NULL\\b/i.test(alter[3]),
+      optional: !/\bNOT\s+NULL\b/i.test(alter[3]),
       primaryKey: false,
-      defaultValue: alter[3].match(/\\bDEFAULT\\s+('(?:''|[^'])*'|[^\\s,]+)/i)?.[1] ?? null
+      defaultValue: alter[3].match(/\bDEFAULT\s+('(?:''|[^'])*'|[^\s,]+)/i)?.[1] ?? null
     });
   }
   return columns;
