@@ -461,6 +461,7 @@ jobs:
           grep -q '"missingBearerRejected":true' /tmp/auth-change-password-route.json
           grep -q '"invalidAttemptsDoNotCommit":true' /tmp/auth-change-password-route.json
           grep -q '"passwordlessAccountRejected":true' /tmp/auth-change-password-route.json
+          grep -q '"concurrentPasswordChangeReturnsConflict":true' /tmp/auth-change-password-route.json
           auth_logout_status=$(curl --silent --show-error --output /tmp/auth-logout-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/auth-logout-route-test)
           cat /tmp/auth-logout-route.json
           test "$auth_logout_status" = "200"
