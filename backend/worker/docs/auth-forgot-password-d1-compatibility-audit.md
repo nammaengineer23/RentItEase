@@ -72,3 +72,17 @@ There is also an inherent stale-email race: request A can persist token A, reque
 ## Evidence boundary
 
 Existing Worker routes test D1 SQL behavior against synthetic fixtures only. They are useful persistence probes, not end-to-end tests of the future D1 repository, mail delivery, or production authentication. No PostgreSQL schema, production database, live SMTP account, secret, route, or deployment is changed by this audit.
+
+## D1 repository implementation status (2026-12-07)
+
+The prototype now includes `src/auth/password-reset.d1-repository.ts`, a concrete adapter for the canonical tables from migration `0015`:
+
+- recipient lookup reads the canonical user's password hash and preserves the generic response for passwordless accounts;
+- token replacement uses one D1 batch for delete + digest insert;
+- token lookup enforces strict expiry (`expiresAt > now`);
+- token consumption batches the conditional password update, refresh-session deletion scoped through the still-present reset token, and token deletion;
+- the public `POST /auth/reset-password` handler now uses this repository rather than embedding SQL in the route.
+
+The adapter accepts only token digests. The raw token remains in the application handler and outbound reset link only. The route does not mount forgot-password: mail delivery is still unconfigured, and the D1 recipient/replacement adapter must not be mistaken for a complete user-facing reset-email flow.
+
+**Validation boundary:** the current change is covered by Worker TypeScript/bundle and existing synthetic handler checks when Actions completes. A dedicated local-D1 integration probe for this adapter (including rollback on replacement collision and one-winner concurrent consumption) remains required before treating persistence behavior as accepted. No production D1 database, live account, mail provider, secret, or deployment was changed.
