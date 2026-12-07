@@ -11,7 +11,7 @@ interface TestD1 { prepare(sql:string):Statement; }
 export async function runD1VerifiedRegistrationIntegrationTests(db:TestD1,accessSecret:string,refreshSecret:string):Promise<Record<string,boolean>> {
   const suffix=crypto.randomUUID();
   const email=`verified-registration-${suffix}@example.invalid`;
-  const phone=`+9198${String(Math.floor(Math.random()*100000000)).padStart(8,'0')}`;
+  const phone=`+9198${suffix.slice(0,8).replace(/[a-f]/g, digit => String('abcdef'.indexOf(digit)+4))}`;
   const now=new Date('2026-12-07T07:00:00.000Z');
   const repository=new D1VerifiedRegistrationRepository(db,accessSecret,refreshSecret,()=>now,()=>`verified-${suffix}`);
   const input:VerifiedRegistrationInput={fullName:'Verified Registration Fixture',email,phone,password:'Passw0rd!'};
