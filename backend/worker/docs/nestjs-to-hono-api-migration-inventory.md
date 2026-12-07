@@ -307,3 +307,18 @@ The first Users module slice is now mounted in the Worker:
 Important capability rule: the NestJS service deliberately refuses direct owner approval. The Worker preserves that rule: owner access is not granted by the owner-request endpoint; an admin must approve a submitted property before the owner capability transition. No approval endpoint is added here.
 
 The handlers use the canonical D1-backed application JWT principal and role middleware, not caller-supplied IDs or JWT role claims. Admin audit context uses Cloudflare's `CF-Connecting-IP` and the user-agent; it does not trust `X-Forwarded-For`. Synthetic route probes cover request lifecycle, duplicate requests, rejected-request retry, role denial, admin rejection, audit evidence, and diagnostic-route isolation. These are prototype checks, not staging acceptance.
+
+
+## Property draft creation port — 2026-12-07
+
+The Worker now mounts `POST /properties` as a partial application port.
+
+- Authentication is required; identity and role are resolved from the canonical D1-backed application JWT middleware.
+- Only `USER` and `OWNER` roles may create drafts. The owner ID is derived from the authenticated principal; caller-supplied owner IDs and lifecycle/publication fields are rejected as unknown fields.
+- New records are created with `isAvailable=false`, `isVerified=false`, and `lifecycleStatus=DRAFT`. Draft creation does not grant owner capability or publish a listing.
+- The input validator covers the six transaction categories (`RENT`, `LEASE`, `SALE`, `SITE_RENT`, `SITE_LEASE`, `SITE_SALE`), required sale asking price, lease term, site land area/unit, site rental price, category-specific contradictory fields, daily rent, and bounded amenity IDs.
+- The Prisma D1 write creates the property and nested amenity links, returning owner, amenity, review and image relations in the same broad shape as NestJS.
+
+The guarded synthetic route probe checks draft defaults, all six categories, contradictory-field rejection, required sale/site fields and caller control of owner/publication state. Normal Worker mode must return 404 for the diagnostic route.
+
+**Not yet ported:** property submission and terms acceptance, edits, delete, amenity update, my-properties, public discovery/home/nearby/detail, views/contact eligibility, AI suggestions, and private R2 media URL resolution. This is not full Properties parity or staging acceptance. In particular, media must remain private in R2 and signed only after the corresponding access check.
