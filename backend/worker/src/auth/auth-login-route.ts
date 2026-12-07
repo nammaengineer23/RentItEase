@@ -62,7 +62,13 @@ export function createAuthLoginHandler(
     return context.json({
       success: true,
       message: 'Login successful.',
-      user: session.user,
+      user: {
+        id: session.user.id,
+        fullName: session.user.fullName,
+        email: session.user.email,
+        phone: session.user.phone,
+        role: session.user.role,
+      },
       accessToken: session.accessToken,
       refreshToken: session.refreshToken,
     });
