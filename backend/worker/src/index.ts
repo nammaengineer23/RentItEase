@@ -2,6 +2,7 @@ import { PrismaD1 } from '@prisma/adapter-d1';
 import { PrismaClient } from './generated/prisma';
 import { Hono } from 'hono';
 import { createR2PresignedGetUrl } from './storage/r2-presigner';
+import { runR2PresignerSyntheticTests } from './storage/r2-presigner.synthetic-test';
 import { verifyFirebaseIdToken } from './auth/firebase-id-token';
 import { createFirebasePhoneTokenVerifier } from './auth/auth-verified-registration-route';
 import { D1FirebaseGoogleLoginRepository } from './auth/auth-firebase-google-login.d1-repository';
@@ -6544,6 +6545,27 @@ app.post('/db/property-graph-shadow-rebuild-test', async (context) => {
     for (const index of [...indexNames, ...shadowIndexNames]) {
       await db.prepare(`DROP INDEX IF EXISTS "${index}"`).run().catch(() => undefined);
     }
+  }
+});
+
+// Pure SigV4 tests use synthetic credentials and never contact an R2 account.
+app.post('/db/r2-presigner-test', async (context) => {
+  try {
+    await runR2PresignerSyntheticTests();
+    return context.json({
+      status: 'ok',
+      test: 'private-r2-presigner',
+      getUrlIsShortLivedAndScoped: true,
+      putUrlBindsContentType: true,
+      unsafeKeysAndInputsRejected: true,
+      syntheticCredentialsOnly: true,
+    });
+  } catch (error) {
+    return context.json({
+      status: 'failed',
+      test: 'private-r2-presigner',
+      reason: error instanceof Error ? error.message : 'unknown error',
+    }, 500);
   }
 });
 
