@@ -271,3 +271,14 @@ The new D1 adapter is implemented but the public `POST /auth/login` route is not
 - Added local-D1 integration coverage for canonical User insertion, bcrypt password storage, USER/active defaults, unique email/phone lookup, and seven-day hashed refresh-session persistence. CI now runs both probes and verifies their diagnostic routes are unavailable without prototype test mode.
 - **Neither email OTP nor verified registration is publicly mounted yet.** Email OTP delivery still requires a selected Workers-compatible mail provider. The phone verifier is implemented using the existing strict Firebase Secure Token JWKS verifier, but must be exercised in staging with real Firebase test accounts before enabling the route.
 - Firebase phone-OTP login remains a separate pending endpoint; this change does not replace the existing authentication system with Google-only login.
+
+
+### Firebase phone-OTP login port (2026-12-07)
+
+- Mounted `POST /auth/login/phone-otp` on the Worker prototype.
+- Verifies the Firebase Secure Token JWT against Google's RS256 JWKS with issuer, audience, subject, expiry, issued-at and authentication-time checks; the phone number is accepted only from the signed `phone_number` claim.
+- Resolves the verified phone against the canonical D1 `User` table using the same candidate formats as NestJS: normalized E.164, all digits, and last ten digits. Inactive accounts are excluded.
+- Creates the existing RentItEase access/refresh token pair and persists only the bcrypt-hashed refresh token with the seven-day expiry.
+- Applies the NestJS route limit of 10 requests per minute using the shared persistent D1 limiter. Diagnostics remain disabled unless `PROTOTYPE_TEST_MODE=true`.
+- Added synthetic route tests, an RSA/JWKS verifier probe, local-D1 lookup/session integration tests, and CI checks that all diagnostic endpoints return 404 in normal Worker mode.
+- The Firebase project ID must be configured as the Worker `FIREBASE_PROJECT_ID` variable before this route can authenticate real Firebase tokens. No production secret or identity configuration has been changed.
