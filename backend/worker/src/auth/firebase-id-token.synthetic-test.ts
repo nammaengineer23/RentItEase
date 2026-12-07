@@ -29,7 +29,9 @@ export async function runFirebaseIdTokenSyntheticTests():Promise<Record<string,b
   await verifyFirebaseIdToken(token,{projectId,fetcher,nowSeconds:now});
   const jwksCacheReused=jwksFetches===1;
   const wrongAudience=await verifyFirebaseIdToken(token,{projectId:'another-project',fetcher,nowSeconds:now}).then(()=>false).catch(()=>true);
-  const tampered=token.slice(0,-2)+(token.endsWith('AA')?'BB':'AA');
+  const tamperedParts=token.split('.');
+  tamperedParts[1]=encode({...claims,phone_number:'+919999999999'});
+  const tampered=tamperedParts.join('.');
   const invalidSignature=await verifyFirebaseIdToken(tampered,{projectId,fetcher,nowSeconds:now}).then(()=>false).catch(()=>true);
   return {validRs256PhoneClaimAccepted:validPhoneClaim,jwksCachedBetweenVerifications:jwksCacheReused,wrongAudienceRejected:wrongAudience,invalidSignatureRejected:invalidSignature};
 }
