@@ -3,6 +3,7 @@ import { PrismaClient } from './generated/prisma';
 import { Hono } from 'hono';
 import { createR2PresignedGetUrl } from './storage/r2-presigner';
 import { createPropertyMediaUploadHandler } from './storage/property-media-upload-route';
+import { createPropertyMediaFinalizeHandler } from './storage/property-media-finalize-route';
 import { runPropertyMediaUploadSyntheticTests } from './storage/property-media-upload-route.synthetic-test';
 import { runR2PresignerSyntheticTests } from './storage/r2-presigner.synthetic-test';
 import { verifyFirebaseIdToken } from './auth/firebase-id-token';
@@ -160,6 +161,7 @@ interface WorkerEnv {
   R2_BUCKET_NAME?: string;
   R2_ACCESS_KEY_ID?: string;
   R2_SECRET_ACCESS_KEY?: string;
+  R2_MEDIA_BUCKET?: { head(key: string): Promise<{ size: number; httpMetadata?: { contentType?: string } } | null> };
   // Diagnostic and synthetic routes are disabled unless explicitly enabled for local CI.
   PROTOTYPE_TEST_MODE?: string;
 }
@@ -877,6 +879,57 @@ app.post('/properties/:id/media/upload-url',
           endpoint: R2_S3_ENDPOINT, bucket: R2_BUCKET_NAME,
           accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY,
         },
+      })(context);
+    } finally { await prisma.$disconnect(); }
+  },
+);
+
+// Finalize an image only after a HEAD against the private R2 binding verifies its metadata.
+app.post('/properties/:id/media/:uploadId/finalize',
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try { return await resolveCanonicalApplicationUser(prisma, userId); }
+      finally { await prisma.$disconnect(); }
+    },
+  }),
+  async (context) => {
+    const bucket = context.env.R2_MEDIA_BUCKET;
+    if (!bucket) {
+      return context.json({ status: 'unavailable', message: 'Private R2 media bucket binding is not configured.' }, 503);
+    }
+    const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+    try {
+      return await createPropertyMediaFinalizeHandler({
+        findIntent: async (uploadId, propertyId) => prisma.propertyMediaUploadIntent.findFirst({
+          where: { id: uploadId, propertyId },
+          select: {
+            id: true, propertyId: true, ownerId: true, objectKey: true,
+            mediaKind: true, contentType: true, status: true, expiresAt: true,
+          },
+        }),
+        completeImage: async (input) => {
+          const imageId = crypto.randomUUID();
+          const completedAt = new Date().toISOString();
+          const results = await context.env.DB.batch([
+            context.env.DB.prepare(
+              'UPDATE "PropertyMediaUploadIntent" SET "status" = ?, "completedAt" = ?, "byteSize" = ? WHERE "id" = ? AND "propertyId" = ? AND "status" = ? AND "expiresAt" > ?'
+            ).bind('COMPLETED', completedAt, input.byteSize, input.uploadId, input.propertyId, 'PENDING', completedAt),
+            context.env.DB.prepare(
+              'INSERT INTO "PropertyImage" ("id", "objectKey", "isPrimary", "displayOrder", "propertyId", "createdAt", "section", "contentType", "byteSize") SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM "PropertyMediaUploadIntent" WHERE "id" = ? AND "status" = ?) AND NOT EXISTS (SELECT 1 FROM "PropertyImage" WHERE "objectKey" = ?)'
+            ).bind(
+              imageId, input.objectKey, input.isPrimary ? 1 : 0, input.displayOrder,
+              input.propertyId, completedAt, 'OTHER', 'image/webp', input.byteSize,
+              input.uploadId, 'COMPLETED', input.objectKey,
+            ),
+          ]);
+          if (results.length !== 2 || results[0].meta.changes !== 1 || results[1].meta.changes !== 1) {
+            throw new Error('Upload intent could not be atomically finalized.');
+          }
+          return { imageId };
+        },
+      }, {
+        headObject: (key) => bucket.head(key),
       })(context);
     } finally { await prisma.$disconnect(); }
   },
