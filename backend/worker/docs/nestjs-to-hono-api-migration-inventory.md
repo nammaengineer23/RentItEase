@@ -99,3 +99,67 @@ For each NestJS controller:
 ## Safety boundary
 
 This inventory does not authorize production deployment, DNS/API cutover, D1 production provisioning or migration, remote Firebase changes, production data mutation, or retirement of NestJS/PostgreSQL. Preserve the existing production backend and database until staging acceptance, rollback planning and explicit production approval are complete.
+
+
+## First-wave endpoint inventory: Auth, Users and Properties
+
+Routes below were read from the current NestJS controllers. All remain **unported as live Hono APIs** at this inventory revision.
+
+### Authentication — `AuthController` (`/auth`)
+
+| Method | Route | NestJS access / behavior notes |
+|---|---|---|
+| POST | `/auth/register/email-otp/request` | Public; throttled |
+| POST | `/auth/register/email-otp/verify` | Public; throttled |
+| POST | `/auth/login/phone-otp` | Public; Firebase phone proof; throttled |
+| POST | `/auth/register` | Public; throttled |
+| POST | `/auth/login` | Public; throttled |
+| POST | `/auth/firebase-login` | Public; Firebase login; throttled |
+| POST | `/auth/refresh` | Public refresh flow; throttled |
+| POST | `/auth/forgot-password` | Public; throttled |
+| POST | `/auth/reset-password` | Public; throttled |
+| GET | `/auth/me` | JWT protected |
+| POST | `/auth/me/photo` | JWT protected; throttled |
+| PATCH | `/auth/me` | JWT protected |
+| POST | `/auth/logout` | JWT protected |
+| POST | `/auth/change-password` | JWT protected |
+
+**Auth port acceptance:** preserve the existing email OTP, phone OTP, password login/register and Firebase login behavior unless an explicit product decision changes it. Preserve JWT/refresh semantics, logout revocation, bcrypt compatibility, generic password-reset responses, account eligibility, rate limits, App Check boundary and authenticated-principal ownership. Do not infer that the existing auth helper files already implement these endpoints.
+
+### Users — `UsersController` (`/users`)
+
+| Method | Route | NestJS access |
+|---|---|---|
+| PATCH | `/users/request-owner` | JWT protected |
+| GET | `/users/owner-requests` | JWT + ADMIN role |
+| PATCH | `/users/:id/owner-request/approve` | JWT + ADMIN role |
+| PATCH | `/users/:id/owner-request/reject` | JWT + ADMIN role |
+| GET | `/users/admin` | JWT + ADMIN role |
+
+**Users port acceptance:** preserve owner-request lifecycle, admin-only review, role transition rules, audit trail and prevention of caller-selected user impersonation.
+
+### Properties — `PropertiesController` (`/properties`)
+
+| Method | Route | NestJS access |
+|---|---|---|
+| POST | `/properties` | JWT; USER or OWNER |
+| POST | `/properties/ai-suggestion` | JWT; USER or OWNER; AI-specific and global throttling |
+| GET | `/properties` | Public/optional auth behavior to verify in service |
+| POST | `/properties/:id/submit` | JWT; USER or OWNER |
+| POST | `/properties/:id/amenities` | JWT protected |
+| GET | `/properties/my-properties` | JWT protected |
+| GET | `/properties/home` | Public |
+| GET | `/properties/nearby` | Public; throttled |
+| POST | `/properties/:id/view` | JWT protected |
+| GET | `/properties/:id/contact` | JWT protected; throttled |
+| GET | `/properties/:id` | Optional JWT |
+| PATCH | `/properties/:id` | JWT protected |
+| DELETE | `/properties/:id` | JWT protected |
+
+**Property port acceptance:** preserve six transaction categories, draft/submission/approval lifecycle, owner/admin authorization, public visibility rules, optional-auth behavior, property terms acceptance, amenity assignment, contact eligibility, image/media authorization, and search/nearby semantics. Confirm service-level guards and DTO validation before implementing routes; controller decorators alone do not fully define authorization.
+
+### Inventory caveats
+
+- This is a controller route inventory, not a full OpenAPI export. DTO schemas, response contracts, service predicates, nested routes, global guards and downstream integrations still need tracing.
+- Route counts and names should be regenerated if the NestJS controllers change.
+- A route is not considered ported until a matching Hono route, service/repository implementation, policy tests and staging end-to-end coverage exist.
