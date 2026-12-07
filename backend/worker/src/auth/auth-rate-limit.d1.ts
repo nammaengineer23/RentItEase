@@ -11,7 +11,7 @@ export interface AuthRateLimitResult {
   retryAfterSeconds: number;
 }
 const WINDOW_MS = 60_000;
-const LIMIT = 10;
+const DEFAULT_LIMIT = 10;
 
 async function digestKey(route: string, clientIp: string): Promise<string> {
   const bytes = new TextEncoder().encode(`${route}\u0000${clientIp}`);
@@ -28,8 +28,9 @@ export async function consumeAuthRateLimit(
   route: string,
   clientIp: string,
   nowMs = Date.now(),
+  limit = DEFAULT_LIMIT,
 ): Promise<AuthRateLimitResult> {
-  if (!route.trim() || !clientIp.trim() || !Number.isSafeInteger(nowMs) || nowMs < 0) {
+  if (!route.trim() || !clientIp.trim() || !Number.isSafeInteger(nowMs) || nowMs < 0 || !Number.isInteger(limit) || limit < 1) {
     throw new Error('Invalid authentication rate-limit input');
   }
   const key = await digestKey(route, clientIp);
@@ -47,13 +48,14 @@ export async function consumeAuthRateLimit(
     throw new Error('Authentication rate-limit storage returned an invalid result');
   }
   const retryAfterSeconds = Math.max(1, Math.ceil((row.windowStartedAt + WINDOW_MS - nowMs) / 1000));
-  return { allowed: row.requestCount <= LIMIT, count: row.requestCount, retryAfterSeconds };
+  return { allowed: row.requestCount <= limit, count: row.requestCount, retryAfterSeconds };
 }
 
 /** Enforces the fixed-window policy using only Cloudflare's trusted client-IP header. */
 export function createAuthRateLimitMiddleware(
   resolveDb: (context: import('hono').Context) => AuthRateLimitD1,
   route: string,
+  limit = DEFAULT_LIMIT,
 ): import('hono').MiddlewareHandler {
   return async (context, next) => {
     const clientIp = context.req.header('CF-Connecting-IP')?.trim();
@@ -65,7 +67,7 @@ export function createAuthRateLimitMiddleware(
     }
     let result: AuthRateLimitResult;
     try {
-      result = await consumeAuthRateLimit(resolveDb(context), route, clientIp);
+      result = await consumeAuthRateLimit(resolveDb(context), route, clientIp, Date.now(), limit);
     } catch {
       // Never bypass authentication throttling when D1 is unavailable.
       return context.json({
