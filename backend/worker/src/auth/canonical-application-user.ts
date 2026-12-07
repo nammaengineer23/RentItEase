@@ -2,6 +2,8 @@ export interface CanonicalApplicationUser {
   id: string;
   fullName: string;
   email: string;
+  phone: string | null;
+  photoUrl: string | null;
   role: 'USER' | 'OWNER' | 'ADMIN';
 }
 
@@ -13,6 +15,8 @@ export interface ApplicationUserLookup {
         id: true;
         fullName: true;
         email: true;
+        phone: true;
+        photoUrl: true;
         role: true;
         isActive: true;
         deletedAt: true;
@@ -21,6 +25,8 @@ export interface ApplicationUserLookup {
       id: string;
       fullName: string;
       email: string;
+      phone: string | null;
+      photoUrl: string | null;
       role: string;
       isActive: boolean;
       deletedAt: Date | null;
@@ -43,6 +49,8 @@ export async function resolveCanonicalApplicationUser(
       id: true,
       fullName: true,
       email: true,
+      phone: true,
+      photoUrl: true,
       role: true,
       isActive: true,
       deletedAt: true,
@@ -58,6 +66,8 @@ export async function resolveCanonicalApplicationUser(
     id: user.id,
     fullName: user.fullName,
     email: user.email,
+    phone: user.phone,
+    photoUrl: user.photoUrl,
     role: user.role,
   };
 }
