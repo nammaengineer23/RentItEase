@@ -282,3 +282,13 @@ The new D1 adapter is implemented but the public `POST /auth/login` route is not
 - Applies the NestJS route limit of 10 requests per minute using the shared persistent D1 limiter. Diagnostics remain disabled unless `PROTOTYPE_TEST_MODE=true`.
 - Added synthetic route tests, an RSA/JWKS verifier probe, local-D1 lookup/session integration tests, and CI checks that all diagnostic endpoints return 404 in normal Worker mode.
 - The Firebase project ID must be configured as the Worker `FIREBASE_PROJECT_ID` variable before this route can authenticate real Firebase tokens. No production secret or identity configuration has been changed.
+
+
+### Firebase Google login compatibility port (2026-12-07)
+
+- Mounted the existing optional `POST /auth/firebase-login` route; this does not make Google the only login method.
+- The Firebase Secure Token verifier now exposes the signed `firebase.sign_in_provider`, verified email, display name, and picture claims after signature, issuer, audience, and time validation.
+- The Hono handler accepts only `google.com` provider tokens with a verified email. It resolves immutable Firebase UID first, supports a one-time case-insensitive email link for a legacy account using a conditional `firebaseUid IS NULL` update, rejects ambiguous email matches and conflicting UID ownership, and only creates a new account when `createAccount: true`.
+- D1 repository creates the canonical USER account with Firebase UID and issues the existing RentItEase token pair with a bcrypt-hashed refresh session. Inactive and soft-deleted users are rejected. Existing password and phone OTP login remain available.
+- The route is rate limited at 10/minute. Added synthetic tests for provider rejection, verified-email requirement, UID login, legacy account linking, ambiguity/conflict handling, and explicit account creation; local-D1 probes cover UID lookup, case-insensitive email lookup, conditional linking, unique UID ownership, account creation, and refresh-session persistence.
+- CI checks the probes and confirms diagnostics are 404 when prototype test mode is off. Real Firebase Google-token staging acceptance and production configuration remain pending.
