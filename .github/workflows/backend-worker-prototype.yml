@@ -1051,6 +1051,13 @@ jobs:
           grep -q '"repeatApprovalRejected":true' /tmp/approve-property-route.json
           grep -q '"nonAdminDenied":true' /tmp/approve-property-route.json
           grep -q '"missingPropertyRejected":true' /tmp/approve-property-route.json
+          update_amenities_status=$(curl --silent --show-error --output /tmp/update-amenities-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/update-amenities-route-test)
+          cat /tmp/update-amenities-route.json
+          grep -q '"status":"ok"' /tmp/update-amenities-route.json
+          grep -q '"ownerReplace":true' /tmp/update-amenities-route.json
+          grep -q '"adminMustBeOwner":true' /tmp/update-amenities-route.json
+          grep -q '"emptyRejected":true' /tmp/update-amenities-route.json
+          grep -q '"unknownRejected":true' /tmp/update-amenities-route.json
           delete_property_status=$(curl --silent --show-error --output /tmp/delete-property-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/delete-property-route-test)
           cat /tmp/delete-property-route.json
           grep -q '"status":"ok"' /tmp/delete-property-route.json
@@ -1130,6 +1137,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/update-property-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/my-properties-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/delete-property-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/update-amenities-route-test)" = "404"
           kill "$guard_worker_pid"
           cat /tmp/health.json
           cat /tmp/db-health.json
