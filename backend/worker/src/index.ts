@@ -113,6 +113,9 @@ import { D1PropertyEnquiriesRepository } from './property-enquiries/property-enq
 import { createListMyPropertyEnquiriesHandler, createListOwnerPropertyEnquiriesHandler, createPropertyEnquiryHandler, createUpdatePropertyEnquiryStatusHandler } from './property-enquiries/property-enquiries-route';
 import { runPropertyEnquiriesSyntheticTests } from './property-enquiries/property-enquiries-route.synthetic-test';
 import { runNotificationOutboxD1IntegrationTests } from './notifications/notification-outbox.d1.integration-test';
+import { D1NotificationsRepository } from './notifications/notifications.d1-repository';
+import { createDeleteNotificationHandler, createListNotificationsHandler, createMarkAllNotificationsReadHandler, createMarkNotificationReadHandler, createUnreadNotificationCountHandler } from './notifications/notifications-route';
+import { runNotificationsSyntheticTests } from './notifications/notifications-route.synthetic-test';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -561,6 +564,25 @@ app.post('/db/notification-outbox-d1-test', async (context) => {
     return context.json({ status: 'failed', test: 'notification-outbox-d1', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
+ 
+// Authenticated in-app notifications; all reads and mutations are scoped to the canonical user.
+async function withNotifications(context: any, handler: (store: D1NotificationsRepository) => (context: any) => Promise<Response>) {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try { return await handler(new D1NotificationsRepository(prisma as never))(context); }
+  finally { await prisma.$disconnect(); }
+}
+app.get('/notifications/unread-count', propertyVisitAuth, (context) => withNotifications(context, createUnreadNotificationCountHandler));
+app.get('/notifications', propertyVisitAuth, (context) => withNotifications(context, createListNotificationsHandler));
+app.patch('/notifications/read-all', propertyVisitAuth, (context) => withNotifications(context, createMarkAllNotificationsReadHandler));
+app.patch('/notifications/:id/read', propertyVisitAuth, (context) => withNotifications(context, createMarkNotificationReadHandler));
+app.delete('/notifications/:id', propertyVisitAuth, (context) => withNotifications(context, createDeleteNotificationHandler));
+app.post('/db/notifications-route-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  const checks = await runNotificationsSyntheticTests();
+  const passed = Object.values(checks).every((value) => value === true);
+  return context.json({ status: passed ? 'ok' : 'failed', test: 'notifications-route', ...checks }, passed ? 200 : 500);
+});
+
 
 
 
