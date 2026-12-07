@@ -16,7 +16,7 @@ export function createMyPropertiesHandler(store:MyPropertiesStore){
     const {imageUrl: _imageUrl,publicId: _publicId,...safe}=image;
     return safe;
    }):[];
-   const {surveyReference: _surveyReference,...safeProperty}=property;
+   const {surveyReference: _surveyReference,videoPublicId: _videoPublicId,videoUrl: _videoUrl,...safeProperty}=property;
    return {...safeProperty,images,averageRating,totalReviews:reviews.length};
   });
   return context.json({success:true,total:data.length,data});
