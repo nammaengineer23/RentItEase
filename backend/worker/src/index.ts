@@ -11,6 +11,7 @@ import { verifyRentItEaseAccessToken } from './auth/application-access-jwt';
 import { verifyRentItEaseRefreshToken } from './auth/application-refresh-jwt';
 import { findCanonicalRefreshSession } from './auth/application-refresh-session';
 import { createAuthRefreshHandler } from './auth/auth-refresh-route';
+import { runAuthLoginRouteSyntheticTests } from './auth/auth-login-route.synthetic-test';
 import { runAuthRefreshRouteSyntheticTests } from './auth/auth-refresh-route.synthetic-test';
 import { createRentItEaseTokenPair } from './auth/application-token-signing';
 import { runApplicationRefreshJwtSyntheticTests } from './auth/application-refresh-jwt.synthetic-test';
@@ -3018,6 +3019,24 @@ app.post('/db/application-refresh-session-test', async (context) => {
 });
 
 // Verifies that replacement tokens are released only after confirmed CAS success.
+app.post('/db/auth-login-route-test', async (context) => {
+  try {
+    const checks = await runAuthLoginRouteSyntheticTests();
+    return context.json({
+      status: 'ok',
+      test: 'auth-login-route',
+      ...checks,
+      syntheticOnly: true,
+    });
+  } catch (error) {
+    return context.json({
+      status: 'failed',
+      test: 'auth-login-route',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 500);
+  }
+});
+
 app.post('/db/auth-refresh-route-test', async (context) => {
   try {
     const checks = await runAuthRefreshRouteSyntheticTests();
