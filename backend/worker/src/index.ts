@@ -20,6 +20,8 @@ import { apiErrorHandler } from './http/api-error';
 import { authMeHandler } from './auth/auth-me-route';
 import { createAuthProfileUpdateHandler } from './auth/auth-profile-update-route';
 import { createAuthChangePasswordHandler } from './auth/auth-change-password-route';
+import { createAuthResetPasswordHandler } from './auth/auth-reset-password-route';
+import { runAuthResetPasswordSyntheticTests } from './auth/auth-reset-password-route.synthetic-test';
 import { runAuthChangePasswordSyntheticTests } from './auth/auth-change-password-route.synthetic-test';
 import { runAuthMeSyntheticTests } from './auth/auth-me-route.synthetic-test';
 import { runAuthProfileUpdateSyntheticTests } from './auth/auth-profile-update-route.synthetic-test';
@@ -180,6 +182,36 @@ app.post('/auth/change-password',
     }
   },
 );
+
+// Public password reset: SHA-256 token lookup and atomic D1 password/token/session update.
+app.post('/auth/reset-password', async (context) => {
+  const now = new Date();
+  const handler = createAuthResetPasswordHandler(
+    async (tokenHash, at) => {
+      const row = await context.env.DB.prepare(
+        'SELECT id, userId, expiresAt FROM PasswordResetToken WHERE token = ? AND expiresAt > ? LIMIT 1',
+      ).bind(tokenHash, at.toISOString()).first<{ id: string; userId: string; expiresAt: string }>();
+      return row ? { id: row.id, userId: row.userId, expiresAt: new Date(row.expiresAt) } : null;
+    },
+    async ({ tokenHash, userId, newPasswordHash, now: at }) => {
+      const expiresAt = at.toISOString();
+      const results = await context.env.DB.batch([
+        context.env.DB.prepare(
+          'UPDATE "User" SET "passwordHash" = ?, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = ? AND EXISTS (SELECT 1 FROM "PasswordResetToken" WHERE "token" = ? AND "userId" = ? AND "expiresAt" > ?)',
+        ).bind(newPasswordHash, userId, tokenHash, userId, expiresAt),
+        context.env.DB.prepare(
+          'DELETE FROM "PasswordResetToken" WHERE "token" = ? AND "userId" = ? AND "expiresAt" > ?',
+        ).bind(tokenHash, userId, expiresAt),
+        context.env.DB.prepare(
+          'DELETE FROM "RefreshToken" WHERE "userId" = ? AND EXISTS (SELECT 1 FROM "User" WHERE "id" = ? AND "passwordHash" = ?)',
+        ).bind(userId, userId, newPasswordHash),
+      ]);
+      return (results[0]?.meta?.changes ?? 0) === 1
+        && (results[1]?.meta?.changes ?? 0) === 1;
+    },
+  );
+  return handler(context);
+});
 
 // Logout revokes every refresh session for the authenticated canonical account.
 app.post('/auth/logout',
@@ -2705,6 +2737,25 @@ app.post('/db/auth-change-password-route-test', async (context) => {
     return context.json({
       status: 'unavailable',
       test: 'auth-change-password-route',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 500);
+  }
+});
+
+// Exercises password-reset token hashing, validation, and single-use behavior using synthetic fixtures only.
+app.post('/db/auth-reset-password-route-test', async (context) => {
+  try {
+    const checks = await runAuthResetPasswordSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({
+      status: passed ? 'ok' : 'failed',
+      test: 'auth-reset-password-route',
+      ...checks,
+    }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'auth-reset-password-route',
       reason: error instanceof Error ? error.message : String(error),
     }, 500);
   }
