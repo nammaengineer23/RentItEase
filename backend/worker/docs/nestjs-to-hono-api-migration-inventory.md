@@ -23,7 +23,7 @@ The NestJS root module at `backend/src/app.module.ts` registers the following ap
 | Uploads | upload operations | Not ported |
 | Property Images | property image operations | Not ported |
 | Favorites | saved properties | Not ported |
-| Property Visits | visits and enquiries | Not ported |
+| Property Visits | booking, queries, transitions, update/delete | Partially ported; notifications and enquiries pending |
 | Notifications | in-app notifications | Not ported |
 | Reviews | property reviews | Not ported |
 | Settings | user settings | Not ported |
@@ -412,4 +412,4 @@ The visit transition routes are mounted behind canonical application JWT identit
 - `PATCH /property-visits/:id/complete` — owner/admin, APPROVED to COMPLETED
 - `PATCH /property-visits/:id/cancel` — tenant, owner, or admin; terminal states cannot be cancelled
 
-Transitions use conditional D1 updates to prevent stale concurrent writes. The synthetic route suite covers authorization, allowed transitions, terminal-state protection, missing records, and update races. Visit creation/scheduling, tenant history, owner inbox, detail, update/delete, and notifications remain outstanding. No production deployment or data migration occurred.
+Transitions use conditional D1 updates to prevent stale concurrent writes. The synthetic route suite covers authorization, allowed transitions, terminal-state protection, missing records, and update races. The Worker also mounts `POST /property-visits`, tenant/admin `GET /property-visits`, owner-scoped `GET /property-visits/owner`, participant-scoped `GET /property-visits/:id`, `PATCH /property-visits/:id` for PENDING visits, and participant-authorized `DELETE /property-visits/:id`. Booking validation, the 50/hour account guard, and the partial unique active-slot index are included. Synthetic tests and normal-mode diagnostic isolation are in CI. Best-effort notification delivery and the Property Enquiry API remain pending. No production deployment or data migration occurred.
