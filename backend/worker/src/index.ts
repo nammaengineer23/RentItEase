@@ -106,6 +106,9 @@ import {
   createCompletePropertyVisitHandler, createRejectPropertyVisitHandler,
 } from './property-visits/property-visit-lifecycle-route';
 import { runPropertyVisitLifecycleSyntheticTests } from './property-visits/property-visit-lifecycle-route.synthetic-test';
+import { D1PropertyVisitsRepository } from './property-visits/property-visits.d1-repository';
+import { createGetPropertyVisitHandler, createListPropertyVisitsHandler, createOwnerPropertyVisitsHandler, createPropertyVisitHandler } from './property-visits/property-visits-route';
+import { runPropertyVisitsSyntheticTests } from './property-visits/property-visits-route.synthetic-test';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -507,6 +510,23 @@ app.post('/db/property-visit-lifecycle-route-test', async (context) => {
   const checks = await runPropertyVisitLifecycleSyntheticTests();
   const passed = Object.values(checks).every((value) => value === true);
   return context.json({ status: passed ? 'ok' : 'failed', test: 'property-visit-lifecycle-route', ...checks }, passed ? 200 : 500);
+});
+
+// Property visit booking and participant-scoped history/details.
+async function withPropertyVisits(context: any, handler: (store: D1PropertyVisitsRepository) => (context: any) => Promise<Response>) {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try { return await handler(new D1PropertyVisitsRepository(prisma as never))(context); }
+  finally { await prisma.$disconnect(); }
+}
+app.post('/property-visits', propertyVisitAuth, (context) => withPropertyVisits(context, createPropertyVisitHandler));
+app.get('/property-visits', propertyVisitAuth, (context) => withPropertyVisits(context, createListPropertyVisitsHandler));
+app.get('/property-visits/owner', propertyVisitAuth, (context) => withPropertyVisits(context, createOwnerPropertyVisitsHandler));
+app.get('/property-visits/:id', propertyVisitAuth, (context) => withPropertyVisits(context, createGetPropertyVisitHandler));
+app.post('/db/property-visits-route-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  const checks = await runPropertyVisitsSyntheticTests();
+  const passed = Object.values(checks).every((value) => value === true);
+  return context.json({ status: passed ? 'ok' : 'failed', test: 'property-visits-route', ...checks }, passed ? 200 : 500);
 });
 
 // Public catalog: only verified, available, PUBLISHED rows owned by active accounts are discoverable.
