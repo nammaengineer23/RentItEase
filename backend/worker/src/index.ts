@@ -17,6 +17,8 @@ import type { ApplicationJwtVariables } from './auth/application-jwt-middleware'
 import { createRequestIdMiddleware } from './http/request-id-middleware';
 import type { RequestIdVariables } from './http/request-id-middleware';
 import { apiErrorHandler } from './http/api-error';
+import { authMeHandler } from './auth/auth-me-route';
+import { runAuthMeSyntheticTests } from './auth/auth-me-route.synthetic-test';
 import { signApplicationJwtTestToken } from './auth/application-jwt-middleware.synthetic-test';
 import { runApplicationJwtMiddlewareSyntheticTests } from './auth/application-jwt-middleware.synthetic-test';
 import { runApplicationRoleMiddlewareSyntheticTests } from './auth/application-role-middleware.synthetic-test';
@@ -74,6 +76,21 @@ app.get('/health', (context) => {
     service: 'rentitease-backend-worker-prototype',
   });
 });
+
+// Authenticated profile endpoint; all identity and role fields come from the canonical D1 User row.
+app.get('/auth/me',
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try {
+        return await resolveCanonicalApplicationUser(prisma, userId);
+      } finally {
+        await prisma.$disconnect();
+      }
+    },
+  }),
+  authMeHandler,
+);
 
 // Direct D1 binding probe, independent of Prisma.
 app.get('/db/health', async (context) => {
@@ -2535,6 +2552,25 @@ app.post('/db/application-jwt-middleware-test', async (context) => {
     return context.json({
       status: 'unavailable',
       test: 'application-jwt-middleware',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 500);
+  }
+});
+
+// Exercises GET /auth/me with synthetic JWTs and canonical-user fixtures only.
+app.post('/db/auth-me-route-test', async (context) => {
+  try {
+    const checks = await runAuthMeSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({
+      status: passed ? 'ok' : 'failed',
+      test: 'auth-me-route',
+      ...checks,
+    }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'auth-me-route',
       reason: error instanceof Error ? error.message : String(error),
     }, 500);
   }
