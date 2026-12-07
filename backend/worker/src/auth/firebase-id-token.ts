@@ -2,6 +2,7 @@ export interface FirebaseIdentity {
   uid: string;
   email?: string;
   emailVerified?: boolean;
+  phoneNumber?: string;
   issuedAt: number;
   authTime: number;
   expiresAt: number;
@@ -232,7 +233,8 @@ export async function verifyFirebaseIdToken(
   }
   if (
     (claims.email !== undefined && typeof claims.email !== 'string') ||
-    (claims.email_verified !== undefined && typeof claims.email_verified !== 'boolean')
+    (claims.email_verified !== undefined && typeof claims.email_verified !== 'boolean') ||
+    (claims.phone_number !== undefined && (typeof claims.phone_number !== 'string' || claims.phone_number.length > 32))
   ) {
     throw new Error('Firebase ID token optional claims are invalid');
   }
@@ -243,6 +245,7 @@ export async function verifyFirebaseIdToken(
     ...(typeof claims.email_verified === 'boolean'
       ? { emailVerified: claims.email_verified }
       : {}),
+    ...(typeof claims.phone_number === 'string' ? { phoneNumber: claims.phone_number } : {}),
     issuedAt: claims.iat,
     authTime: claims.auth_time,
     expiresAt: claims.exp,
