@@ -38,7 +38,6 @@ export async function runApplicationRoleMiddlewareSyntheticTests() {
   app.get('/owner/check', (context) => context.json({ role: context.get('applicationUser').role }));
 
   const adminAllowed = await app.request('/admin/check');
-  const ownerDenied = await app.request('/owner/check', {}, undefined);
   // Exercise USER denial using a separate canonical principal, not caller-supplied claims.
   const userApp = new Hono<{ Variables: ApplicationJwtVariables }>();
   userApp.use('/admin/*', async (context, next) => {
@@ -56,16 +55,18 @@ export async function runApplicationRoleMiddlewareSyntheticTests() {
     await next();
   });
   userApp.use('/admin/*', requireApplicationRoles('ADMIN'));
+  userApp.use('/owner/*', requireApplicationRoles('OWNER', 'ADMIN'));
   userApp.get('/admin/check', (context) => context.json({ ok: true }));
+  userApp.get('/owner/check', (context) => context.json({ ok: true }));
   const userDenied = await userApp.request('/admin/check');
+  const userOwnerDenied = await userApp.request('/owner/check');
   const ownerAllowed = await app.request('/owner/check');
 
   return {
     canonicalAdminAllowed: adminAllowed.status === 200,
     canonicalOwnerAllowed: ownerAllowed.status === 200,
-    canonicalUserDenied: userDenied.status === 403,
+    canonicalUserDenied: userDenied.status === 403 && userOwnerDenied.status === 403,
     denialHasStableError: (await userDenied.json() as { error?: string }).error === 'Insufficient permissions',
-    roleMiddlewareDoesNotGrantAccessByItself: ownerDenied.status === 200,
     syntheticOnly: true,
   };
 }
