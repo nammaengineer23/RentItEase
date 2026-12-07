@@ -107,7 +107,7 @@ export async function runD1AuthLoginRepositoryIntegrationTests(
     checks.realD1HttpOnlySuccessfulLoginsCreateSessions = sessionCount?.count === 3;
 
     if (Object.values(checks).some((value) => value !== true)) {
-      throw new Error('One or more real D1 password-login repository checks failed');
+      throw new Error(`One or more real D1 password-login repository checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => key).join(', ') || 'fixture or query setup failed'}`);
     }
     return checks;
   } finally {
