@@ -69,6 +69,24 @@ export async function runAuthRateLimitSyntheticTests(): Promise<Record<string, b
     headers: { 'CF-Connecting-IP': '203.0.113.21' },
   });
   assert(unavailable.status === 503, 'middleware fails closed on D1 outage');
+
+  db.fail = false;
+  const refreshApp = new Hono();
+  refreshApp.use('/refresh', createAuthRateLimitMiddleware(() => db, '/auth/refresh', 20));
+  refreshApp.post('/refresh', (context) => context.json({ status: 'ok' }));
+  let refreshAllowed = 0;
+  for (let i = 0; i < 20; i++) {
+    const response = await refreshApp.request('/refresh', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '203.0.113.22' },
+    });
+    if (response.status === 200) refreshAllowed++;
+  }
+  const refreshBlocked = await refreshApp.request('/refresh', {
+    method: 'POST',
+    headers: { 'CF-Connecting-IP': '203.0.113.22' },
+  });
+  assert(refreshAllowed === 20 && refreshBlocked.status === 429, 'refresh route permits 20 then blocks');
   return {
     firstRequestAllowed: true,
     tenthRequestAllowed: true,
@@ -82,5 +100,6 @@ export async function runAuthRateLimitSyntheticTests(): Promise<Record<string, b
     middlewareReturnsRetryAfter: true,
     missingTrustedIpFailsClosed: true,
     middlewareD1OutageFailsClosed: true,
+    refreshRouteTwentyPerMinute: true,
   };
 }
