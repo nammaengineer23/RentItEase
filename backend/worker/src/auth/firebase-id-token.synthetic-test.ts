@@ -18,7 +18,7 @@ export async function runFirebaseIdTokenSyntheticTests():Promise<Record<string,b
   const jwk={...exported,kid:'test-kid',alg:'RS256',use:'sig',kty:'RSA'};
   let jwksFetches=0;
   const fetcher=(async()=>{jwksFetches++;return new Response(JSON.stringify({keys:[jwk]}),{status:200,headers:{'content-type':'application/json','cache-control':'public, max-age=3600'}});}) as typeof fetch;
-  const claims={iss:`https://securetoken.google.com/${projectId}`,aud:projectId,sub:'firebase-test-uid',iat:now-60,auth_time:now-120,exp:now+300,phone_number:'+919876543210'};
+  const claims={iss:`https://securetoken.google.com/${projectId}`,aud:projectId,sub:'firebase-test-uid',iat:now-60,auth_time:now-120,exp:now+300,phone_number:'+919876543210',email:'google@example.invalid',email_verified:true,name:'Google Test',picture:'https://example.invalid/avatar.jpg',firebase:{sign_in_provider:'google.com'}};
   const head=encode({alg:'RS256',typ:'JWT',kid:'test-kid'});
   const body=encode(claims);
   const signingInput=head+'.'+body;
@@ -26,6 +26,7 @@ export async function runFirebaseIdTokenSyntheticTests():Promise<Record<string,b
   const token=signingInput+'.'+encodeBytes(new Uint8Array(signature));
   const identity=await verifyFirebaseIdToken(token,{projectId,fetcher,nowSeconds:now});
   const validPhoneClaim=identity.phoneNumber==='+919876543210'&&identity.uid==='firebase-test-uid';
+  const googleClaimsAccepted=identity.signInProvider==='google.com'&&identity.email==='google@example.invalid'&&identity.emailVerified===true&&identity.displayName==='Google Test'&&identity.picture==='https://example.invalid/avatar.jpg';
   await verifyFirebaseIdToken(token,{projectId,fetcher,nowSeconds:now});
   const jwksCacheReused=jwksFetches===1;
   const wrongAudience=await verifyFirebaseIdToken(token,{projectId:'another-project',fetcher,nowSeconds:now}).then(()=>false).catch(()=>true);
@@ -33,5 +34,5 @@ export async function runFirebaseIdTokenSyntheticTests():Promise<Record<string,b
   tamperedParts[1]=encode({...claims,phone_number:'+919999999999'});
   const tampered=tamperedParts.join('.');
   const invalidSignature=await verifyFirebaseIdToken(tampered,{projectId,fetcher,nowSeconds:now}).then(()=>false).catch(()=>true);
-  return {validRs256PhoneClaimAccepted:validPhoneClaim,jwksCachedBetweenVerifications:jwksCacheReused,wrongAudienceRejected:wrongAudience,invalidSignatureRejected:invalidSignature};
+  return {validRs256PhoneClaimAccepted:validPhoneClaim,googleIdentityClaimsAccepted:googleClaimsAccepted,jwksCachedBetweenVerifications:jwksCacheReused,wrongAudienceRejected:wrongAudience,invalidSignatureRejected:invalidSignature};
 }
