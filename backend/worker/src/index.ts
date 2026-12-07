@@ -122,6 +122,7 @@ import { D1PushDevicesRepository } from './notifications/push-devices.d1-reposit
 import { createRegisterPushDeviceHandler, createUnregisterPushDeviceHandler } from './notifications/push-devices-route';
 import { runPushDevicesSyntheticTests } from './notifications/push-devices-route.synthetic-test';
 import { runFirebaseFcmHttpV1SyntheticTests } from './notifications/firebase-fcm-http-v1.synthetic-test';
+import { runNotificationOutboxProcessorD1IntegrationTests } from './notifications/notification-outbox-processor.d1-integration-test';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -573,6 +574,20 @@ app.post('/db/notification-outbox-d1-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'notification-outbox-d1', ...checks, isolatedFixturesOnly: true }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'failed', test: 'notification-outbox-d1', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+app.post('/db/notification-outbox-processor-d1-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try {
+    const checks = await runNotificationOutboxProcessorD1IntegrationTests(context.env.DB as never, prisma as never);
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'notification-outbox-processor-d1', ...checks, isolatedFixturesOnly: true }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'notification-outbox-processor-d1', reason: error instanceof Error ? error.message : String(error), isolatedFixturesOnly: true }, 500);
+  } finally {
+    await prisma.$disconnect();
   }
 });
  
