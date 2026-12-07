@@ -1043,6 +1043,14 @@ jobs:
           grep -q '"ownerOnly":true' /tmp/submit-property-route.json
           grep -q '"draftOnly":true' /tmp/submit-property-route.json
           grep -q '"adminRejected":true' /tmp/submit-property-route.json
+          approve_property_status=$(curl --silent --show-error --output /tmp/approve-property-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/approve-property-route-test)
+          cat /tmp/approve-property-route.json
+          test "$approve_property_status" = "200"
+          grep -q '"status":"ok"' /tmp/approve-property-route.json
+          grep -q '"submittedPropertyPublishedAndOwnerPromoted":true' /tmp/approve-property-route.json
+          grep -q '"repeatApprovalRejected":true' /tmp/approve-property-route.json
+          grep -q '"nonAdminDenied":true' /tmp/approve-property-route.json
+          grep -q '"missingPropertyRejected":true' /tmp/approve-property-route.json
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8787/not-a-route)" = "404"
 
           # A normal Worker start must not expose diagnostics or synthetic test routes.
@@ -1087,6 +1095,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/owner-request-admin-routes-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/create-property-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/submit-property-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/approve-property-route-test)" = "404"
           kill "$guard_worker_pid"
           cat /tmp/health.json
           cat /tmp/db-health.json
