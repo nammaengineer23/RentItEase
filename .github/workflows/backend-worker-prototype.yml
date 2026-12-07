@@ -1106,6 +1106,16 @@ jobs:
           grep -q '"privateOrMissingPropertyIsHidden":true' /tmp/public-property-detail-route.json
           grep -q '"requestedIdPassedToStore":true' /tmp/public-property-detail-route.json
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8787/db/public-property-detail-route-test)" = "404"
+          public_property_home_status=$(curl --silent --show-error --output /tmp/public-property-home-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/public-property-home-route-test)
+          cat /tmp/public-property-home-route.json
+          test "$public_property_home_status" = "200"
+          grep -q '"status":"ok"' /tmp/public-property-home-route.json
+          grep -q '"featuredLatestAndLocalitiesReturned":true' /tmp/public-property-home-route.json
+          grep -q '"allHomeSectionsQueried":true' /tmp/public-property-home-route.json
+          public_home_response=$(curl --silent --show-error --output /tmp/public-property-home.json --write-out '%{http_code}' http://127.0.0.1:8787/properties/home)
+          test "$public_home_response" = "200"
+          grep -q '"success":true' /tmp/public-property-home.json
+
 
           public_catalog_status=$(curl --silent --show-error --output /tmp/public-catalog.json --write-out '%{http_code}' http://127.0.0.1:8787/properties)
           test "$public_catalog_status" = "200"
@@ -1127,6 +1137,7 @@ jobs:
           test "$guard_worker_ready" = "true"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8788/db/health)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8788/db/public-property-detail-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8788/db/public-property-home-route-test)" = "404"
 
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/application-refresh-rotation-safety-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/request-id-middleware-test)" = "404"
