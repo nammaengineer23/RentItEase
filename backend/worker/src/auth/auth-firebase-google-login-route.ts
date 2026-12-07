@@ -40,8 +40,11 @@ export function createFirebaseGoogleLoginHandler(repository:FirebaseGoogleLoginR
      account=await repository.createGoogleAccount({uid:identity.uid,email,fullName:identity.displayName??'RentItEase User',photoUrl:identity.picture??null});
     }catch{ 
      const raced=await repository.findByFirebaseUid(identity.uid);
-     if(!raced)throw new ApiError('conflict','A RentItEase account with this email already exists. Sign in to that account before linking Google.');
-     account=raced;
+     if(raced){account=raced;}else{
+      const emailRace=await repository.findByEmail(email);
+      if(emailRace.length>0)throw new ApiError('conflict','A RentItEase account with this email already exists. Sign in to that account before linking Google.');
+      throw new Error('Google account creation failed');
+     }
     }
    }
   }
