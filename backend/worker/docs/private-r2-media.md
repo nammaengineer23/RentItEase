@@ -1,0 +1,48 @@
+# Private property media on Cloudflare R2
+
+## Scope
+
+This Worker migration stores only property photos and original uploaded property videos in a private R2 bucket. The bucket must not have public access enabled and must not be attached to a public custom domain.
+
+The current signer module provides:
+- short-lived SigV4 GET URLs (five-minute default, fifteen-minute maximum);
+- short-lived SigV4 PUT URLs (five-minute default, fifteen-minute maximum);
+- a content-type-bound PUT signature for JPEG, PNG, WebP, MP4, MOV and M4V;
+- rejection of non-HTTPS S3 endpoints, malformed bucket names, unsafe object keys and unsupported content types.
+
+The PUT client must send the exact `Content-Type` header returned with the signed URL. A successful PUT is not yet a trusted media record: the future finalize endpoint must HEAD the object through the S3 API, verify its actual size/content metadata and only then persist the private object key in D1.
+
+## Required Worker configuration (not yet provisioned)
+
+Non-secret Worker variables:
+- `R2_ACCOUNT_ID`
+- `R2_BUCKET_NAME`
+- `R2_S3_ENDPOINT` (the HTTPS account S3 endpoint)
+
+Worker secrets:
+- `R2_ACCESS_KEY_ID`
+- `R2_SECRET_ACCESS_KEY`
+
+Never put credentials in `wrangler.jsonc`, source files, CI output, or client applications. Do not configure real credentials or provision a bucket as part of this prototype change.
+
+## Required route contract before enabling uploads
+
+1. Require a valid RentItEase application JWT and resolve the canonical D1 user.
+2. Load the property by ID; authorize only its owner or an ADMIN.
+3. Generate an unpredictable object key under `properties/{propertyId}/images/` or `properties/{propertyId}/videos/`; never accept a client-supplied object key.
+4. Issue a five-minute signed PUT URL with an allowlisted content type and return the exact required request headers.
+5. A separate authenticated finalize operation must verify object existence, byte size, content metadata and property scope before inserting a `PropertyImage.objectKey` or updating the original-video reference.
+6. Media reads must repeat property visibility/authorization checks and return short-lived GET URLs. Public property JSON must never contain object keys, bucket URLs, permanent media URLs or signed URLs.
+7. Reject arbitrary keys, traversal, cross-property prefixes, unsupported media types and oversized objects. Signed PUT URLs alone cannot enforce a reliable maximum upload size; enforce size during finalize and use an upload gateway/multipart policy if stronger pre-upload limits are required.
+
+## Lifecycle constraints
+
+- Original uploaded property video and generated reel are separate objects and separate references.
+- Never delete the original video until YouTube publication is confirmed and the publication ID/URL has been committed to D1.
+- Keep generated reels in R2 after successful YouTube publication.
+- Property deletion must not blindly delete R2 objects. Use a later, audited orphan-reconciliation process with a grace period.
+- No Firebase Storage or GCS media path is part of this Worker design.
+
+## Current implementation boundary
+
+The SigV4 signer is implemented as a pure Worker utility and has synthetic test coverage. Authenticated media issuance/finalization routes, S3 HEAD verification, actual R2 bindings/secrets, and live bucket tests are still pending. Do not enable media uploads or claim R2 is live until those pieces and CI checks pass.
