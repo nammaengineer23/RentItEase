@@ -73,6 +73,8 @@ import { createListOwnerRequestsHandler, createRejectOwnerRequestHandler } from 
 import { runOwnerRequestAdminSyntheticTests } from './users/owner-request-admin-routes.synthetic-test';
 import { createPropertyDraftHandler } from './properties/create-property-route';
 import { runCreatePropertySyntheticTests } from './properties/create-property-route.synthetic-test';
+import { createSubmitPropertyHandler } from './properties/submit-property-route';
+import { runSubmitPropertySyntheticTests } from './properties/submit-property-route.synthetic-test';
 import { requireApplicationRoles } from './auth/application-role-middleware';
 
 interface D1PreparedStatement {
@@ -352,6 +354,40 @@ app.post('/properties',
               images: true,
             },
           });
+        },
+      })(context);
+    } finally { await prisma.$disconnect(); }
+  },
+);
+
+// Property submission requires explicit current terms acceptance and at least one private property photo.
+app.post('/properties/:id/submit',
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try { return await resolveCanonicalApplicationUser(prisma, userId); }
+      finally { await prisma.$disconnect(); }
+    },
+  }),
+  async (context) => {
+    const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+    try {
+      return await createSubmitPropertyHandler({
+        findProperty: async (id) => prisma.property.findUnique({
+          where: { id }, select: { id: true, ownerId: true, lifecycleStatus: true, title: true, transactionType: true },
+        }) as Promise<{id:string;ownerId:string;lifecycleStatus:string;title:string;transactionType:string}|null>,
+        countImages: (propertyId) => prisma.propertyImage.count({ where: { propertyId } }),
+        submitDraft: async (input) => {
+          const [, updated] = await prisma.$transaction([
+            prisma.propertyTermsAcceptance.create({
+              data: { propertyId: input.propertyId, ownerId: input.ownerId, termsVersion: input.termsVersion, acceptedAt: input.submittedAt },
+            }),
+            prisma.property.update({
+              where: { id: input.propertyId, ownerId: input.ownerId, lifecycleStatus: 'DRAFT' },
+              data: { lifecycleStatus: 'SUBMITTED', isVerified: false, isAvailable: false },
+            }),
+          ]);
+          return updated;
         },
       })(context);
     } finally { await prisma.$disconnect(); }
@@ -2960,6 +2996,16 @@ app.post('/db/create-property-route-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'create-property-route', ...checks }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'unavailable', test: 'create-property-route', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+app.post('/db/submit-property-route-test', async (context) => {
+  try {
+    const checks = await runSubmitPropertySyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'submit-property-route', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'unavailable', test: 'submit-property-route', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
 
