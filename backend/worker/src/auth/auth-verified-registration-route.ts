@@ -3,6 +3,7 @@ import { ApiError } from '../http/api-error';
 import { parseValidatedJson, type JsonValidator } from '../http/json-validation';
 import type { PasswordLoginSession } from './auth-login-route';
 import type { VerifiedRegistrationRepository } from './auth-verified-registration.d1-repository';
+import { verifyFirebaseIdToken } from './firebase-id-token';
 
 interface VerifiedRegisterInput {
   fullName: string;
@@ -69,6 +70,15 @@ function normalizePhone(phone: string): string {
   return phone.startsWith('+') ? phone : `+${digits}`;
 }
 
+export function createFirebasePhoneTokenVerifier(projectId: string): FirebasePhoneTokenVerifier {
+  return {
+    async verifyPhoneIdToken(idToken: string): Promise<string | null> {
+      const identity = await verifyFirebaseIdToken(idToken, { projectId });
+      return identity.phoneNumber ?? null;
+    },
+  };
+}
+
 export function createVerifiedRegistrationHandler(
   repository: VerifiedRegistrationRepository,
   accessSecret: string,
@@ -79,11 +89,11 @@ export function createVerifiedRegistrationHandler(
     const input = await parseValidatedJson(context.req.raw,validateVerifiedRegistration);
     const now = clock();
     await verifyEmailProof(input.emailVerificationToken,accessSecret,input.email,now);
-    const phone = input.phone ? normalizePhone(input.phone) : null;
+    // Match NestJS: retain the trimmed submitted value in User.phone; normalize only for proof comparison.\n    const phone = input.phone?.trim() || null;
     if (phone) {
       if (!input.phoneIdToken) throw new ApiError('unauthorized','Verify the mobile number before registering it.');
       const verifiedPhone = await firebase.verifyPhoneIdToken(input.phoneIdToken);
-      if (!verifiedPhone || normalizePhone(verifiedPhone) !== phone) {
+      if (!verifiedPhone || normalizePhone(verifiedPhone) !== normalizePhone(phone)) {
         throw new ApiError('unauthorized','Verified phone number does not match registration phone.');
       }
       if (await repository.phoneExists(phone)) throw new ApiError('conflict','This mobile number is already registered. Please sign in or use a different number.');
