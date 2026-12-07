@@ -12,6 +12,8 @@ import { verifyRentItEaseRefreshToken } from './auth/application-refresh-jwt';
 import { findCanonicalRefreshSession } from './auth/application-refresh-session';
 import { createAuthRefreshHandler } from './auth/auth-refresh-route';
 import { runAuthLoginRouteSyntheticTests } from './auth/auth-login-route.synthetic-test';
+import { runAuthRateLimitSyntheticTests } from './auth/auth-rate-limit.d1.synthetic-test';
+import { runD1AuthRateLimitIntegrationTests } from './auth/auth-rate-limit.d1.integration-test';
 import { runAuthRefreshRouteSyntheticTests } from './auth/auth-refresh-route.synthetic-test';
 import { createRentItEaseTokenPair } from './auth/application-token-signing';
 import { runApplicationRefreshJwtSyntheticTests } from './auth/application-refresh-jwt.synthetic-test';
@@ -3034,6 +3036,24 @@ app.post('/db/auth-login-route-test', async (context) => {
       test: 'auth-login-route',
       reason: error instanceof Error ? error.message : String(error),
     }, 500);
+  }
+});
+
+app.post('/db/auth-rate-limit-synthetic-test', async (context) => {
+  try {
+    const checks = await runAuthRateLimitSyntheticTests();
+    return context.json({ status: 'ok', test: 'auth-rate-limit-synthetic', ...checks, syntheticOnly: true });
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'auth-rate-limit-synthetic', reason: error instanceof Error ? error.message : String(error) }, 500);
+  }
+});
+
+app.post('/db/auth-rate-limit-d1-test', async (context) => {
+  try {
+    const checks = await runD1AuthRateLimitIntegrationTests(context.env.DB as never);
+    return context.json({ status: 'ok', test: 'auth-rate-limit-d1', ...checks, isolatedFixturesOnly: true });
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'auth-rate-limit-d1', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
 
