@@ -1,0 +1,22 @@
+import type { PropertyVisitsStore } from './property-visits-route';
+type PrismaVisitsClient = {
+ property: {findFirst(args:unknown):Promise<any>};
+ propertyVisit: {
+  count(args:unknown):Promise<number>;
+  findFirst(args:unknown):Promise<any>;
+  create(args:unknown):Promise<any>;
+  findMany(args:unknown):Promise<any[]>;
+  findUnique(args:unknown):Promise<any>;
+ };
+};
+const includeVisit={property:{include:{owner:{select:{id:true,fullName:true,email:true,phone:true}},images:{where:{isPrimary:true},orderBy:{displayOrder:'asc'}}}},tenant:{select:{id:true,fullName:true,email:true,phone:true}}};
+export class D1PropertyVisitsRepository implements PropertyVisitsStore {
+ constructor(private readonly prisma:PrismaVisitsClient){}
+ async findBookableProperty(id:string){return this.prisma.property.findFirst({where:{id},select:{id:true,ownerId:true,transactionType:true,isVerified:true,isAvailable:true,lifecycleStatus:true}});}
+ async countTenantVisitsSince(tenantId:string,since:Date){return this.prisma.propertyVisit.count({where:{tenantId,createdAt:{gte:since}}});}
+ async hasActiveSlot(propertyId:string,visitDate:Date){return !!(await this.prisma.propertyVisit.findFirst({where:{propertyId,visitDate,status:{in:['PENDING','APPROVED']}},select:{id:true}}));}
+ async createVisit(input:{propertyId:string;tenantId:string;visitDate:Date;notes:string|null}){return this.prisma.propertyVisit.create({data:input,include:includeVisit});}
+ async listTenantVisits(tenantId:string|null){return this.prisma.propertyVisit.findMany({where:tenantId?{tenantId}:{},include:includeVisit,orderBy:{createdAt:'desc'}});}
+ async listOwnerVisits(ownerId:string){return this.prisma.propertyVisit.findMany({where:{property:{ownerId}},include:includeVisit,orderBy:{createdAt:'desc'}});}
+ async findVisitForParticipant(id:string){return this.prisma.propertyVisit.findUnique({where:{id},include:includeVisit});}
+}
