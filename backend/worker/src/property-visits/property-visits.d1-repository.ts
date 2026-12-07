@@ -7,6 +7,8 @@ type PrismaVisitsClient = {
   create(args:unknown):Promise<any>;
   findMany(args:unknown):Promise<any[]>;
   findUnique(args:unknown):Promise<any>;
+  updateMany(args:unknown):Promise<{count:number}>;
+  deleteMany(args:unknown):Promise<{count:number}>;
  };
 };
 const includeVisit={property:{include:{owner:{select:{id:true,fullName:true,email:true,phone:true}},images:{where:{isPrimary:true},orderBy:{displayOrder:'asc'}}}},tenant:{select:{id:true,fullName:true,email:true,phone:true}}};
@@ -19,4 +21,6 @@ export class D1PropertyVisitsRepository implements PropertyVisitsStore {
  async listTenantVisits(tenantId:string|null){return this.prisma.propertyVisit.findMany({where:tenantId?{tenantId}:{},include:includeVisit,orderBy:{createdAt:'desc'}});}
  async listOwnerVisits(ownerId:string){return this.prisma.propertyVisit.findMany({where:{property:{ownerId}},include:includeVisit,orderBy:{createdAt:'desc'}});}
  async findVisitForParticipant(id:string){return this.prisma.propertyVisit.findUnique({where:{id},include:includeVisit});}
+ async updatePendingVisit(id:string,patch:{visitDate?:Date;notes?:string|null}){const changed=await this.prisma.propertyVisit.updateMany({where:{id,status:'PENDING'},data:patch});if(changed.count!==1)return null;return this.findVisitForParticipant(id);}
+ async deleteVisit(id:string){const deleted=await this.prisma.propertyVisit.deleteMany({where:{id}});return deleted.count===1;}
 }
