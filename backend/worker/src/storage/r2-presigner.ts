@@ -199,7 +199,7 @@ export async function createR2PresignedPutUrl(
     ['X-Amz-Expires', String(expiresInSeconds)],
     ['X-Amz-SignedHeaders', signedHeaders],
   ]);
-  const canonicalHeaders = 'content-type:' + contentType + '\\n' + 'host:' + host + '\\n';
+  const canonicalHeaders = 'content-type:' + contentType + '\n' + 'host:' + host + '\n';
   const canonicalRequest = [
     'PUT',
     canonicalUri,
@@ -207,13 +207,13 @@ export async function createR2PresignedPutUrl(
     canonicalHeaders,
     signedHeaders,
     'UNSIGNED-PAYLOAD',
-  ].join('\\n');
+  ].join('\n');
   const stringToSign = [
     'AWS4-HMAC-SHA256',
     parts.timestamp,
     scope,
     await sha256Hex(canonicalRequest),
-  ].join('\\n');
+  ].join('\n');
 
   const dateKey = await hmac(encoder.encode('AWS4' + config.secretAccessKey), parts.date);
   const regionKey = await hmac(dateKey, region);
