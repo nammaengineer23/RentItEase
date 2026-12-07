@@ -16,6 +16,7 @@ export interface PropertyVisitsStore {
   findVisitForParticipant(id:string):Promise<VisitView|null>;
   updatePendingVisit(id:string,patch:{visitDate?:Date;notes?:string|null}):Promise<VisitView|null>;
   deleteVisit(id:string):Promise<boolean>;
+  notify?(input:{userId:string;title:string;message:string;pushBody?:string;type:'VISIT_REQUEST'|'VISIT_APPROVED'|'VISIT_REJECTED'|'VISIT_COMPLETED'|'VISIT_CANCELLED';data?:Record<string,string>}):Promise<void>;
 }
 function user(c:RouteContext):Principal {
  const value=c.get('applicationUser');
@@ -49,6 +50,11 @@ export function createPropertyVisitHandler(store:PropertyVisitsStore){
   let visit:VisitView;
   try{visit=await store.createVisit({propertyId:property.id,tenantId:u.id,visitDate:date,notes:(b.notes as string|null|undefined)??null});}
   catch(e){if((e as {code?:string})?.code==='P2002')throw new ApiError('conflict','This time slot is already booked.');throw e;}
+  const propertyView=visit.property as {id?:string;title?:string;owner?:{id?:string}}|undefined;
+  const tenantView=visit.tenant as {fullName?:string}|undefined;
+  if(store.notify&&propertyView?.owner?.id){
+   void store.notify({userId:propertyView.owner.id,title:'New Visit Request',message:`+String.raw``${tenantView?.fullName||'A tenant'} requested a property visit.`,`+String.raw`pushBody:`${tenantView?.fullName||'A tenant'} requested a property visit for "${propertyView.title||'your property'}".`,type:'VISIT_REQUEST',data:{propertyId:visit.propertyId,visitId:visit.id}}).catch(()=>undefined);
+  }
   return c.json({success:true,message:'Visit booked successfully.',data:visit},201);
  };
 }
