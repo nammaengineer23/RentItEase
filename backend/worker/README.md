@@ -136,7 +136,10 @@ user/property and indexed by property and property/creation time. Both tables
 enforce cascading foreign keys to canonical `User` and `Property` rows. The
 schema parity check validates their Prisma fields and SQL column contracts.
 
-The home response currently contains `featured`, `latest`, and
-`popularLocalities`. `mostFavorited` and `topRated` remain pending until the
-canonical NestJS aggregation semantics and route tests are ported; no counts or
-ratings are fabricated.
+The home response now includes `featured`, `latest`, `mostFavorited`,
+`topRated`, and `popularLocalities`. The Worker orders favorites by the related
+favorite count and returns that count as `favorites`. It computes each top-rated
+listing's one-decimal average and review count from its reviews, then sorts by
+average rating, matching the NestJS home aggregation shape. All four property
+sections apply the stricter public visibility and active-owner filters. Synthetic
+CI checks verify the count, average, sort order, and private-field stripping.
