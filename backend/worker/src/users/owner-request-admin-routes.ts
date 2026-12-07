@@ -1,6 +1,8 @@
 import type { Context } from 'hono';
 import { ApiError } from '../http/api-error';
 
+type OwnerRequestAdminContext = Context<{ Variables: { applicationUser: { id: string; role: string } } }>;
+
 export interface OwnerRequestAdminStore {
   listPending(): Promise<Array<{id:string;fullName:string;email:string;phone:string|null;ownerRequestStatus:string;ownerRequestedAt:Date|null}>>;
   findUser(id:string): Promise<{id:string;role:string;ownerRequestStatus:string}|null>;
@@ -9,12 +11,12 @@ export interface OwnerRequestAdminStore {
 }
 
 export function createListOwnerRequestsHandler(store:OwnerRequestAdminStore) {
-  return async (context:Context) => context.json(await store.listPending());
+  return async (context:OwnerRequestAdminContext) => context.json(await store.listPending());
 }
 
 /** Deliberately does not grant OWNER: NestJS requires an approved property before owner capability. */
 export function createRejectOwnerRequestHandler(store:OwnerRequestAdminStore,clock:()=>Date=()=>new Date()) {
-  return async (context:Context) => {
+  return async (context:OwnerRequestAdminContext) => {
     const principal=context.get('applicationUser') as {id:string;role:string}|undefined;
     if(!principal||principal.role!=='ADMIN') throw new ApiError('forbidden','Insufficient permissions.');
     const id=context.req.param('id');
