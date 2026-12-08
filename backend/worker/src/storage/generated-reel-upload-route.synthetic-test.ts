@@ -12,7 +12,7 @@ export async function runGeneratedReelUploadSyntheticTests():Promise<Record<stri
  app.onError(apiErrorHandler);
  const upload=await app.request('/properties/property-a/generated-reels/upload-url',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({contentType:'video/mp4'})});
  const b:any=await upload.json();
- const ownerDeniedBefore=principal;principal={id:'owner-a',role:'OWNER'};
+ principal={id:'owner-a',role:'OWNER'};
  const denied=await app.request('/properties/property-a/generated-reels/upload-url',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({contentType:'video/mp4'})});
  principal={id:'admin-a',role:'ADMIN'};
  const finalize=await app.request('/properties/property-a/generated-reels/generated-upload-id-123/finalize',{method:'POST'});
