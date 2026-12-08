@@ -6,6 +6,7 @@ import { createPropertyMediaUploadHandler } from './storage/property-media-uploa
 import { createPropertyMediaFinalizeHandler } from './storage/property-media-finalize-route';
 import { createPublicPropertyMediaHandler } from './storage/public-property-media-route';
 import { createPrivatePropertyMediaHandler } from './storage/private-property-media-route';
+import { createPrivateOriginalVideoHandler } from './storage/private-original-video-route';
 import { runPrivatePropertyMediaSyntheticTests } from './storage/private-property-media-route.synthetic-test';
 import { runPublicPropertyMediaSyntheticTests } from './storage/public-property-media-route.synthetic-test';
 import { runPropertyMediaFinalizeSyntheticTests } from './storage/property-media-finalize-route.synthetic-test';
@@ -955,6 +956,50 @@ app.post('/properties/:id/media/:uploadId/finalize',
         },
       }, {
         headObject: (key) => bucket.head(key),
+      })(context);
+    } finally { await prisma.$disconnect(); }
+  },
+);
+
+// Original uploaded videos remain private and are distinct from generated reels and YouTube URLs.
+app.get('/properties/:id/media/original-video/private',
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try { return await resolveCanonicalApplicationUser(prisma, userId); }
+      finally { await prisma.$disconnect(); }
+    },
+  }),
+  async (context) => {
+    const { R2_S3_ENDPOINT, R2_BUCKET_NAME, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY } = context.env;
+    if (!R2_S3_ENDPOINT || !R2_BUCKET_NAME || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) {
+      return context.json({ status: 'unavailable', message: 'Private media storage is not configured.' }, 503);
+    }
+    const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+    try {
+      return await createPrivateOriginalVideoHandler({
+        findPropertyVideos: async (propertyId) => {
+          const property = await prisma.property.findUnique({
+            where: { id: propertyId },
+            select: {
+              ownerId: true,
+              originalVideoAssets: {
+                orderBy: { createdAt: 'desc' },
+                select: {
+                  id: true, objectKey: true, contentType: true, byteSize: true,
+                  status: true, createdAt: true, youtubePublicationId: true,
+                  youtubeUrl: true, youtubePublishedAt: true,
+                },
+              },
+            },
+          });
+          return property ?? null;
+        },
+      }, {
+        createSignedGetUrl: (objectKey) => createR2PresignedGetUrl({
+          endpoint: R2_S3_ENDPOINT, bucket: R2_BUCKET_NAME,
+          accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY,
+        }, objectKey, { expiresInSeconds: 300 }),
       })(context);
     } finally { await prisma.$disconnect(); }
   },
