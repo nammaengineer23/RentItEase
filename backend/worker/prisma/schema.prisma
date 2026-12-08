@@ -385,7 +385,8 @@ model Property {
   visits                PropertyVisit[]
   enquiries             PropertyEnquiry[]
   images                PropertyImage[]
-  mediaUploadIntents    PropertyMediaUploadIntent[]\n  originalVideoAssets   PropertyOriginalVideoAsset[]
+  mediaUploadIntents    PropertyMediaUploadIntent[]
+  originalVideoAssets   PropertyOriginalVideoAsset[]
 
   @@index([dailyRentEnabled])
   @@index([transactionType, isAvailable, createdAt])
