@@ -10,7 +10,7 @@ const owner={id:'owner-a',role:'OWNER'}, tenant={id:'tenant-a',role:'USER'}, out
 function harness(initial:Visit){
  let row:Visit={...initial,property:{...initial.property}}, forcedConflict=false;const notifications:any[]=[];
  const store:any={
-  async findVisit(){return row;},
+  async findVisit(id:string){return id===row.id?row:null;},
   async transition(_id:string,expected:string,next:string){if(forcedConflict){forcedConflict=false;return false;}if(row.status!==expected)return false;row={...row,status:next as Visit['status']};return true;},
   async getVisit(){return {id:row.id,tenantId:row.tenantId,status:row.status,property:{id:'property-a',title:'Test home',ownerId:row.property.ownerId},tenant:{id:row.tenantId,fullName:'Tenant'}};},
   async notify(input:any){notifications.push(input);},
