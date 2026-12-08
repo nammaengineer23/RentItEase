@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { apiErrorHandler } from '../http/api-error';
 import {
  createApprovePropertyVisitHandler, createCancelPropertyVisitHandler,
  createCompletePropertyVisitHandler, createRejectPropertyVisitHandler,
@@ -15,6 +16,7 @@ function harness(initial:Visit){
   async notify(input:any){notifications.push(input);},
  };
  const app=new Hono<{Variables:{applicationUser:typeof owner}}>();
+ app.onError(apiErrorHandler);
  app.use('*',async(c,n)=>{const who=c.req.header('x-user')||'owner';c.set('applicationUser',who==='tenant'?tenant:who==='outsider'?outsider:who==='admin'?admin:owner);await n();});
  app.patch('/:id/approve',createApprovePropertyVisitHandler(store));
  app.patch('/:id/reject',createRejectPropertyVisitHandler(store));
