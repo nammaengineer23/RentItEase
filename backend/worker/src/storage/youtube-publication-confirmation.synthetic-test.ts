@@ -4,7 +4,7 @@ export async function runYoutubePublicationConfirmationSyntheticTests(): Promise
   let persisted: Record<string, unknown> | null = null;
   let writes = 0;
   const store = {
-    async recordConfirmedPublication(input: Record<string, unknown>) {
+    async recordConfirmedPublication(input: { assetId: string; publicationId: string; url: string; publishedAt: Date }) {
       writes++;
       persisted = input;
       return true;
