@@ -22,7 +22,7 @@ export interface PropertyMediaFinalizeStore {
 export interface PropertyMediaFinalizeOptions {
   headObject(objectKey: string): Promise<R2HeadObject | null>;
   now?: () => Date;
-  maxImageBytes?: number;
+  maxImageBytes?: number;\n  maxOriginalVideoBytes?: number;
 }
 function invalid(message: string): never { throw new ApiError('unprocessable_entity', message); }
 
@@ -52,29 +52,35 @@ export function createPropertyMediaFinalizeHandler(
       throw new ApiError('conflict', 'Upload intent has expired.');
     }
 
-    // Original videos stay pending until the separate original-video DB reference
-    // and YouTube publication lifecycle are implemented. Never mis-store as image.
-    if (intent.mediaKind !== 'IMAGE') {
-      throw new ApiError('conflict', 'Original-video finalization is not enabled yet.');
-    }
     const object = await options.headObject(intent.objectKey);
     if (!object) invalid('Uploaded object was not found in private storage.');
-    const maxBytes = options.maxImageBytes ?? 10 * 1024 * 1024;
+    const isImage = intent.mediaKind === 'IMAGE';
+    const maxBytes = isImage
+      ? (options.maxImageBytes ?? 10 * 1024 * 1024)
+      : (options.maxOriginalVideoBytes ?? 500 * 1024 * 1024);
     if (!Number.isSafeInteger(object.size) || object.size < 1 || object.size > maxBytes) {
-      invalid('Uploaded image exceeds the allowed size or is empty.');
+      invalid(isImage ? 'Uploaded image exceeds the allowed size or is empty.' : 'Uploaded original video exceeds the allowed size or is empty.');
     }
     if (object.httpMetadata?.contentType !== intent.contentType) {
       invalid('Uploaded object content type does not match the signed upload intent.');
     }
 
+    if (!isImage) {
+      const result = await store.completeOriginalVideo({
+        uploadId: intent.id, propertyId: intent.propertyId, ownerId: intent.ownerId,
+        objectKey: intent.objectKey, contentType: intent.contentType, byteSize: object.size,
+      });
+      return context.json({
+        success: true, mediaType: 'ORIGINAL_VIDEO', mediaId: result.videoId,
+        message: 'Private original property video verified and registered.',
+      }, 200);
+    }
     const result = await store.completeImage({
       uploadId: intent.id, propertyId: intent.propertyId, objectKey: intent.objectKey,
       contentType: intent.contentType, byteSize: object.size, isPrimary: false, displayOrder: 0,
     });
     return context.json({
-      success: true,
-      mediaType: 'IMAGE',
-      mediaId: result.imageId,
+      success: true, mediaType: 'IMAGE', mediaId: result.imageId,
       message: 'Private property image verified and registered.',
     }, 200);
   };
