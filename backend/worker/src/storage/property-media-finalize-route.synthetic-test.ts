@@ -22,7 +22,8 @@ export async function runPropertyMediaFinalizeSyntheticTests(): Promise<Record<s
     expiresAt: new Date('2026-12-07T12:05:00.000Z'),
   };
   let head: R2HeadObject | null = { size: 1024, httpMetadata: { contentType: 'image/webp' } };
-  const completed: Array<Record<string, unknown>> = [];\n  const completedVideos: Array<Record<string, unknown>> = [];
+  const completed: Array<Record<string, unknown>> = [];
+  const completedVideos: Array<Record<string, unknown>> = [];
   const store: PropertyMediaFinalizeStore = {
     findIntent: async () => intent,
     completeImage: async (input) => {
