@@ -56,6 +56,19 @@ The Worker needs an R2 bucket binding named `R2_MEDIA_BUCKET` pointing to the sa
 
 Original-video intents deliberately cannot be finalized through the image route. They remain separate until the original-video reference and YouTube publication lifecycle are migrated.
 
+## Public image delivery
+
+The public route `GET /properties/:id/media` returns short-lived signed GET URLs for verified images.
+
+- It queries only properties that are verified, available, PUBLISHED, and owned by an active, non-deleted account.
+- It respects the existing `PROPERTY_MARKETPLACE_ENABLED` gate.
+- It signs each private object key for five minutes only after the visibility query succeeds.
+- The response contains image IDs, signed URLs, display order, primary flag, section, and verified content type; it never returns R2 object keys.
+- Missing, private, rejected, or unavailable listings return 404 and receive no signed URLs.
+- If the R2 S3 credentials are not configured, the route returns 503.
+
+This endpoint is public-catalog delivery only. Private draft preview for owners/admins remains a separate follow-up and must authorize the parent property before signing.
+
 ## Required route contract before enabling uploads
 
 1. Require a valid RentItEase application JWT and resolve the canonical D1 user.
