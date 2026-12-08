@@ -24,7 +24,7 @@ function propertyId(context:RouteContext):string{
 export function createAddFavoriteHandler(store:FavoritesStore){
  return async(context:RouteContext)=>{
   const user=principal(context),id=propertyId(context);
-  const marketplace=context.env.PROPERTY_MARKETPLACE_ENABLED==='true';
+  const marketplace=context.env?.PROPERTY_MARKETPLACE_ENABLED==='true';
   if(!await store.findPublicProperty(id,marketplace))throw new ApiError('not_found','Property not found.');
   if(await store.findFavorite(user.id,id))throw new ApiError('bad_request','Property already added to favorites.');
   const favorite=await store.createFavorite(user.id,id);
@@ -34,7 +34,7 @@ export function createAddFavoriteHandler(store:FavoritesStore){
 export function createListFavoritesHandler(store:FavoritesStore){
  return async(context:RouteContext)=>{
   const user=principal(context);
-  const rows=await store.listFavorites(user.id,context.env.PROPERTY_MARKETPLACE_ENABLED==='true');
+  const rows=await store.listFavorites(user.id,context.env?.PROPERTY_MARKETPLACE_ENABLED==='true');
   const favorites=rows.map(row=>{
    const {property,...favorite}=row;
    return {...favorite,property:serializePublicProperty(property)};
