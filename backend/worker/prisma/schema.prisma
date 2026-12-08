@@ -780,6 +780,7 @@ model PropertyMediaUploadIntent {
   completedAt DateTime?
   byteSize    BigInt?
   property    Property                  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  originalVideoAsset PropertyOriginalVideoAsset?
 
   @@index([propertyId, status, createdAt])
   @@index([ownerId, status, expiresAt])
