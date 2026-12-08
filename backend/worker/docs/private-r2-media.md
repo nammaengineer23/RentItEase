@@ -78,6 +78,14 @@ The authenticated route `GET /properties/:id/media/original-video/private` retur
 - R2 object keys are never returned, and no original video is exposed through the public image endpoint.
 - Generated reels remain separate R2 objects and are not represented by this route.
 
+## Generated reel asset records and private preview
+
+Generated marketing reels now have a dedicated `PropertyGeneratedReel` Prisma model and D1 migration `0027_create_generated_reels.sql`. They are not stored as `PropertyOriginalVideoAsset` rows and are not exposed through either original-video or public-image routes.
+
+The authenticated route `GET /properties/:id/media/generated-reels/private` returns five-minute signed GET URLs to the property owner or ADMIN only. Authorization happens before URL signing; retired reels are excluded; object keys are never returned. YouTube publication ID, URL and confirmation timestamp are returned as separate metadata so the client can render the social video separately from the private R2 reel.
+
+This is the storage-record and preview foundation only. A trusted reel-generation pipeline, R2 upload/finalization, and conditional D1 registration of generated reel objects are still pending. No generated-reel upload endpoint or deletion operation is enabled. Keep reels after successful YouTube publication; do not infer an R2 object can be removed from the presence of a YouTube URL.
+
 ## Public image delivery
 
 The public route `GET /properties/:id/media` returns short-lived signed GET URLs for verified images.
