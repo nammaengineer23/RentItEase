@@ -56,6 +56,16 @@ The Worker needs an R2 bucket binding named `R2_MEDIA_BUCKET` pointing to the sa
 
 Original-video intents deliberately cannot be finalized through the image route. They remain separate until the original-video reference and YouTube publication lifecycle are migrated.
 
+## Private owner/admin image preview
+
+The authenticated route `GET /properties/:id/media/private` supports private draft and submitted-property image previews.
+
+- Requires the existing application JWT and canonical user resolution.
+- Allows only the property owner or an ADMIN; unrelated users are rejected before any URL is signed.
+- Does not require the property to be published, verified, or available, so owners can review their own draft/submitted media.
+- Returns five-minute signed GET URLs and safe image metadata, never R2 object keys.
+- Returns 404 for missing properties and 503 if R2 S3 credentials are not configured.
+
 ## Public image delivery
 
 The public route `GET /properties/:id/media` returns short-lived signed GET URLs for verified images.
