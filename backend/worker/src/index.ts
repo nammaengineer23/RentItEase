@@ -7,6 +7,7 @@ import { createPropertyMediaFinalizeHandler } from './storage/property-media-fin
 import { createPublicPropertyMediaHandler } from './storage/public-property-media-route';
 import { createPrivatePropertyMediaHandler } from './storage/private-property-media-route';
 import { createPrivateOriginalVideoHandler } from './storage/private-original-video-route';
+import { runPrivateOriginalVideoSyntheticTests } from './storage/private-original-video-route.synthetic-test';
 import { runPrivatePropertyMediaSyntheticTests } from './storage/private-property-media-route.synthetic-test';
 import { runPublicPropertyMediaSyntheticTests } from './storage/public-property-media-route.synthetic-test';
 import { runPropertyMediaFinalizeSyntheticTests } from './storage/property-media-finalize-route.synthetic-test';
@@ -5391,6 +5392,16 @@ app.post('/db/prisma-property-image-test', async (context) => {
 
 
 // Finalization tests use synthetic R2 HEAD responses and never contact an external bucket.
+app.post('/db/private-original-video-test', async (context) => {
+  try {
+    const checks = await runPrivateOriginalVideoSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'private-original-video', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'private-original-video', reason: error instanceof Error ? error.message : 'unknown error' }, 500);
+  }
+});
+
 app.post('/db/private-property-media-test', async (context) => {
   try {
     const checks = await runPrivatePropertyMediaSyntheticTests();
