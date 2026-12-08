@@ -460,6 +460,27 @@ model PropertyOriginalVideoAsset {
   @@index([youtubePublicationId])
 }
 
+// Generated marketing reels are distinct from owner-uploaded original videos.
+model PropertyGeneratedReel {
+  id                   String   @id @default(cuid())
+  propertyId           String
+  ownerId              String
+  objectKey            String   @unique
+  contentType          String
+  byteSize             BigInt
+  status               String   @default("AVAILABLE")
+  youtubePublicationId String?
+  youtubeUrl           String?
+  youtubePublishedAt   DateTime?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  property             Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId, createdAt])
+  @@index([ownerId, status])
+  @@index([youtubePublicationId])
+}
+
 model PropertyTermsAcceptance {
   id           String   @id @default(cuid())
   propertyId   String
