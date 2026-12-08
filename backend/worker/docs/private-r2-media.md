@@ -68,6 +68,16 @@ The authenticated route `GET /properties/:id/media/private` supports private dra
 - Returns five-minute signed GET URLs and safe image metadata, never R2 object keys.
 - Returns 404 for missing properties and 503 if R2 S3 credentials are not configured.
 
+## Private original-video preview
+
+The authenticated route `GET /properties/:id/media/original-video/private` returns five-minute signed GET URLs for the property's original uploaded videos.
+
+- Access is limited to the property owner or ADMIN, checked before any URL is signed.
+- Only asset records in `AVAILABLE` state are returned; deleted/retired records are omitted.
+- The response includes video metadata and optional YouTube publication metadata separately.
+- R2 object keys are never returned, and no original video is exposed through the public image endpoint.
+- Generated reels remain separate R2 objects and are not represented by this route.
+
 ## Public image delivery
 
 The public route `GET /properties/:id/media` returns short-lived signed GET URLs for verified images.
