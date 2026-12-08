@@ -78,6 +78,20 @@ The authenticated route `GET /properties/:id/media/original-video/private` retur
 - R2 object keys are never returned, and no original video is exposed through the public image endpoint.
 - Generated reels remain separate R2 objects and are not represented by this route.
 
+## Generated reel upload and verified registration
+
+The Worker now exposes an ADMIN-only generated-reel upload flow while the trusted Remotion renderer and owner-consent orchestration are still being integrated:
+
+- `POST /properties/:id/generated-reels/upload-url` accepts only an allowlisted video MIME type and generates the object key under `properties/{propertyId}/generated-reels/`.
+- The upload intent is stored in `PropertyGeneratedReelUploadIntent` with a five-minute expiry. The response returns an opaque upload ID, short-lived signed PUT URL and exact `Content-Type` header; it does not return an object-key field.
+- `POST /properties/:id/generated-reels/:uploadId/finalize` requires ADMIN authentication and performs an R2 HEAD through `R2_MEDIA_BUCKET`. It rejects missing, empty, oversized (>500 MiB), expired, already completed, or content-type-mismatched uploads.
+- Finalization uses a D1 batch compare-and-set to complete the upload intent and insert a separate `PropertyGeneratedReel` row. No public URL is stored and no delete operation exists.
+- The generated reel remains available after YouTube publication; the YouTube URL/publication ID are independent metadata.
+
+The upload endpoints are unavailable until the S3 credentials and R2 bucket binding are configured. The upload flow is not yet connected to the trusted reel renderer, social marketing consent checks, scheduling, or YouTube publishing. ADMIN-only access is intentionally restrictive until those controls are implemented. It does not enable automatic publishing.
+
+Migration `0028_create_generated_reel_upload_intents.sql` adds the intent ledger; migration `0027_create_generated_reels.sql` now includes the canonical owner foreign key. CI runs synthetic authorization, expiry, metadata, and size checks and verifies that the diagnostic test route is disabled in normal mode.
+
 ## Generated reel asset records and private preview
 
 Generated marketing reels now have a dedicated `PropertyGeneratedReel` Prisma model and D1 migration `0027_create_generated_reels.sql`. They are not stored as `PropertyOriginalVideoAsset` rows and are not exposed through either original-video or public-image routes.
