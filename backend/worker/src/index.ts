@@ -1,7 +1,9 @@
 import { PrismaD1 } from '@prisma/adapter-d1';
 import { PrismaClient } from './generated/prisma';
 import { Hono } from 'hono';
-import { createR2PresignedGetUrl } from './storage/r2-presigner';
+import { createR2PresignedGetUrl, createR2PresignedPutUrl } from './storage/r2-presigner';
+import { createGeneratedReelFinalizeHandler, createGeneratedReelUploadHandler } from './storage/generated-reel-upload-route';
+import { runGeneratedReelUploadSyntheticTests } from './storage/generated-reel-upload-route.synthetic-test';
 import { createPropertyMediaUploadHandler } from './storage/property-media-upload-route';
 import { createPropertyMediaFinalizeHandler } from './storage/property-media-finalize-route';
 import { createPublicPropertyMediaHandler } from './storage/public-property-media-route';
@@ -1042,6 +1044,56 @@ app.get('/properties/:id/media/original-video/private',
     } finally { await prisma.$disconnect(); }
   },
 );
+
+// Generated-reel upload/finalize is ADMIN-only until the trusted renderer and owner-consent pipeline are integrated.
+const generatedReelAuth = createApplicationJwtMiddleware<WorkerEnv>({
+  resolveUser: async (userId, env) => {
+    const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+    try { return await resolveCanonicalApplicationUser(prisma, userId); }
+    finally { await prisma.$disconnect(); }
+  },
+});
+app.post('/properties/:id/generated-reels/upload-url', generatedReelAuth, async (context) => {
+  const { R2_S3_ENDPOINT, R2_BUCKET_NAME, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY } = context.env;
+  if (!R2_S3_ENDPOINT || !R2_BUCKET_NAME || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) {
+    return context.json({ status: 'unavailable', message: 'Private media storage is not configured.' }, 503);
+  }
+  const db = context.env.DB;
+  return createGeneratedReelUploadHandler({
+    findProperty: async (id) => db.prepare('SELECT "id","ownerId" FROM "Property" WHERE "id"=?').bind(id).first<{id:string;ownerId:string}>(),
+    createIntent: async (x) => { await db.prepare('INSERT INTO "PropertyGeneratedReelUploadIntent" ("id","propertyId","ownerId","objectKey","contentType","status","expiresAt","createdAt") VALUES (?,?,?,?,?,?,?,?)')
+      .bind(x.id,x.propertyId,x.ownerId,x.objectKey,x.contentType,'PENDING',x.expiresAt.toISOString(),new Date().toISOString()).run(); },
+  }, {
+    config: { endpoint:R2_S3_ENDPOINT,bucket:R2_BUCKET_NAME,accessKeyId:R2_ACCESS_KEY_ID,secretAccessKey:R2_SECRET_ACCESS_KEY },
+  })(context);
+});
+app.post('/properties/:id/generated-reels/:uploadId/finalize', generatedReelAuth, async (context) => {
+  if (!context.env.R2_MEDIA_BUCKET) return context.json({ status:'unavailable',message:'Private R2 bucket binding is not configured.' },503);
+  const db=context.env.DB;
+  return createGeneratedReelFinalizeHandler({
+    findIntent: async (uploadId,propertyId) => db.prepare('SELECT "id","propertyId","ownerId","objectKey","contentType","status","expiresAt" FROM "PropertyGeneratedReelUploadIntent" WHERE "id"=? AND "propertyId"=?').bind(uploadId,propertyId).first<any>(),
+    complete: async (x) => {
+      const reelId=crypto.randomUUID();
+      const now=new Date().toISOString();
+      const results=await db.batch([
+        db.prepare('UPDATE "PropertyGeneratedReelUploadIntent" SET "status"=\'COMPLETED\',"completedAt"=?,"byteSize"=? WHERE "id"=? AND "propertyId"=? AND "status"=\'PENDING\'')
+          .bind(now,x.byteSize,x.uploadId,x.propertyId),
+        db.prepare('INSERT INTO "PropertyGeneratedReel" ("id","propertyId","ownerId","objectKey","contentType","byteSize","status","createdAt","updatedAt") SELECT ?,?,?,?,?,?,\'AVAILABLE\',?,? WHERE changes()=1')
+          .bind(reelId,x.propertyId,x.ownerId,x.objectKey,x.contentType,x.byteSize,now,now),
+      ]);
+      if ((results[0]?.meta.changes??0)!==1 || (results[1]?.meta.changes??0)!==1) throw new Error('Generated reel upload finalization lost its compare-and-set race.');
+      return { reelId };
+    },
+  }, { headObject:(key)=>context.env.R2_MEDIA_BUCKET!.head(key) })(context);
+});
+app.post('/db/generated-reel-upload-test', async (context) => {
+  if(context.env.PROTOTYPE_TEST_MODE!=='true')return context.json({status:'not_found'},404);
+  try{
+    const checks=await runGeneratedReelUploadSyntheticTests();
+    const passed=Object.values(checks).every(v=>v===true);
+    return context.json({status:passed?'ok':'failed',test:'generated-reel-upload',...checks},passed?200:500);
+  }catch(error){return context.json({status:'failed',test:'generated-reel-upload',message:error instanceof Error?error.message:'Unknown failure'},500);}
+});
 
 // Generated reels have a separate private preview and remain distinct from original uploads.
 app.get('/properties/:id/media/generated-reels/private',
