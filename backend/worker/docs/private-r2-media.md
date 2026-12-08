@@ -54,7 +54,9 @@ The authenticated route `POST /properties/:id/media/:uploadId/finalize` is imple
 
 The Worker needs an R2 bucket binding named `R2_MEDIA_BUCKET` pointing to the same private bucket used by the S3-compatible presigned PUT credentials. Add this binding only after the private bucket is provisioned and staging configuration is explicitly approved. Without it, finalization returns 503.
 
-Original-video intents deliberately cannot be finalized through the image route. They remain separate until the original-video reference and YouTube publication lifecycle are migrated.
+Original-video intents now finalize into a separate `PropertyOriginalVideoAsset` record through the same authenticated route. The Worker performs an R2 HEAD check, enforces a 500 MiB maximum, verifies the signed content type, and atomically marks the intent completed while inserting the asset in D1. The asset stores its private object key, owner/property references, verified MIME type and byte size. It is not inserted into `PropertyImage` and is not exposed by the public image endpoint.
+
+Migration `0026_create_original_video_assets.sql` adds this separate asset table. The schema includes nullable YouTube publication metadata fields, but this step does not publish to YouTube or create generated reels. No API currently deletes an original video. Retention/deletion must remain disabled until a future publication workflow verifies YouTube processing/visibility and commits the publication ID and URL to D1; generated reels remain separately retained in R2.
 
 ## Private owner/admin image preview
 
@@ -77,7 +79,7 @@ The public route `GET /properties/:id/media` returns short-lived signed GET URLs
 - Missing, private, rejected, or unavailable listings return 404 and receive no signed URLs.
 - If the R2 S3 credentials are not configured, the route returns 503.
 
-This endpoint is public-catalog delivery only. Private draft preview for owners/admins remains a separate follow-up and must authorize the parent property before signing.
+This endpoint is public-catalog delivery only. Private draft preview is available separately at `GET /properties/:id/media/private`; it authorizes the parent property before signing.
 
 ## Required route contract before enabling uploads
 
