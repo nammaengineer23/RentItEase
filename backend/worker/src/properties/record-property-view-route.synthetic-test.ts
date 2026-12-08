@@ -1,9 +1,11 @@
 import { Hono } from 'hono';
 import { createRecordPropertyViewHandler } from './record-property-view-route';
+import { apiErrorHandler } from '../http/api-error';
 export async function runRecordPropertyViewSyntheticTests() {
  let count=7;
  const store={findPublic:async(id:string)=>id==='public'?{id,ownerId:'owner',viewCount:count}:null,incrementView:async()=>++count};
  const app=new Hono();
+ app.onError(apiErrorHandler);
  app.use('*',async(c,next)=>{c.set('applicationUser',{id:c.req.header('x-user')??'viewer',role:c.req.header('x-role')??'USER'});await next();});
  app.post('/:id/view',createRecordPropertyViewHandler(store));
  const viewer=await app.request('/public/view',{method:'POST',headers:{'x-user':'viewer'}});
