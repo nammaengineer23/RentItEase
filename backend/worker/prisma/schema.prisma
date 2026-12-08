@@ -385,7 +385,7 @@ model Property {
   visits                PropertyVisit[]
   enquiries             PropertyEnquiry[]
   images                PropertyImage[]
-  mediaUploadIntents    PropertyMediaUploadIntent[]
+  mediaUploadIntents    PropertyMediaUploadIntent[]\n  originalVideoAssets   PropertyOriginalVideoAsset[]
 
   @@index([dailyRentEnabled])
   @@index([transactionType, isAvailable, createdAt])
@@ -428,6 +428,37 @@ model PropertyImage {
 
 
 // Append-only submission evidence: create a new row for every submission/resubmission.
+
+enum OriginalVideoAssetStatus {
+  AVAILABLE
+  DELETE_PENDING
+  DELETED
+}
+
+// Original owner-uploaded video is distinct from generated reels and YouTube media.
+model PropertyOriginalVideoAsset {
+  id                    String                    @id @default(cuid())
+  propertyId            String
+  ownerId               String
+  uploadIntentId        String                    @unique
+  objectKey             String                    @unique
+  contentType           String
+  byteSize              BigInt
+  status                OriginalVideoAssetStatus  @default(AVAILABLE)
+  youtubePublicationId  String?
+  youtubeUrl            String?
+  youtubePublishedAt    DateTime?
+  originalDeletedAt     DateTime?
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+  property              Property                  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  uploadIntent          PropertyMediaUploadIntent  @relation(fields: [uploadIntentId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId, createdAt])
+  @@index([ownerId, status])
+  @@index([youtubePublicationId])
+}
+
 model PropertyTermsAcceptance {
   id           String   @id @default(cuid())
   propertyId   String
