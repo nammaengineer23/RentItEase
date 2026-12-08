@@ -14,7 +14,7 @@ CREATE TABLE "PropertyOriginalVideoAsset" (
   "youtubePublishedAt" DATETIME,
   "originalDeletedAt" DATETIME,
   "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" DATETIME NOT NULL,
   CONSTRAINT "PropertyOriginalVideoAsset_uploadIntentId_key" UNIQUE ("uploadIntentId"),
   CONSTRAINT "PropertyOriginalVideoAsset_objectKey_key" UNIQUE ("objectKey"),
   CONSTRAINT "PropertyOriginalVideoAsset_propertyId_fkey"
