@@ -22,13 +22,18 @@ export async function runPropertyMediaFinalizeSyntheticTests(): Promise<Record<s
     expiresAt: new Date('2026-12-07T12:05:00.000Z'),
   };
   let head: R2HeadObject | null = { size: 1024, httpMetadata: { contentType: 'image/webp' } };
-  const completed: Array<Record<string, unknown>> = [];
+  const completed: Array<Record<string, unknown>> = [];\n  const completedVideos: Array<Record<string, unknown>> = [];
   const store: PropertyMediaFinalizeStore = {
     findIntent: async () => intent,
     completeImage: async (input) => {
       completed.push(input as unknown as Record<string, unknown>);
       intent = { ...intent, status: 'COMPLETED' };
       return { imageId: 'image-verified-123' };
+    },
+    completeOriginalVideo: async (input) => {
+      completedVideos.push(input as unknown as Record<string, unknown>);
+      intent = { ...intent, status: 'COMPLETED' };
+      return { videoId: 'original-video-verified-123' };
     },
   };
   const app = new Hono();
@@ -84,10 +89,26 @@ export async function runPropertyMediaFinalizeSyntheticTests(): Promise<Record<s
   const expired = await post();
   assert(expired.status === 400 && completed.length === 1, 'expired upload intent must be rejected');
 
-  intent = { ...intent, expiresAt: new Date('2026-12-07T12:05:00.000Z'), mediaKind: 'ORIGINAL_VIDEO', contentType: 'video/mp4' };
+  intent = {
+    ...intent, expiresAt: new Date('2026-12-07T12:05:00.000Z'),
+    mediaKind: 'ORIGINAL_VIDEO', contentType: 'video/mp4',
+    objectKey: 'properties/property-123/original-videos/upload-intent-id-123456.mp4',
+    status: 'PENDING',
+  };
+  head = { size: 20 * 1024 * 1024, httpMetadata: { contentType: 'video/mp4' } };
   const originalVideo = await post();
-  assert(originalVideo.status === 400 && completed.length === 1,
-    'original video must not be stored as a PropertyImage');
+  const videoBody = await originalVideo.json() as Record<string, unknown>;
+  assert(originalVideo.status === 200 && videoBody.mediaType === 'ORIGINAL_VIDEO' &&
+    videoBody.mediaId === 'original-video-verified-123', 'verified original video should be registered separately');
+  assert(completedVideos.length === 1 && completedVideos[0].ownerId === 'owner-123' &&
+    completedVideos[0].objectKey === intent.objectKey && completedVideos[0].byteSize === 20 * 1024 * 1024,
+    'original video asset should persist verified metadata and canonical owner');
+
+  intent = { ...intent, status: 'PENDING' };
+  head = { size: 500 * 1024 * 1024 + 1, httpMetadata: { contentType: 'video/mp4' } };
+  const oversizedVideo = await post();
+  assert(oversizedVideo.status === 400 && completedVideos.length === 1,
+    'oversized original video must be rejected');
 
   return {
     verifiedImageRegistered: true,
@@ -97,6 +118,8 @@ export async function runPropertyMediaFinalizeSyntheticTests(): Promise<Record<s
     contentTypeMismatchRejected: true,
     oversizedAndEmptyImageRejected: true,
     expiredIntentRejected: true,
-    originalVideoLifecycleRemainsSeparate: true,
+    verifiedOriginalVideoRegisteredSeparately: true,
+    oversizedOriginalVideoRejected: true,
+    originalVideoRetainedUntilPublicationLifecycle: true,
   };
 }
