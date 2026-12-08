@@ -123,4 +123,4 @@ The D1 writer only updates an AVAILABLE original-video asset with no existing Yo
 
 ## Current implementation boundary
 
-The SigV4 signer is implemented as a pure Worker utility and has synthetic test coverage. Authenticated media issuance/finalization routes, S3 HEAD verification, actual R2 bindings/secrets, live bucket tests, and YouTube API upload integration are still pending. Do not enable media uploads or claim R2 is live until those pieces and CI checks pass.
+The SigV4 signer, authenticated upload URL issuance, image and original-video finalization, private owner/admin previews, and public short-lived image delivery are implemented with synthetic tests. Actual R2 bindings/secrets and live bucket tests remain pending. YouTube API upload integration is also pending; the confirmation helper and conditional D1 metadata writer do not perform uploads. Do not claim R2 is live until real bucket bindings and live tests are configured and pass.
