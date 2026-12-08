@@ -1071,7 +1071,7 @@ app.post('/properties/:id/generated-reels/:uploadId/finalize', generatedReelAuth
   if (!context.env.R2_MEDIA_BUCKET) return context.json({ status:'unavailable',message:'Private R2 bucket binding is not configured.' },503);
   const db=context.env.DB;
   return createGeneratedReelFinalizeHandler({
-    findIntent: async (uploadId,propertyId) => db.prepare('SELECT "id","propertyId","ownerId","objectKey","contentType","status","expiresAt" FROM "PropertyGeneratedReelUploadIntent" WHERE "id"=? AND "propertyId"=?').bind(uploadId,propertyId).first<any>(),
+    findIntent: async (uploadId,propertyId) => { const row=await db.prepare('SELECT "id","propertyId","ownerId","objectKey","contentType","status","expiresAt" FROM "PropertyGeneratedReelUploadIntent" WHERE "id"=? AND "propertyId"=?').bind(uploadId,propertyId).first<any>(); return row?{...row,expiresAt:new Date(row.expiresAt)}:null; },
     complete: async (x) => {
       const reelId=crypto.randomUUID();
       const now=new Date().toISOString();
