@@ -387,6 +387,7 @@ model Property {
   images                PropertyImage[]
   mediaUploadIntents    PropertyMediaUploadIntent[]
   originalVideoAssets   PropertyOriginalVideoAsset[]
+  generatedReels        PropertyGeneratedReel[]
 
   @@index([dailyRentEnabled])
   @@index([transactionType, isAvailable, createdAt])
