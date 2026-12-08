@@ -933,6 +933,26 @@ app.post('/properties/:id/media/:uploadId/finalize',
           }
           return { imageId };
         },
+        completeOriginalVideo: async (input) => {
+          const videoId = crypto.randomUUID();
+          const completedAt = new Date().toISOString();
+          const results = await context.env.DB.batch([
+            context.env.DB.prepare(
+              'UPDATE "PropertyMediaUploadIntent" SET "status" = ?, "completedAt" = ?, "byteSize" = ? WHERE "id" = ? AND "propertyId" = ? AND "ownerId" = ? AND "mediaKind" = ? AND "status" = ? AND "expiresAt" > ?'
+            ).bind('COMPLETED', completedAt, input.byteSize, input.uploadId, input.propertyId, input.ownerId, 'ORIGINAL_VIDEO', 'PENDING', completedAt),
+            context.env.DB.prepare(
+              'INSERT INTO "PropertyOriginalVideoAsset" ("id", "propertyId", "ownerId", "uploadIntentId", "objectKey", "contentType", "byteSize", "status", "createdAt", "updatedAt") SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM "PropertyMediaUploadIntent" WHERE "id" = ? AND "propertyId" = ? AND "ownerId" = ? AND "mediaKind" = ? AND "status" = ?) AND NOT EXISTS (SELECT 1 FROM "PropertyOriginalVideoAsset" WHERE "objectKey" = ?)'
+            ).bind(
+              videoId, input.propertyId, input.ownerId, input.uploadId, input.objectKey,
+              input.contentType, input.byteSize, 'AVAILABLE', completedAt, completedAt,
+              input.uploadId, input.propertyId, input.ownerId, 'ORIGINAL_VIDEO', 'COMPLETED', input.objectKey,
+            ),
+          ]);
+          if (results.length !== 2 || results[0].meta.changes !== 1 || results[1].meta.changes !== 1) {
+            throw new Error('Original-video upload intent could not be atomically finalized.');
+          }
+          return { videoId };
+        },
       }, {
         headObject: (key) => bucket.head(key),
       })(context);
