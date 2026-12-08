@@ -10,7 +10,7 @@ The current signer module provides:
 - a content-type-bound PUT signature for JPEG, PNG, WebP, MP4, MOV and M4V;
 - rejection of non-HTTPS S3 endpoints, malformed bucket names, unsafe object keys and unsupported content types.
 
-The PUT client must send the exact `Content-Type` header returned with the signed URL. A successful PUT is not yet a trusted media record: the future finalize endpoint must HEAD the object through the S3 API, verify its actual size/content metadata and only then persist the private object key in D1.
+The PUT client must send the exact `Content-Type` header returned with the signed URL. A successful PUT is not yet a trusted media record. The authenticated finalize endpoint now HEADs the object through the R2 bucket binding, verifies its actual size/content metadata, and only then persists the private object key in D1.
 
 ## Required Worker configuration (not yet provisioned)
 
@@ -42,7 +42,7 @@ Migration `0025_create_property_media_upload_intents.sql` adds the intent ledger
 
 ## Image upload finalization
 
-The authenticated route `POST /properties/:id/media/:uploadId/finalize` is implemented for images only.
+The authenticated route `POST /properties/:id/media/:uploadId/finalize` is implemented for both images and original videos, with separate D1 records and size limits.
 
 - It looks up the upload intent using both the property ID and opaque upload ID.
 - It authorizes the original uploader or ADMIN.
