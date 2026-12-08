@@ -152,6 +152,16 @@ jobs:
           grep -q '"adminCanPreviewGeneratedReels":true' /tmp/private-generated-reel.json
           grep -q '"anonymousDeniedBeforeSigning":true' /tmp/private-generated-reel.json
           grep -q '"objectKeysNeverReturned":true' /tmp/private-generated-reel.json
+          generated_reel_upload_status=$(curl --silent --show-error --output /tmp/generated-reel-upload.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/generated-reel-upload-test)
+          cat /tmp/generated-reel-upload.json
+          test "$generated_reel_upload_status" = "200"
+          grep -q '"status":"ok"' /tmp/generated-reel-upload.json
+          grep -q '"adminCanIssueShortLivedUpload":true' /tmp/generated-reel-upload.json
+          grep -q '"serverGeneratesPrivateReelKey":true' /tmp/generated-reel-upload.json
+          grep -q '"objectKeyNotReturned":true' /tmp/generated-reel-upload.json
+          grep -q '"ownerCannotUploadGeneratedReels":true' /tmp/generated-reel-upload.json
+          grep -q '"verifiedReelRegisteredSeparately":true' /tmp/generated-reel-upload.json
+          grep -q '"oversizedReelRejected":true' /tmp/generated-reel-upload.json
           app_download_status=$(curl --silent --show-error --output /tmp/app-download.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-app-download-test)
           cat /tmp/app-download.json
           test "$app_download_status" = "200"
@@ -1393,6 +1403,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/delete-property-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/update-amenities-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/private-generated-reel-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/generated-reel-upload-test)" = "404"
           kill "$guard_worker_pid"
           cat /tmp/health.json
           cat /tmp/db-health.json
