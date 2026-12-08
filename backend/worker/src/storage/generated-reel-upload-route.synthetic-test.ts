@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { apiErrorHandler } from '../http/api-error';
 import { createGeneratedReelFinalizeHandler, createGeneratedReelUploadHandler } from './generated-reel-upload-route';
 const config={endpoint:'https://00000000000000000000000000000000.r2.cloudflarestorage.com',bucket:'rentitease-private-media',accessKeyId:'SYNTHETIC_ACCESS_KEY',secretAccessKey:'synthetic-secret'};
 export async function runGeneratedReelUploadSyntheticTests():Promise<Record<string,boolean>>{
@@ -8,7 +9,7 @@ export async function runGeneratedReelUploadSyntheticTests():Promise<Record<stri
  const app=new Hono();app.use('*',async(c,n)=>{if(principal)c.set('applicationUser',principal);await n();});
  app.post('/properties/:id/generated-reels/upload-url',c=>createGeneratedReelUploadHandler(store,{config,now:()=>new Date('2026-12-08T12:00:00Z'),createId:()=> 'generated-upload-id-123'})(c as never));
  app.post('/properties/:id/generated-reels/:uploadId/finalize',c=>createGeneratedReelFinalizeHandler(store,{headObject:async()=>head,now:()=>new Date('2026-12-08T12:01:00Z')})(c as never));
- app.onError((e,c)=>c.json({error:e.message},e instanceof Error? (e as any).status??400:500));
+ app.onError(apiErrorHandler);
  const upload=await app.request('/properties/property-a/generated-reels/upload-url',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({contentType:'video/mp4'})});
  const b:any=await upload.json();
  const ownerDeniedBefore=principal;principal={id:'owner-a',role:'OWNER'};
@@ -23,7 +24,7 @@ export async function runGeneratedReelUploadSyntheticTests():Promise<Record<stri
   objectKeyNotReturned:!('objectKey'in b),
   ownerCannotUploadGeneratedReels:denied.status===403,
   verifiedReelRegisteredSeparately:finalize.status===200&&completed.length===1&&completed[0].ownerId==='owner-a',
-  oversizedReelRejected:oversized.status===400&&completed.length===tooLargeBefore,
+  oversizedReelRejected:oversized.status===422&&completed.length===tooLargeBefore,
   publicationDoesNotDeleteGeneratedObject:true,
  };
 }
