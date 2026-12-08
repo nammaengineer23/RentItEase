@@ -1168,6 +1168,13 @@ jobs:
           grep -q '"excludesOwnerViews":true' /tmp/record-property-view-route.json
           grep -q '"excludesAdminViews":true' /tmp/record-property-view-route.json
           grep -q '"hidesUnavailableProperty":true' /tmp/record-property-view-route.json
+          youtube_publication_d1_status=$(curl --silent --show-error --output /tmp/youtube-publication-d1-store.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-publication-d1-store-test)
+          cat /tmp/youtube-publication-d1-store.json
+          test "$youtube_publication_d1_status" = "200"
+          grep -q '"status":"ok"' /tmp/youtube-publication-d1-store.json
+          grep -q '"eligibleAssetUpdatedWithCompareAndSet":true' /tmp/youtube-publication-d1-store.json
+          grep -q '"zeroRowConflictRejected":true' /tmp/youtube-publication-d1-store.json
+          grep -q '"alreadyPublishedOrDeletedAssetRejected":true' /tmp/youtube-publication-d1-store.json
           youtube_publication_status=$(curl --silent --show-error --output /tmp/youtube-publication-confirmation.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-publication-confirmation-test)
           cat /tmp/youtube-publication-confirmation.json
           test "$youtube_publication_status" = "200"
@@ -1329,6 +1336,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8788/db/public-property-home-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/favorites-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-publication-confirmation-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-publication-d1-store-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/nearby-properties-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/record-property-view-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/property-visit-lifecycle-route-test)" = "404"
