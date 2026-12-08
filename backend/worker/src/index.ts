@@ -7,6 +7,8 @@ import { createPropertyMediaFinalizeHandler } from './storage/property-media-fin
 import { createPublicPropertyMediaHandler } from './storage/public-property-media-route';
 import { createPrivatePropertyMediaHandler } from './storage/private-property-media-route';
 import { createPrivateOriginalVideoHandler } from './storage/private-original-video-route';
+import { createPrivateGeneratedReelHandler } from './storage/private-generated-reel-route';
+import { runPrivateGeneratedReelSyntheticTests } from './storage/private-generated-reel-route.synthetic-test';
 import { runYoutubePublicationConfirmationSyntheticTests } from './storage/youtube-publication-confirmation.synthetic-test';
 import { runYoutubePublicationD1StoreSyntheticTests } from './storage/youtube-publication-d1-store.synthetic-test';
 import { runPrivateOriginalVideoSyntheticTests } from './storage/private-original-video-route.synthetic-test';
@@ -512,6 +514,17 @@ app.get('/favorites/check/:propertyId', favoritesAuth, async (context) => {
     return await createCheckFavoriteHandler(store)(context);
   } finally { await prisma.$disconnect(); }
 });
+app.post('/db/private-generated-reel-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runPrivateGeneratedReelSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'private-generated-reel', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'private-generated-reel', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
+  }
+});
+
 app.post('/db/youtube-publication-confirmation-test', async (context) => {
   if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
   try {
@@ -1016,6 +1029,46 @@ app.get('/properties/:id/media/original-video/private',
                   youtubeUrl: true, youtubePublishedAt: true,
                 },
               },
+            },
+          });
+          return property ?? null;
+        },
+      }, {
+        createSignedGetUrl: (objectKey) => createR2PresignedGetUrl({
+          endpoint: R2_S3_ENDPOINT, bucket: R2_BUCKET_NAME,
+          accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY,
+        }, objectKey, { expiresInSeconds: 300 }),
+      })(context);
+    } finally { await prisma.$disconnect(); }
+  },
+);
+
+// Generated reels have a separate private preview and remain distinct from original uploads.
+app.get('/properties/:id/media/generated-reels/private',
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try { return await resolveCanonicalApplicationUser(prisma, userId); }
+      finally { await prisma.$disconnect(); }
+    },
+  }),
+  async (context) => {
+    const { R2_S3_ENDPOINT, R2_BUCKET_NAME, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY } = context.env;
+    if (!R2_S3_ENDPOINT || !R2_BUCKET_NAME || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) {
+      return context.json({ status: 'unavailable', message: 'Private media storage is not configured.' }, 503);
+    }
+    const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+    try {
+      return await createPrivateGeneratedReelHandler({
+        findPropertyReels: async (propertyId) => {
+          const property = await prisma.property.findUnique({
+            where: { id: propertyId },
+            select: {
+              ownerId: true,
+              generatedReels: { orderBy: { createdAt: 'desc' }, select: {
+                id: true, objectKey: true, contentType: true, byteSize: true, status: true,
+                createdAt: true, youtubePublicationId: true, youtubeUrl: true, youtubePublishedAt: true,
+              } },
             },
           });
           return property ?? null;
