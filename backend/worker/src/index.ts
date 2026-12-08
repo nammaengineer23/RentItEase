@@ -7,6 +7,7 @@ import { createPropertyMediaFinalizeHandler } from './storage/property-media-fin
 import { createPublicPropertyMediaHandler } from './storage/public-property-media-route';
 import { createPrivatePropertyMediaHandler } from './storage/private-property-media-route';
 import { createPrivateOriginalVideoHandler } from './storage/private-original-video-route';
+import { runYoutubePublicationConfirmationSyntheticTests } from './storage/youtube-publication-confirmation.synthetic-test';
 import { runPrivateOriginalVideoSyntheticTests } from './storage/private-original-video-route.synthetic-test';
 import { runPrivatePropertyMediaSyntheticTests } from './storage/private-property-media-route.synthetic-test';
 import { runPublicPropertyMediaSyntheticTests } from './storage/public-property-media-route.synthetic-test';
@@ -510,6 +511,17 @@ app.get('/favorites/check/:propertyId', favoritesAuth, async (context) => {
     return await createCheckFavoriteHandler(store)(context);
   } finally { await prisma.$disconnect(); }
 });
+app.post('/db/youtube-publication-confirmation-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runYoutubePublicationConfirmationSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-publication-confirmation', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'youtube-publication-confirmation', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
+  }
+});
+
 app.post('/db/favorites-route-test', async (context) => {
   if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
   const checks = await runFavoritesSyntheticTests();
