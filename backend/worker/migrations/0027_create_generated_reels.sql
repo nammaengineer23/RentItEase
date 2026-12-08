@@ -14,7 +14,9 @@ CREATE TABLE "PropertyGeneratedReel" (
   "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" DATETIME NOT NULL,
   CONSTRAINT "PropertyGeneratedReel_propertyId_fkey"
-    FOREIGN KEY ("propertyId") REFERENCES "Property" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+    FOREIGN KEY ("propertyId") REFERENCES "Property" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT "PropertyGeneratedReel_ownerId_fkey"
+    FOREIGN KEY ("ownerId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 CREATE INDEX "PropertyGeneratedReel_propertyId_createdAt_idx"
   ON "PropertyGeneratedReel"("propertyId", "createdAt");
