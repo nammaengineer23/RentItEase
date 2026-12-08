@@ -22,7 +22,8 @@ export interface PropertyMediaFinalizeStore {
 export interface PropertyMediaFinalizeOptions {
   headObject(objectKey: string): Promise<R2HeadObject | null>;
   now?: () => Date;
-  maxImageBytes?: number;\n  maxOriginalVideoBytes?: number;
+  maxImageBytes?: number;
+  maxOriginalVideoBytes?: number;
 }
 function invalid(message: string): never { throw new ApiError('unprocessable_entity', message); }
 
