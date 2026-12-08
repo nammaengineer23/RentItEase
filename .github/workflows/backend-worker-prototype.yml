@@ -325,7 +325,9 @@ jobs:
           grep -q '"status":"ok"' /tmp/property-media-finalize.json
           grep -q '"verifiedImageRegistered":true' /tmp/property-media-finalize.json
           grep -q '"contentTypeAndByteSizePersisted":true' /tmp/property-media-finalize.json
-          grep -q '"originalVideoLifecycleRemainsSeparate":true' /tmp/property-media-finalize.json
+          grep -q '"verifiedOriginalVideoRegisteredSeparately":true' /tmp/property-media-finalize.json
+          grep -q '"oversizedOriginalVideoRejected":true' /tmp/property-media-finalize.json
+          grep -q '"originalVideoRetainedUntilPublicationLifecycle":true' /tmp/property-media-finalize.json
           public_media_status=$(curl --silent --show-error --output /tmp/public-property-media.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/public-property-media-test)
           cat /tmp/public-property-media.json
           test "$public_media_status" = "200"
