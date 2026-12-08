@@ -101,14 +101,26 @@ This endpoint is public-catalog delivery only. Private draft preview is availabl
 6. Media reads must repeat property visibility/authorization checks and return short-lived GET URLs. Public property JSON must never contain object keys, bucket URLs, permanent media URLs or signed URLs.
 7. Reject arbitrary keys, traversal, cross-property prefixes, unsupported media types and oversized objects. Signed PUT URLs alone cannot enforce a reliable maximum upload size; enforce size during finalize and use an upload gateway/multipart policy if stronger pre-upload limits are required.
 
+## YouTube publication confirmation gate
+
+The Worker has a provider-response confirmation helper in `storage/youtube-publication-confirmation.ts` and a D1 compare-and-set writer in `storage/youtube-publication-d1-store.ts`.
+
+Publication metadata is persisted only when YouTube reports all of the following:
+- `uploadStatus=processed`
+- `processingStatus=succeeded`
+- The expected visibility (public by default) is confirmed
+- No failure or rejection reason is present
+
+The D1 writer only updates an AVAILABLE original-video asset with no existing YouTube publication and no original-deletion timestamp. A zero-row update is treated as a conflict. This step does not yet call the YouTube API, schedule uploads, or expose a publishing endpoint; it provides the verification/persistence boundary for that future integration.
+
 ## Lifecycle constraints
 
 - Original uploaded property video and generated reel are separate objects and separate references.
-- Never delete the original video until YouTube publication is confirmed and the publication ID/URL has been committed to D1.
+- Never delete the original video until YouTube publication is confirmed and the publication ID/URL has been committed to D1. The current Worker has no original-video deletion operation.
 - Keep generated reels in R2 after successful YouTube publication.
 - Property deletion must not blindly delete R2 objects. Use a later, audited orphan-reconciliation process with a grace period.
 - No Firebase Storage or GCS media path is part of this Worker design.
 
 ## Current implementation boundary
 
-The SigV4 signer is implemented as a pure Worker utility and has synthetic test coverage. Authenticated media issuance/finalization routes, S3 HEAD verification, actual R2 bindings/secrets, and live bucket tests are still pending. Do not enable media uploads or claim R2 is live until those pieces and CI checks pass.
+The SigV4 signer is implemented as a pure Worker utility and has synthetic test coverage. Authenticated media issuance/finalization routes, S3 HEAD verification, actual R2 bindings/secrets, live bucket tests, and YouTube API upload integration are still pending. Do not enable media uploads or claim R2 is live until those pieces and CI checks pass.
