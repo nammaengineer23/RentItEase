@@ -141,6 +141,17 @@ jobs:
           grep -q '"status":"ok"' /tmp/prisma-health.json
           grep -q '"orm":"prisma"' /tmp/prisma-health.json
           grep -q '"probeRows":0' /tmp/prisma-health.json
+          generated_reel_status=$(curl --silent --show-error --output /tmp/private-generated-reel.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/private-generated-reel-test)
+          cat /tmp/private-generated-reel.json
+          test "$generated_reel_status" = "200"
+          grep -q '"status":"ok"' /tmp/private-generated-reel.json
+          grep -q '"ownerCanPreviewGeneratedReels":true' /tmp/private-generated-reel.json
+          grep -q '"retiredReelsExcluded":true' /tmp/private-generated-reel.json
+          grep -q '"youtubePublicationDisplayedSeparately":true' /tmp/private-generated-reel.json
+          grep -q '"unrelatedUserDeniedBeforeSigning":true' /tmp/private-generated-reel.json
+          grep -q '"adminCanPreviewGeneratedReels":true' /tmp/private-generated-reel.json
+          grep -q '"anonymousDeniedBeforeSigning":true' /tmp/private-generated-reel.json
+          grep -q '"objectKeysNeverReturned":true' /tmp/private-generated-reel.json
           app_download_status=$(curl --silent --show-error --output /tmp/app-download.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-app-download-test)
           cat /tmp/app-download.json
           test "$app_download_status" = "200"
@@ -1381,6 +1392,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/my-properties-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/delete-property-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/update-amenities-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/private-generated-reel-test)" = "404"
           kill "$guard_worker_pid"
           cat /tmp/health.json
           cat /tmp/db-health.json
