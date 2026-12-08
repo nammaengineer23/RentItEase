@@ -1,4 +1,5 @@
 import {Hono} from 'hono';
+import {apiErrorHandler} from '../http/api-error';
 import {createAddFavoriteHandler,createCheckFavoriteHandler,createListFavoritesHandler,createRemoveFavoriteHandler} from './favorites-route';
 const user={id:'user-a',role:'USER'};
 const property:any={id:'property-a',title:'Approved home',pricePaise:1250000,securityDepositPaise:100000,
@@ -6,15 +7,16 @@ const property:any={id:'property-a',title:'Approved home',pricePaise:1250000,sec
  surveyReference:'private-ref',videoUrl:'https://legacy.invalid/video',videoPublicId:'legacy'};
 export async function runFavoritesSyntheticTests():Promise<Record<string,boolean>>{
  const saved=new Map<string,{id:string;userId:string;propertyId:string}>();
- let publicLookup:any=null, listUser='', listMarketplace=false, deleteId='';
+ let publicLookup:any=null, firstPublicLookup:any=null, listUser='', listMarketplace=false, deleteId='';
  const store:any={
-  async findPublicProperty(id:string,marketplace:boolean){publicLookup={id,marketplace};return id==='property-a'?{id}:null;},
+  async findPublicProperty(id:string,marketplace:boolean){publicLookup={id,marketplace};if(!firstPublicLookup)firstPublicLookup={id,marketplace};return id==='property-a'?{id}:null;},
   async findFavorite(userId:string,propertyId:string){const row=saved.get(userId+':'+propertyId);return row?{id:row.id}:null;},
   async createFavorite(userId:string,propertyId:string){const row={id:'favorite-a',userId,propertyId};saved.set(userId+':'+propertyId,row);return row;},
   async listFavorites(userId:string,marketplace:boolean){listUser=userId;listMarketplace=marketplace;return [{id:'favorite-a',userId,propertyId:'property-a',createdAt:'2026-12-07T00:00:00.000Z',property:{...property,owner:{id:'owner-a'}}}];},
   async deleteFavorite(id:string){deleteId=id;},
  };
  const app=new Hono<{Bindings:{PROPERTY_MARKETPLACE_ENABLED?:string};Variables:{applicationUser:typeof user}}>();
+ app.onError(apiErrorHandler);
  app.use('*',async(c,n)=>{c.set('applicationUser',user);await n();});
  app.post('/favorites/:propertyId',createAddFavoriteHandler(store));
  app.get('/favorites',createListFavoritesHandler(store));
@@ -30,7 +32,7 @@ export async function runFavoritesSyntheticTests():Promise<Record<string,boolean
  const checkBody:any=await check.json();
  const remove=await app.request('/favorites/property-a',{method:'DELETE'});
  return {
-  addReturnsCanonicalUserFavorite:add.status===200&&addBody.favorite.userId==='user-a'&&publicLookup.id==='property-a',
+  addReturnsCanonicalUserFavorite:add.status===200&&addBody.favorite.userId==='user-a'&&firstPublicLookup.id==='property-a',
   duplicateIsRejected:duplicate.status===400,
   privateOrUnavailableListingIsHidden:missing.status===404,
   listIsTenantScopedAndSafe:list.status===200&&listUser==='user-a'&&listBody.total===1&&listBody.favorites[0].property.price===12500&&
