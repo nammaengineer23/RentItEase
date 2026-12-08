@@ -131,7 +131,6 @@ model User {
   propertyEnquiries     PropertyEnquiry[]
   generatedReels        PropertyGeneratedReel[]
   generatedReelUploadIntents PropertyGeneratedReelUploadIntent[]
-  generatedReelUploadIntents PropertyGeneratedReelUploadIntent[]
 }
 
 
@@ -391,6 +390,7 @@ model Property {
   mediaUploadIntents    PropertyMediaUploadIntent[]
   originalVideoAssets   PropertyOriginalVideoAsset[]
   generatedReels        PropertyGeneratedReel[]
+  generatedReelUploadIntents PropertyGeneratedReelUploadIntent[]
 
   @@index([dailyRentEnabled])
   @@index([transactionType, isAvailable, createdAt])
