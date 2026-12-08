@@ -5,6 +5,8 @@ import { createR2PresignedGetUrl } from './storage/r2-presigner';
 import { createPropertyMediaUploadHandler } from './storage/property-media-upload-route';
 import { createPropertyMediaFinalizeHandler } from './storage/property-media-finalize-route';
 import { createPublicPropertyMediaHandler } from './storage/public-property-media-route';
+import { createPrivatePropertyMediaHandler } from './storage/private-property-media-route';
+import { runPrivatePropertyMediaSyntheticTests } from './storage/private-property-media-route.synthetic-test';
 import { runPublicPropertyMediaSyntheticTests } from './storage/public-property-media-route.synthetic-test';
 import { runPropertyMediaFinalizeSyntheticTests } from './storage/property-media-finalize-route.synthetic-test';
 import { runPropertyMediaUploadSyntheticTests } from './storage/property-media-upload-route.synthetic-test';
@@ -933,6 +935,46 @@ app.post('/properties/:id/media/:uploadId/finalize',
         },
       }, {
         headObject: (key) => bucket.head(key),
+      })(context);
+    } finally { await prisma.$disconnect(); }
+  },
+);
+
+// Private draft-image preview is owner/admin scoped and signs objects only after authorization.
+app.get('/properties/:id/media/private',
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try { return await resolveCanonicalApplicationUser(prisma, userId); }
+      finally { await prisma.$disconnect(); }
+    },
+  }),
+  async (context) => {
+    const { R2_S3_ENDPOINT, R2_BUCKET_NAME, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY } = context.env;
+    if (!R2_S3_ENDPOINT || !R2_BUCKET_NAME || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) {
+      return context.json({ status: 'unavailable', message: 'Private media storage is not configured.' }, 503);
+    }
+    const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+    try {
+      return await createPrivatePropertyMediaHandler({
+        findPropertyMedia: async (propertyId) => {
+          const property = await prisma.property.findUnique({
+            where: { id: propertyId },
+            select: {
+              ownerId: true,
+              images: {
+                orderBy: { displayOrder: 'asc' },
+                select: { id: true, objectKey: true, isPrimary: true, displayOrder: true, section: true, contentType: true },
+              },
+            },
+          });
+          return property ?? null;
+        },
+      }, {
+        createSignedGetUrl: (objectKey) => createR2PresignedGetUrl({
+          endpoint: R2_S3_ENDPOINT, bucket: R2_BUCKET_NAME,
+          accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY,
+        }, objectKey, { expiresInSeconds: 300 }),
       })(context);
     } finally { await prisma.$disconnect(); }
   },
@@ -5284,6 +5326,19 @@ app.post('/db/prisma-property-image-test', async (context) => {
 
 
 // Finalization tests use synthetic R2 HEAD responses and never contact an external bucket.
+app.post('/db/private-property-media-test', async (context) => {
+  try {
+    const checks = await runPrivatePropertyMediaSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'private-property-media', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({
+      status: 'failed', test: 'private-property-media',
+      reason: error instanceof Error ? error.message : 'unknown error',
+    }, 500);
+  }
+});
+
 app.post('/db/public-property-media-test', async (context) => {
   try {
     const checks = await runPublicPropertyMediaSyntheticTests();
