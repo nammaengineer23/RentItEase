@@ -20,6 +20,7 @@ export async function runPushDevicesSyntheticTests(): Promise<Record<string, boo
   app.post('/register', createRegisterPushDeviceHandler(store));
   app.delete('/unregister', createUnregisterPushDeviceHandler(store));
   const register = await app.request('/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: 'fcm-token-1', platform: 'android' }) });
+  const deviceRegisteredForCanonicalUser = register.status === 200 && devices.get('fcm-token-1')?.userId === a.id;
   const unknown = await app.request('/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: 'fcm-token-2', userId: 'attacker' }) });
   const invalid = await app.request('/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: ' ' }) });
   const transfer = await app.request('/register', { method: 'POST', headers: { 'content-type': 'application/json', 'x-user': 'b' }, body: JSON.stringify({ token: 'fcm-token-1', platform: 'ios' }) });
@@ -27,7 +28,7 @@ export async function runPushDevicesSyntheticTests(): Promise<Record<string, boo
   const remainsWithNewOwner = devices.get('fcm-token-1')?.userId === b.id;
   const unregister = await app.request('/unregister', { method: 'DELETE', headers: { 'content-type': 'application/json', 'x-user': 'b' }, body: JSON.stringify({ token: 'fcm-token-1' }) });
   return {
-    deviceRegisteredForCanonicalUser: register.status === 200 && devices.get('fcm-token-1')?.userId === a.id,
+    deviceRegisteredForCanonicalUser,
     unknownRegistrationFieldsRejected: unknown.status === 400,
     blankDeviceTokenRejected: invalid.status === 400,
     existingTokenOwnershipMatchesCanonicalUpsert: transfer.status === 200 && devices.get('fcm-token-1')?.userId === b.id && devices.get('fcm-token-1')?.platform === 'ios',
