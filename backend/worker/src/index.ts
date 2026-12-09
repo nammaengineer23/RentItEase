@@ -1068,6 +1068,7 @@ app.post('/social-media/owner/consent', ownerSocialConsentAuth, async (context) 
   }
   const propertyId = input.propertyId.trim();
   const consentVersion = typeof input.consentVersion === 'string' ? input.consentVersion.trim() : '1.0';
+  if (input.approved === true && consentVersion !== '1.0') return context.json({ status: 'invalid_request', message: 'The current owner consent version is 1.0.' }, 400);
   const db = context.env.DB;
   const property = await db.prepare('SELECT "id" FROM "Property" WHERE "id"=? AND "ownerId"=?').bind(propertyId, user.id).first<{id:string}>();
   if (!property) return context.json({ status: 'not_found', message: 'Property not found or does not belong to the authenticated owner.' }, 404);
