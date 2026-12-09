@@ -4,6 +4,8 @@ import { Hono } from 'hono';
 import { createR2PresignedGetUrl, createR2PresignedPutUrl } from './storage/r2-presigner';
 import { createGeneratedReelFinalizeHandler, createGeneratedReelUploadHandler } from './storage/generated-reel-upload-route';
 import { runGeneratedReelUploadSyntheticTests } from './storage/generated-reel-upload-route.synthetic-test';
+import { isActiveSocialMarketingConsent } from './social-media/social-marketing-consent';
+import { runSocialMarketingConsentSyntheticTests } from './social-media/social-marketing-consent.synthetic-test';
 import { createPropertyMediaUploadHandler } from './storage/property-media-upload-route';
 import { createPropertyMediaFinalizeHandler } from './storage/property-media-finalize-route';
 import { createPublicPropertyMediaHandler } from './storage/public-property-media-route';
@@ -1122,7 +1124,7 @@ app.post('/properties/:id/generated-reels/upload-url', generatedReelAuth, async 
     hasActiveConsent: async (propertyId, ownerId, version) => {
       const consent = await db.prepare('SELECT "id" FROM "SocialMarketingConsent" WHERE "propertyId"=? AND "ownerId"=? AND "approved"=1 AND "revokedAt" IS NULL AND "consentVersion"=?')
         .bind(propertyId, ownerId, version).first<{id:string}>();
-      return Boolean(consent);
+      return isActiveSocialMarketingConsent(consent, ownerId, version);
     },
     createIntent: async (x) => { await db.prepare('INSERT INTO "PropertyGeneratedReelUploadIntent" ("id","propertyId","ownerId","objectKey","contentType","status","expiresAt","createdAt") VALUES (?,?,?,?,?,?,?,?)')
       .bind(x.id,x.propertyId,x.ownerId,x.objectKey,x.contentType,'PENDING',x.expiresAt.toISOString(),new Date().toISOString()).run(); },
@@ -1154,6 +1156,13 @@ app.post('/properties/:id/generated-reels/:uploadId/finalize', generatedReelAuth
     },
   }, { headObject:(key)=>context.env.R2_MEDIA_BUCKET!.head(key) })(context);
 });
+app.post('/db/social-marketing-consent-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  const checks = runSocialMarketingConsentSyntheticTests();
+  const passed = Object.values(checks).every(Boolean);
+  return context.json({ status: passed ? 'ok' : 'failed', test: 'social-marketing-consent', ...checks }, passed ? 200 : 500);
+});
+
 app.post('/db/generated-reel-upload-test', async (context) => {
   if(context.env.PROTOTYPE_TEST_MODE!=='true')return context.json({status:'not_found'},404);
   try{
