@@ -7,6 +7,7 @@ type RouteContext = Context<{ Variables: { applicationUser: Principal } }>;
 type Intent = { id:string; propertyId:string; ownerId:string; objectKey:string; contentType:string; expiresAt:Date };
 export interface GeneratedReelUploadStore {
   findProperty(propertyId:string):Promise<{id:string;ownerId:string}|null>;
+  hasActiveConsent(propertyId:string,ownerId:string,consentVersion:string):Promise<boolean>;
   createIntent(input:Intent):Promise<void>;
 }
 export interface GeneratedReelFinalizeStore {
@@ -24,6 +25,7 @@ export function createGeneratedReelUploadHandler(store:GeneratedReelUploadStore,
   if(!/^[A-Za-z0-9_-]{1,64}$/.test(propertyId))throw new ApiError('not_found','Property not found.');
   const property=await store.findProperty(propertyId);
   if(!property)throw new ApiError('not_found','Property not found.');
+  if (!(await store.hasActiveConsent(property.id, property.ownerId, '1.0'))) throw new ApiError('forbidden','Active owner social-marketing consent version 1.0 is required.');
   const body=await c.req.json().catch(()=>null) as Record<string,unknown>|null;
   if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>k!=='contentType'))throw new ApiError('bad_request','Only contentType is accepted.');
   const contentType=body.contentType;
@@ -48,6 +50,7 @@ export function createGeneratedReelFinalizeHandler(store:GeneratedReelFinalizeSt
   const intent=await store.findIntent(uploadId,propertyId);
   if(!intent)throw new ApiError('not_found','Upload intent not found.');
   if(intent.status!=='PENDING')throw new ApiError('conflict','Upload intent is not pending.');
+  if (!(await store.hasActiveConsent(intent.propertyId, intent.ownerId, '1.0'))) throw new ApiError('forbidden','Active owner social-marketing consent version 1.0 is required.');
   if(intent.expiresAt.getTime()<=(options.now??(()=>new Date()))().getTime())throw new ApiError('conflict','Upload intent has expired.');
   const object=await options.headObject(intent.objectKey);
   if(!object)throw new ApiError('unprocessable_entity','Generated reel was not found in private storage.');
