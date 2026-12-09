@@ -209,6 +209,7 @@ jobs:
           grep -q '"realD1LeaseTokenCompletesAndRegistersGeneratedReel":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1StaleLeaseCannotRegisterOutput":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1FailureTransitionsToRetryWithBackoff":true' /tmp/reel-render-job-queue.json
+          grep -q '"realD1ThirdAttemptFailureIsTerminal":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1ClaimAtomicallyCreatesTenMinuteLease":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1ActiveLeasePreventsSecondClaim":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1ExpiredLeaseCanBeReclaimedWithAttemptIncrement":true' /tmp/reel-render-job-queue.json
