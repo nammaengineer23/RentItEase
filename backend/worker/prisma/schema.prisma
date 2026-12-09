@@ -131,7 +131,7 @@ model User {
   propertyEnquiries     PropertyEnquiry[]
   generatedReels        PropertyGeneratedReel[]
   generatedReelUploadIntents PropertyGeneratedReelUploadIntent[]
-  socialMarketingConsent SocialMarketingConsent?
+  socialMarketingConsents SocialMarketingConsent[]
   socialMarketingConsents SocialMarketingConsent[]
 }
 
@@ -401,6 +401,7 @@ model Property {
   @@index([isVerified, isAvailable, city, createdAt])
   @@index([ownerId, createdAt])
   @@index([latitudeMicrodegrees, longitudeMicrodegrees, isVerified, isAvailable])
+  socialMarketingConsent SocialMarketingConsent?
 }
 
 
