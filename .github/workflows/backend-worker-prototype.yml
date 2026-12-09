@@ -1270,7 +1270,7 @@ jobs:
           grep -q '"unknownFieldsRejected":true' /tmp/property-visits-route.json
           grep -q '"tenantHistoryScoped":true' /tmp/property-visits-route.json
           grep -q '"ownerInboxAvailable":true' /tmp/property-visits-route.json
-          grep -q '"nonOwnerCannotReadOwnerInbox":true' /tmp/property-visits-route.json
+          grep -q '"ownerInboxIsScopedToRequestedOwner":true' /tmp/property-visits-route.json
           grep -q '"participantCanReadVisit":true' /tmp/property-visits-route.json
           grep -q '"unrelatedUserCannotReadVisit":true' /tmp/property-visits-route.json
           grep -q '"unrelatedUserCannotUpdateVisit":true' /tmp/property-visits-route.json
