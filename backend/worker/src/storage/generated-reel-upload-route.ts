@@ -11,7 +11,7 @@ export interface GeneratedReelUploadStore {
 }
 export interface GeneratedReelFinalizeStore {
   findIntent(uploadId:string,propertyId:string):Promise<Intent & {status:string}|null>;
-  complete(input:{uploadId:string;propertyId:string;ownerId:string;objectKey:string;contentType:string;byteSize:number}):Promise<{reelId:string}>;
+  complete(input:{uploadId:string;propertyId:string;ownerId:string;objectKey:string;contentType:string;byteSize:number;expiresAt:Date}):Promise<{reelId:string}>;
 }
 export interface GeneratedReelUploadOptions { config:R2PresignConfig; now?:()=>Date; createId?:()=>string; }
 export function createGeneratedReelUploadHandler(store:GeneratedReelUploadStore,options:GeneratedReelUploadOptions){
@@ -53,7 +53,7 @@ export function createGeneratedReelFinalizeHandler(store:GeneratedReelFinalizeSt
   if(!object)throw new ApiError('unprocessable_entity','Generated reel was not found in private storage.');
   if(!Number.isSafeInteger(object.size)||object.size<1||object.size>500*1024*1024)throw new ApiError('unprocessable_entity','Generated reel must be between 1 byte and 500 MiB.');
   if(object.httpMetadata?.contentType!==intent.contentType)throw new ApiError('unprocessable_entity','Generated reel content type does not match its upload intent.');
-  const result=await store.complete({uploadId:intent.id,propertyId:intent.propertyId,ownerId:intent.ownerId,objectKey:intent.objectKey,contentType:intent.contentType,byteSize:object.size});
+  const result=await store.complete({uploadId:intent.id,propertyId:intent.propertyId,ownerId:intent.ownerId,objectKey:intent.objectKey,contentType:intent.contentType,byteSize:object.size,expiresAt:intent.expiresAt});
   return c.json({success:true,mediaType:'GENERATED_REEL',mediaId:result.reelId,message:'Generated reel verified and registered privately.'},200);
  };
 }
