@@ -119,13 +119,22 @@ export async function runReelRenderJobQueueD1IntegrationTests(db: RenderJobD1Dat
       (await db.prepare('SELECT "status" FROM "PropertyReelRenderJob" WHERE "id"=?')
         .bind(retryClaimJob.id).first<{status:string}>())?.status === 'FAILED';
 
+    // Use a dedicated active lease for the revocation scenario. Earlier
+    // fixtures above are terminal (COMPLETED/CANCELLED/FAILED), so they must
+    // not be relied on to exercise expired-lease cancellation.
+    const revokedQueue = await enqueueOwnerReelRenderJob(principal,{
+      propertyId,sourceVideoAssetId:videoId,idempotencyKey:`revoked-lease-key-${suffix}`,
+    },store,new Date(now));
+    const revokedLeaseClaim = await claimNextEligibleReelRenderJob(claimStore,new Date(now));
+    const revokedLeaseJob = revokedLeaseClaim.body.job as {id:string;leaseToken:string};
+    await db.prepare('UPDATE "PropertyReelRenderJob" SET "leaseExpiresAt"=? WHERE "id"=?')
+      .bind(now,revokedLeaseJob.id).run();
     await db.prepare('UPDATE "SocialMarketingConsent" SET "approved"=0,"revokedAt"=? WHERE "propertyId"=?').bind(now,propertyId).run();
-    await db.prepare('UPDATE "PropertyReelRenderJob" SET "leaseExpiresAt"=? WHERE "propertyId"=?')
-      .bind(now,propertyId).run();
     const revokedClaim = await claimNextEligibleReelRenderJob(claimStore,new Date(now));
-    checks.realD1RevokedConsentCancelsExpiredJobBeforeClaim = revokedClaim.status === 204 &&
-      (await db.prepare('SELECT "status" FROM "PropertyReelRenderJob" WHERE "propertyId"=?')
-        .bind(propertyId).first<{status:string}>())?.status === 'CANCELLED';
+    checks.realD1RevokedConsentCancelsExpiredJobBeforeClaim = revokedQueue.status === 202 &&
+      revokedLeaseClaim.status === 200 && revokedClaim.status === 204 &&
+      (await db.prepare('SELECT "status" FROM "PropertyReelRenderJob" WHERE "id"=?')
+        .bind(revokedLeaseJob.id).first<{status:string}>())?.status === 'CANCELLED';
     const revoked = await enqueueOwnerReelRenderJob(principal,{propertyId,sourceVideoAssetId:videoId,idempotencyKey:`revoked-key-${suffix}`},store,new Date(now));
     checks.realD1RevokedConsentBlocksNewJob = revoked.status === 409;
     await db.prepare('UPDATE "SocialMarketingConsent" SET "approved"=1,"revokedAt"=NULL,"consentVersion"=? WHERE "propertyId"=?').bind('0.9',propertyId).run();
