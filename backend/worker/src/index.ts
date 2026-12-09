@@ -13,6 +13,9 @@ import { enqueueOwnerReelRenderJob, createReelRenderJobD1Store } from './social-
 import { runReelRenderJobQueueSyntheticTests, runReelRenderJobClaimSyntheticTests, runReelRenderJobCompletionSyntheticTests } from './social-media/render-job-queue.synthetic-test';
 import { runReelRenderJobQueueD1IntegrationTests } from './social-media/render-job-queue.d1.integration-test';
 import { runRendererCallbackAuthSyntheticTests } from './social-media/renderer-callback-auth.synthetic-test';
+import { handleTrustedRendererCallback } from './social-media/renderer-callback-route';
+import { createReelRenderJobCompletionD1Store } from './social-media/render-job-queue';
+import { runRendererCallbackRouteSyntheticTests } from './social-media/renderer-callback-route.synthetic-test';
 import { runOwnerSocialConsentHttpBoundaryTests, runOwnerSocialConsentRouteSyntheticTests } from './social-media/owner-social-consent-route.synthetic-test';
 import { createPropertyMediaUploadHandler } from './storage/property-media-upload-route';
 import { createPropertyMediaFinalizeHandler } from './storage/property-media-finalize-route';
@@ -185,6 +188,8 @@ interface WorkerEnv {
   R2_BUCKET_NAME?: string;
   R2_ACCESS_KEY_ID?: string;
   R2_SECRET_ACCESS_KEY?: string;
+  // Configure only as a Worker secret after the trusted Remotion service is provisioned.
+  REMOTION_CALLBACK_SECRET?: string;
   R2_MEDIA_BUCKET?: { head(key: string): Promise<{ size: number; httpMetadata?: { contentType?: string } } | null> };
   // Diagnostic and synthetic routes are disabled unless explicitly enabled for local CI.
   PROTOTYPE_TEST_MODE?: string;
@@ -1077,6 +1082,25 @@ app.get('/social-media/owner/consent/:propertyId', ownerSocialConsentAuth, async
   const result = await getOwnerSocialConsent(user, context.req.param('propertyId'), ownerSocialConsentStore(context.env.DB));
   return context.json(result.body, result.status as 200);
 });
+app.post('/internal/renderer/callback', async (context) => {
+  const db = context.env.DB;
+  const completionStore = createReelRenderJobCompletionD1Store(db as never);
+  const store = {
+    ...completionStore,
+    findLeasedJob: async (jobId: string, leaseToken: string, now: string) =>
+      db.prepare(`SELECT "propertyId","attempts" FROM "PropertyReelRenderJob"
+        WHERE "id"=? AND "leaseToken"=? AND "status"='PROCESSING' AND "leaseExpiresAt">?`)
+        .bind(jobId, leaseToken, now).first<{ propertyId: string; attempts: number }>(),
+  };
+  const result = await handleTrustedRendererCallback(
+    context.req.raw,
+    context.env.REMOTION_CALLBACK_SECRET,
+    store,
+    context.env.R2_MEDIA_BUCKET,
+  );
+  return context.json(result.body, result.status as 200);
+});
+
 app.post('/social-media/owner/render-jobs', ownerSocialConsentAuth, async (context) => {
   const user = context.get('applicationUser') as { id: string; role: string };
   let body: unknown;
@@ -1145,7 +1169,7 @@ app.post('/db/social-marketing-consent-test', async (context) => {
 
 app.post('/db/reel-render-job-queue-test', async (context) => {
   if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.notFound();
-  try { return context.json({ status: 'ok', test: 'reel-render-job-queue', ...await runReelRenderJobQueueSyntheticTests(), ...await runReelRenderJobClaimSyntheticTests(), ...await runReelRenderJobCompletionSyntheticTests(), ...await runRendererCallbackAuthSyntheticTests(), ...await runReelRenderJobQueueD1IntegrationTests(context.env.DB as never) }); }
+  try { return context.json({ status: 'ok', test: 'reel-render-job-queue', ...await runReelRenderJobQueueSyntheticTests(), ...await runReelRenderJobClaimSyntheticTests(), ...await runReelRenderJobCompletionSyntheticTests(), ...await runRendererCallbackAuthSyntheticTests(), ...await runRendererCallbackRouteSyntheticTests(), ...await runReelRenderJobQueueD1IntegrationTests(context.env.DB as never) }); }
   catch (error) { return context.json({ status: 'failed', message: error instanceof Error ? error.message : 'unknown' }, 500); }
 });
 app.post('/db/owner-social-consent-route-test', async (context) => {
