@@ -23,8 +23,13 @@ export async function runRendererCallbackAuthSyntheticTests():Promise<Record<str
   const malformed=await verifyTrustedRendererCallback(new Request(unsigned.url,{method:'POST',headers:{
     'X-Render-Timestamp':'not-a-time','X-Render-Nonce':'short','X-Render-Signature':'bad',
   },body}),secret,now);
+  const oversized=new Request(unsigned.url,{method:'POST',headers:{
+    'X-Render-Timestamp':timestamp,'X-Render-Nonce':nonce,'X-Render-Signature':signature,
+  },body:'x'.repeat(1024*1024+1)});
+  const oversizedResult=await verifyTrustedRendererCallback(oversized,secret,now);
   const checks={
     validHmacAccepted:valid.ok,
+    oversizedBodyRejected:!oversizedResult.ok && oversizedResult.reason==='body_too_large',
     wrongSecretRejected:!wrongSecret.ok && wrongSecret.reason==='invalid_signature',
     timestampOutsideFiveMinuteWindowRejected:!stale.ok && stale.reason==='stale_timestamp',
     bodyTamperingRejected:!tampered.ok && tampered.reason==='invalid_signature',
