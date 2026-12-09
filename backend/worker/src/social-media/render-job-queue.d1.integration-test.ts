@@ -1,4 +1,4 @@
-import { createReelRenderJobD1Store, enqueueOwnerReelRenderJob, type RenderJobD1Database } from './render-job-queue';
+import { createReelRenderJobD1Store, createReelRenderJobClaimD1Store, enqueueOwnerReelRenderJob, claimNextEligibleReelRenderJob, type RenderJobD1Database } from './render-job-queue';
 
 export async function runReelRenderJobQueueD1IntegrationTests(db: RenderJobD1Database): Promise<Record<string, boolean>> {
   const suffix = crypto.randomUUID();
@@ -32,7 +32,27 @@ export async function runReelRenderJobQueueD1IntegrationTests(db: RenderJobD1Dat
       .bind(propertyId).first<{status:string;attempts:number;maxAttempts:number;consentVersion:string}>())?.status === 'PENDING';
     const duplicate = await enqueueOwnerReelRenderJob(principal,{propertyId,sourceVideoAssetId:videoId,idempotencyKey:`render-key-${suffix}`},store,new Date(now));
     checks.realD1DuplicateRequestIsIdempotent = duplicate.status === 200 && duplicate.body.deduplicated === true;
+
+    const claimStore = createReelRenderJobClaimD1Store(db);
+    const firstClaim = await claimNextEligibleReelRenderJob(claimStore,new Date(now));
+    const firstJob = firstClaim.body.job as { attempts:number; leaseExpiresAt:string };
+    checks.realD1ClaimAtomicallyCreatesTenMinuteLease = firstClaim.status === 200 &&
+      firstJob.attempts === 1 && firstJob.leaseExpiresAt === '2026-12-09T12:10:00.000Z';
+    const concurrentClaim = await claimNextEligibleReelRenderJob(claimStore,new Date(now));
+    checks.realD1ActiveLeasePreventsSecondClaim = concurrentClaim.status === 204;
+    await db.prepare('UPDATE "PropertyReelRenderJob" SET "leaseExpiresAt"=? WHERE "propertyId"=?')
+      .bind(now,propertyId).run();
+    const reclaimed = await claimNextEligibleReelRenderJob(claimStore,new Date(now));
+    checks.realD1ExpiredLeaseCanBeReclaimedWithAttemptIncrement =
+      reclaimed.status === 200 && (reclaimed.body.job as {attempts:number}).attempts === 2;
+
     await db.prepare('UPDATE "SocialMarketingConsent" SET "approved"=0,"revokedAt"=? WHERE "propertyId"=?').bind(now,propertyId).run();
+    await db.prepare('UPDATE "PropertyReelRenderJob" SET "leaseExpiresAt"=? WHERE "propertyId"=?')
+      .bind(now,propertyId).run();
+    const revokedClaim = await claimNextEligibleReelRenderJob(claimStore,new Date(now));
+    checks.realD1RevokedConsentCancelsExpiredJobBeforeClaim = revokedClaim.status === 204 &&
+      (await db.prepare('SELECT "status" FROM "PropertyReelRenderJob" WHERE "propertyId"=?')
+        .bind(propertyId).first<{status:string}>())?.status === 'CANCELLED';
     const revoked = await enqueueOwnerReelRenderJob(principal,{propertyId,sourceVideoAssetId:videoId,idempotencyKey:`revoked-key-${suffix}`},store,new Date(now));
     checks.realD1RevokedConsentBlocksNewJob = revoked.status === 409;
     await db.prepare('UPDATE "SocialMarketingConsent" SET "approved"=1,"revokedAt"=NULL,"consentVersion"=? WHERE "propertyId"=?').bind('0.9',propertyId).run();
