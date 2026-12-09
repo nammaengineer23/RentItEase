@@ -98,7 +98,7 @@ Generated marketing reels now have a dedicated `PropertyGeneratedReel` Prisma mo
 
 The authenticated route `GET /properties/:id/media/generated-reels/private` returns five-minute signed GET URLs to the property owner or ADMIN only. Authorization happens before URL signing; retired reels are excluded; object keys are never returned. YouTube publication ID, URL and confirmation timestamp are returned as separate metadata so the client can render the social video separately from the private R2 reel.
 
-This is the storage-record and preview foundation only. A trusted reel-generation pipeline, R2 upload/finalization, and conditional D1 registration of generated reel objects are still pending. No generated-reel upload endpoint or deletion operation is enabled. Keep reels after successful YouTube publication; do not infer an R2 object can be removed from the presence of a YouTube URL.
+This is the storage-record and private preview foundation, now supplemented by the ADMIN-only upload/finalization flow described above. The trusted Remotion rendering pipeline, owner-consent orchestration and YouTube API publishing remain pending. No deletion operation is enabled. Keep reels after successful YouTube publication; do not infer an R2 object can be removed from the presence of a YouTube URL.
 
 ## Public image delivery
 
