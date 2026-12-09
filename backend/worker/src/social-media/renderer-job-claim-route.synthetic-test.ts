@@ -31,6 +31,6 @@ export async function runRendererJobClaimRouteSyntheticTests():Promise<Record<st
     crossPropertySourceRejected:badSource.status===409,
     sourceLookupOccursOnlyAfterClaim:claimCount===2&&sourceLookups===2,
   };
-  if(Object.values(checks).some(v=>!v))throw new Error('Renderer job claim route synthetic test failed');
+  if(Object.values(checks).some(v=>!v))throw new Error(`Renderer job claim route synthetic test failed: ${JSON.stringify(checks)}; success=${JSON.stringify(success)}; outputKey=${outputKey}; outputContentType=${outputContentType}; signedKey=${signedKey}; claimCount=${claimCount}; sourceLookups=${sourceLookups}`);
   return checks;
 }
