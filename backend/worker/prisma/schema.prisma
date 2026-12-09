@@ -513,6 +513,31 @@ model PropertyGeneratedReel {
   @@index([youtubePublicationId])
 }
 
+model PropertyReelRenderJob {
+  id                    String   @id
+  propertyId            String
+  ownerId               String
+  sourceVideoAssetId    String
+  consentVersion        String
+  idempotencyKey        String   @unique
+  status                String   @default("PENDING")
+  attempts              Int      @default(0)
+  maxAttempts           Int      @default(3)
+  availableAt           DateTime @default(now())
+  leaseToken            String?
+  leaseExpiresAt        DateTime?
+  rendererJobId         String?
+  outputGeneratedReelId String?
+  lastErrorCode         String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([status, availableAt])
+  @@index([propertyId, createdAt])
+  @@index([ownerId, createdAt])
+  @@index([leaseExpiresAt])
+}
+
 model PropertyGeneratedReelUploadIntent {
   id          String   @id
   propertyId  String
