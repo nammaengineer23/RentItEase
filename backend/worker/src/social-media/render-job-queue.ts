@@ -216,8 +216,9 @@ export function createReelRenderJobCompletionD1Store(db:RenderJobD1Database):Ree
         JOIN "SocialMarketingConsent" c ON c."propertyId"=p."id" AND c."ownerId"=p."ownerId"
           AND c."approved"=1 AND c."revokedAt" IS NULL AND c."consentVersion"=j."consentVersion"
         WHERE j."id"=? AND j."status"='PROCESSING' AND j."leaseToken"=?
-          AND j."leaseExpiresAt">? AND j."attempts"<=j."maxAttempts"`)
-        .bind(input.reelId,input.objectKey,input.contentType,input.byteSize,input.now,input.now,input.jobId,input.leaseToken,input.now),
+          AND j."leaseExpiresAt">? AND j."attempts"<=j."maxAttempts"
+          AND j."propertyId"=? AND substr(?,1,length('properties/'||j."propertyId"||'/generated-reels/'))='properties/'||j."propertyId"||'/generated-reels/'`)
+        .bind(input.reelId,input.objectKey,input.contentType,input.byteSize,input.now,input.now,input.jobId,input.leaseToken,input.now,input.objectKey.split('/')[1],input.objectKey),
       db.prepare(`UPDATE "PropertyReelRenderJob"
         SET "status"='COMPLETED',"outputGeneratedReelId"=?,"leaseToken"=NULL,
             "leaseExpiresAt"=NULL,"lastErrorCode"=NULL,"updatedAt"=?
