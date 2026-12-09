@@ -1,4 +1,4 @@
-import { enqueueOwnerReelRenderJob, type ReelRenderJobStore, type ReelRenderJobRecord } from './render-job-queue';
+import { claimNextEligibleReelRenderJob, enqueueOwnerReelRenderJob, type ReelRenderJobStore, type ReelRenderJobRecord } from './render-job-queue';
 
 export async function runReelRenderJobQueueSyntheticTests(): Promise<Record<string, boolean>> {
   const owner = { id: 'owner-1', role: 'OWNER' };
@@ -31,5 +31,34 @@ export async function runReelRenderJobQueueSyntheticTests(): Promise<Record<stri
   const noConsent = await enqueueOwnerReelRenderJob(owner,{propertyId:'property-1',sourceVideoAssetId:'video-1'},noConsentStore);
   checks.missingActiveConsentOrSourceVideoRejected = noConsent.status === 409;
   if (Object.values(checks).some(value => value !== true)) throw new Error('Reel render queue synthetic test failed');
+  return checks;
+}
+
+
+export async function runReelRenderJobClaimSyntheticTests(): Promise<Record<string, boolean>> {
+  const calls: Array<{leaseToken:string;now:string;leaseExpiresAt:string}> = [];
+  const store = {
+    async claimNext(input: {leaseToken:string;now:string;leaseExpiresAt:string}) {
+      calls.push(input);
+      return {
+        id:'job-1',propertyId:'property-1',ownerId:'owner-1',sourceVideoAssetId:'video-1',
+        consentVersion:'1.0',attempts:1,maxAttempts:3,leaseToken:input.leaseToken,
+        leaseExpiresAt:input.leaseExpiresAt,
+      };
+    },
+  };
+  const now = new Date('2026-12-09T12:00:00.000Z');
+  const result = await claimNextEligibleReelRenderJob(store,now);
+  const job = result.body.job as {id:string;attempts:number;maxAttempts:number;leaseExpiresAt:string;leaseToken:string};
+  const checks: Record<string,boolean> = {
+    claimReturnsOnlyStoreApprovedJob: result.status === 200 && job.id === 'job-1',
+    leaseIsExactlyTenMinutes: job.leaseExpiresAt === '2026-12-09T12:10:00.000Z',
+    leaseTokenIsOpaqueAndGenerated: typeof job.leaseToken === 'string' && job.leaseToken.length >= 32,
+    attemptLimitRemainsThree: job.attempts === 1 && job.maxAttempts === 3,
+    storeReceivesSingleAtomicClaimRequest: calls.length === 1,
+  };
+  const empty = await claimNextEligibleReelRenderJob({async claimNext(){return null;}},now);
+  checks.emptyQueueDoesNotInventJob = empty.status === 204 && empty.body.status === 'empty';
+  if (Object.values(checks).some(value=>value!==true)) throw new Error('Render job claim synthetic test failed');
   return checks;
 }
