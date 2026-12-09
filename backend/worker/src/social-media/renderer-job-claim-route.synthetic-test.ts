@@ -23,7 +23,7 @@ export async function runRendererJobClaimRouteSyntheticTests():Promise<Record<st
   const unsigned=await handleTrustedRendererJobClaim(new Request('https://worker.test/internal/renderer/claim',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}),secret,store,async()=> 'unused',async()=>({url:'unused',headers:{'Content-Type':'video/mp4'}}),now);
   const invalidBody=await handleTrustedRendererJobClaim(await signedClaim(secret,'claim_nonce_223456789','{"unexpected":true}'),secret,store,async()=> 'unused',async()=>({url:'unused',headers:{'Content-Type':'video/mp4'}}),now);
   const badSourceStore:RendererJobClaimStore={...store,findAvailableSource:async()=>({objectKey:'properties/other/original-videos/x.mp4',contentType:'video/mp4',byteSize:100})};
-  const badSource=await handleTrustedRendererJobClaim(await signedClaim(secret,'claim_nonce_323456789'),secret,badSourceStore,async()=> 'unused',now);
+  const badSource=await handleTrustedRendererJobClaim(await signedClaim(secret,'claim_nonce_323456789'),secret,badSourceStore,async()=> 'unused',async()=>({url:'unused',headers:{'Content-Type':'video/mp4'}}),now);
   const checks={
     authenticatedClaimReturnsShortLivedSourceAndOutputUrls:success.status===200&&signedKey==='properties/property_123/original-videos/source.mp4'&&((success.body.job as Record<string,unknown>).sourceVideo as Record<string,unknown>).expiresInSeconds===300&&outputKey==='properties/property_123/generated-reels/job_123-1.mp4'&&outputContentType==='video/mp4'&&((success.body.job as Record<string,unknown>).outputUpload as Record<string,unknown>).expiresInSeconds===300&&((success.body.job as Record<string,unknown>).outputObjectKey===outputKey),
     unsignedClaimRejected:unsigned.status===401,
