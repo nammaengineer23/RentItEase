@@ -152,3 +152,13 @@ The D1 writer only updates an AVAILABLE original-video asset with no existing Yo
 ## Current implementation boundary
 
 The SigV4 signer, authenticated upload URL issuance, image and original-video finalization, private owner/admin previews, and public short-lived image delivery are implemented with synthetic tests. Actual R2 bindings/secrets and live bucket tests remain pending. YouTube API upload integration is also pending; the confirmation helper and conditional D1 metadata writer do not perform uploads. Do not claim R2 is live until real bucket bindings and live tests are configured and pass.
+
+
+### Trusted renderer callback authentication foundation
+
+- `backend/worker/src/social-media/renderer-callback-auth.ts` provides HMAC-SHA256 request authentication for a future Remotion callback boundary.
+- Signed canonical payload covers the Unix timestamp, random callback nonce, HTTP method, URL pathname, and SHA-256 digest of the exact request body. Signatures are lowercase/uppercase hex-encoded 32-byte HMAC values.
+- Timestamp tolerance is five minutes; malformed headers, missing/short secrets, invalid signatures, and bodies larger than 1 MiB fail closed.
+- Expected headers: `X-Render-Timestamp`, `X-Render-Nonce`, and `X-Render-Signature`. The shared secret must be supplied later as a Worker secret (recommended name: `REMOTION_CALLBACK_SECRET`); no secret has been created or configured.
+- Synthetic tests cover valid signatures, wrong secrets, stale timestamps, body tampering, malformed headers, missing secrets, and oversized bodies.
+- This is an authentication primitive only: no callback HTTP route is exposed, no renderer can currently claim jobs over HTTP, and no R2 output is accepted from a callback. When the route is added, it must authenticate before parsing/acting on payload fields, require the exact active job lease token, verify uploaded output with R2 HEAD, and use the existing D1 compare-and-set completion/failure operations. Those one-time lease transitions are the state-change replay defense: once a callback consumes or loses the lease, a duplicate cannot complete/fail that job again. A timestamp/nonce alone is not treated as durable replay protection.
