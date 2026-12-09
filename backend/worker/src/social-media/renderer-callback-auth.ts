@@ -48,7 +48,7 @@ export async function verifyTrustedRendererCallback(
   const timestamp = request.headers.get('X-Render-Timestamp') ?? '';
   const nonce = request.headers.get('X-Render-Nonce') ?? '';
   const signature = fromHex(request.headers.get('X-Render-Signature') ?? '');
-  if (!/^\\d{10}$/.test(timestamp) || !/^[A-Za-z0-9_-]{16,128}$/.test(nonce) || !signature) {
+  if (!/^[0-9]{10}$/.test(timestamp) || !/^[A-Za-z0-9_-]{16,128}$/.test(nonce) || !signature) {
     return {ok:false,reason:'invalid_headers'};
   }
   const seconds = Number(timestamp);
