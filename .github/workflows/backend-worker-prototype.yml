@@ -210,6 +210,12 @@ jobs:
           grep -q '"realD1StaleLeaseCannotRegisterOutput":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1FailureTransitionsToRetryWithBackoff":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1ThirdAttemptFailureIsTerminal":true' /tmp/reel-render-job-queue.json
+          grep -q '"validHmacAccepted":true' /tmp/reel-render-job-queue.json
+          grep -q '"wrongSecretRejected":true' /tmp/reel-render-job-queue.json
+          grep -q '"timestampOutsideFiveMinuteWindowRejected":true' /tmp/reel-render-job-queue.json
+          grep -q '"bodyTamperingRejected":true' /tmp/reel-render-job-queue.json
+          grep -q '"missingSecretFailsClosed":true' /tmp/reel-render-job-queue.json
+          grep -q '"malformedHeadersRejected":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1ClaimAtomicallyCreatesTenMinuteLease":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1ActiveLeasePreventsSecondClaim":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1ExpiredLeaseCanBeReclaimedWithAttemptIncrement":true' /tmp/reel-render-job-queue.json
