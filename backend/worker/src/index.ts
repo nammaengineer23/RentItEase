@@ -1076,7 +1076,7 @@ app.post('/properties/:id/generated-reels/:uploadId/finalize', generatedReelAuth
       const reelId=crypto.randomUUID();
       const now=new Date().toISOString();
       const results=await db.batch([
-        db.prepare('UPDATE "PropertyGeneratedReelUploadIntent" SET "status"=\\'COMPLETED\\',"completedAt"=?,"byteSize"=? WHERE "id"=? AND "propertyId"=? AND "ownerId"=? AND "objectKey"=? AND "status"=\\'PENDING\\' AND "expiresAt">?')
+        db.prepare('UPDATE "PropertyGeneratedReelUploadIntent" SET "status"=\'COMPLETED\',"completedAt"=?,"byteSize"=? WHERE "id"=? AND "propertyId"=? AND "ownerId"=? AND "objectKey"=? AND "status"=\'PENDING\' AND "expiresAt">?')
           .bind(now,x.byteSize,x.uploadId,x.propertyId,x.ownerId,x.objectKey,x.expiresAt.toISOString()),
         db.prepare('INSERT INTO "PropertyGeneratedReel" ("id","propertyId","ownerId","objectKey","contentType","byteSize","status","createdAt","updatedAt") SELECT ?,?,?,?,?,?,\'AVAILABLE\',?,? WHERE changes()=1')
           .bind(reelId,x.propertyId,x.ownerId,x.objectKey,x.contentType,x.byteSize,now,now),
