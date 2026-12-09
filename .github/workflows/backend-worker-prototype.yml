@@ -226,6 +226,9 @@ jobs:
           grep -q '"oversizedR2OutputRejected":true' /tmp/reel-render-job-queue.json
           grep -q '"consumedOrExpiredLeaseRejected":true' /tmp/reel-render-job-queue.json
           grep -q '"rendererCannotChooseObjectKey":true' /tmp/reel-render-job-queue.json
+          grep -q '"authenticatedClaimReturnsOnlyShortLivedSourceUrl":true' /tmp/reel-render-job-queue.json
+          grep -q '"unsignedClaimRejected":true' /tmp/reel-render-job-queue.json
+          grep -q '"crossPropertySourceRejected":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1ClaimAtomicallyCreatesTenMinuteLease":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1ActiveLeasePreventsSecondClaim":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1ExpiredLeaseCanBeReclaimedWithAttemptIncrement":true' /tmp/reel-render-job-queue.json
