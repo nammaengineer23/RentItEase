@@ -177,3 +177,16 @@ The Worker now exposes `POST /internal/renderer/callback` as a service-to-servic
 - Synthetic route tests cover valid completion after R2 HEAD, safe failure, invalid signatures, missing objects, stale/consumed leases, and rejection of renderer-chosen object keys.
 
 The callback endpoint is not a renderer invocation or job-dispatcher. No renderer URL, shared secret, R2 bucket, or live credentials have been configured. The renderer must be separately provisioned to upload to the exact attempt-scoped object key and sign the callback; do not enable it until that deployment and its secret exchange are reviewed.
+
+### Authenticated renderer job claim and source delivery
+
+The Worker now also exposes `POST /internal/renderer/claim` for a separately provisioned trusted renderer:
+
+- It uses the same HMAC-SHA256 timestamp/nonce/body-hash signature contract and requires the configured `REMOTION_CALLBACK_SECRET`.
+- The request body must be an empty JSON object. Unsigned requests, malformed content types, and unexpected fields are rejected.
+- D1 atomically claims at most one eligible job using the existing ten-minute lease and current owner/source/consent checks.
+- The Worker loads the original-video object key only from the matching AVAILABLE D1 asset record. It verifies the key is under that property's `original-videos/` prefix and validates stored media type and size.
+- The response includes a five-minute signed GET URL for the source video, the exact lease token/expiry, attempt metadata, and the attempt-scoped generated-reel output key. It does not return the original R2 object key.
+- If source metadata is invalid or signing fails, the Worker consumes the lease through the existing safe failure/retry path instead of leaving an unusable active lease.
+
+This is a polling boundary, not an active dispatch: no renderer URL is configured and no job is automatically sent to an external service. The R2 bucket and signing credentials remain unprovisioned. A production renderer must protect its shared secret, upload only to the returned attempt-scoped output key, and sign the callback after upload completion. The Worker continues to verify the output independently with R2 HEAD before D1 registration.
