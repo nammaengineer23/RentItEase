@@ -12,6 +12,7 @@ import { runOwnerSocialConsentD1IntegrationTests } from './social-media/owner-so
 import { enqueueOwnerReelRenderJob, createReelRenderJobD1Store } from './social-media/render-job-queue';
 import { runReelRenderJobQueueSyntheticTests, runReelRenderJobClaimSyntheticTests, runReelRenderJobCompletionSyntheticTests } from './social-media/render-job-queue.synthetic-test';
 import { runReelRenderJobQueueD1IntegrationTests } from './social-media/render-job-queue.d1.integration-test';
+import { runRendererCallbackAuthSyntheticTests } from './social-media/renderer-callback-auth.synthetic-test';
 import { runOwnerSocialConsentHttpBoundaryTests, runOwnerSocialConsentRouteSyntheticTests } from './social-media/owner-social-consent-route.synthetic-test';
 import { createPropertyMediaUploadHandler } from './storage/property-media-upload-route';
 import { createPropertyMediaFinalizeHandler } from './storage/property-media-finalize-route';
@@ -1144,7 +1145,7 @@ app.post('/db/social-marketing-consent-test', async (context) => {
 
 app.post('/db/reel-render-job-queue-test', async (context) => {
   if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.notFound();
-  try { return context.json({ status: 'ok', test: 'reel-render-job-queue', ...await runReelRenderJobQueueSyntheticTests(), ...await runReelRenderJobClaimSyntheticTests(), ...await runReelRenderJobCompletionSyntheticTests(), ...await runReelRenderJobQueueD1IntegrationTests(context.env.DB as never) }); }
+  try { return context.json({ status: 'ok', test: 'reel-render-job-queue', ...await runReelRenderJobQueueSyntheticTests(), ...await runReelRenderJobClaimSyntheticTests(), ...await runReelRenderJobCompletionSyntheticTests(), ...await runRendererCallbackAuthSyntheticTests(), ...await runReelRenderJobQueueD1IntegrationTests(context.env.DB as never) }); }
   catch (error) { return context.json({ status: 'failed', message: error instanceof Error ? error.message : 'unknown' }, 500); }
 });
 app.post('/db/owner-social-consent-route-test', async (context) => {
