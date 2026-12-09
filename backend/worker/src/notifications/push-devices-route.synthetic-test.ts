@@ -27,7 +27,7 @@ export async function runPushDevicesSyntheticTests(): Promise<Record<string, boo
   const wrongOwnerUnregister = await app.request('/unregister', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: 'fcm-token-1' }) });
   const remainsWithNewOwner = devices.get('fcm-token-1')?.userId === b.id;
   const unregister = await app.request('/unregister', { method: 'DELETE', headers: { 'content-type': 'application/json', 'x-user': 'b' }, body: JSON.stringify({ token: 'fcm-token-1' }) });
-  return {
+  const checks = {
     deviceRegisteredForCanonicalUser,
     unknownRegistrationFieldsRejected: unknown.status === 400,
     blankDeviceTokenRejected: invalid.status === 400,
@@ -35,4 +35,8 @@ export async function runPushDevicesSyntheticTests(): Promise<Record<string, boo
     priorOwnerCannotUnregisterTransferredToken: wrongOwnerUnregister.status === 200 && remainsWithNewOwner,
     currentOwnerCanUnregisterDevice: unregister.status === 200 && !devices.has('fcm-token-1'),
   };
+  if (Object.values(checks).some((value) => value !== true)) {
+    throw new Error(`Push device synthetic test failed: ${JSON.stringify(checks)}; statuses=${JSON.stringify({ register: register.status, unknown: unknown.status, invalid: invalid.status, transfer: transfer.status, wrongOwnerUnregister: wrongOwnerUnregister.status, unregister: unregister.status })}`);
+  }
+  return checks;
 }
