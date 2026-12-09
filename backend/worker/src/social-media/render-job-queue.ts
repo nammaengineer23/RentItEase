@@ -231,11 +231,12 @@ export function createReelRenderJobCompletionD1Store(db:RenderJobD1Database):Ree
       const results=await db.batch(statements);
       const inserted=(results[0]?.meta.changes??0)===1;
       const completed=(results[1]?.meta.changes??0)===1;
-      if(inserted && !completed) {
-        // D1 batches roll back on SQL errors, but a conditional UPDATE that
-        // affects zero rows is not an SQL error. Remove the just-inserted reel
-        // if the lease CAS did not complete, unless another durable job
-        // reference somehow exists.
+      if(!completed) {
+        // D1 batches do not roll back when a conditional UPDATE affects zero
+        // rows. Always attempt compensation after a lost completion CAS:
+        // this is safe even when the INSERT affected zero rows, and avoids
+        // depending on adapter-specific reporting of INSERT changes.
+        // Preserve the reel if another durable job reference exists.
         await db.prepare(`DELETE FROM "PropertyGeneratedReel"
           WHERE "id"=? AND NOT EXISTS (
             SELECT 1 FROM "PropertyReelRenderJob"
