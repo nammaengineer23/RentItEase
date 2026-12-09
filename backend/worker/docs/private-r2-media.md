@@ -190,3 +190,16 @@ The Worker now also exposes `POST /internal/renderer/claim` for a separately pro
 - If source metadata is invalid or signing fails, the Worker consumes the lease through the existing safe failure/retry path instead of leaving an unusable active lease.
 
 This is a polling boundary, not an active dispatch: no renderer URL is configured and no job is automatically sent to an external service. The R2 bucket and signing credentials remain unprovisioned. A production renderer must protect its shared secret, upload only to the returned attempt-scoped output key, and sign the callback after upload completion. The Worker continues to verify the output independently with R2 HEAD before D1 registration.
+
+
+### Trusted renderer output upload authorization
+
+The authenticated renderer claim response now includes both sides of the private media transfer:
+
+- A five-minute signed GET URL for the original source video.
+- A five-minute signed PUT URL for the attempt-scoped generated output, with the exact required `Content-Type: video/mp4` header.
+- The matching output object key is supplied only to the HMAC-authenticated renderer service; it is never returned to owner/client APIs.
+- The output key is derived by the Worker from the claimed job ID and attempt. The renderer cannot select a different bucket key, MIME type, or upload expiry.
+- The callback still independently performs R2 HEAD and verifies actual size and content type before the D1 lease completion.
+
+A signed PUT URL is a short-lived bearer capability and does not impose a reliable maximum upload size. The callback rejects output above 500 MiB, but the trusted renderer must enforce that bound before upload; stronger pre-upload enforcement requires a constrained upload gateway or multipart policy. R2 credentials, renderer provisioning, and live transfer tests remain pending.
