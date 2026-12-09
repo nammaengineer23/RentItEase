@@ -3,9 +3,24 @@ import { completeLeasedReelRenderJob, failLeasedReelRenderJob, type ReelRenderJo
 
 export interface RendererCallbackStore extends ReelRenderJobCompletionStore {
   findLeasedJob(jobId:string,leaseToken:string,now:string):Promise<{propertyId:string;attempts:number}|null>;
+  isOutputReferenced?(objectKey:string):Promise<boolean>;
 }
 export interface RendererOutputBucket {
   head(key:string):Promise<{size:number;httpMetadata?:{contentType?:string}}|null>;
+  delete?(key:string):Promise<void>;
+}
+
+async function deleteUnreferencedAttemptOutput(
+  store:RendererCallbackStore,bucket:RendererOutputBucket|undefined,objectKey:string,
+):Promise<void>{
+  if(!bucket?.delete || !store.isOutputReferenced)return;
+  try{
+    // A FAILED callback first wins the job lease CAS. Once the job is no longer
+    // PROCESSING, a competing completion cannot register this attempt's object.
+    if(!(await store.isOutputReferenced(objectKey)))await bucket.delete(objectKey);
+  }catch{
+    // Cleanup is best-effort; a later orphan sweep can retry after a grace period.
+  }
 }
 export interface RendererCallbackResponse {status:number;body:Record<string,unknown>}
 
@@ -37,7 +52,12 @@ export async function handleTrustedRendererCallback(
   const job=await store.findLeasedJob(body.jobId,body.leaseToken,nowIso);
   if(!job)return {status:409,body:{status:'lease_lost'}};
   if(body.outcome==='FAILED'){
-    return failLeasedReelRenderJob(store,{jobId:body.jobId,leaseToken:body.leaseToken,errorCode:body.errorCode as string},now);
+    const failed=await failLeasedReelRenderJob(store,{jobId:body.jobId,leaseToken:body.leaseToken,errorCode:body.errorCode as string},now);
+    if(failed.status===200 && /^[A-Za-z0-9_-]{1,64}$/.test(job.propertyId) && Number.isSafeInteger(job.attempts) && job.attempts>=1){
+      const objectKey=`properties/${job.propertyId}/generated-reels/${body.jobId}-${job.attempts}.mp4`;
+      await deleteUnreferencedAttemptOutput(store,bucket,objectKey);
+    }
+    return failed;
   }
   if(!bucket)return {status:503,body:{status:'output_storage_unavailable'}};
   if(!/^[A-Za-z0-9_-]{1,64}$/.test(job.propertyId) || !Number.isSafeInteger(job.attempts) || job.attempts<1){
