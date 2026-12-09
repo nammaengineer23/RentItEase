@@ -228,7 +228,20 @@ export function createReelRenderJobCompletionD1Store(db:RenderJobD1Database):Ree
     ];
     try {
       const results=await db.batch(statements);
-      return (results[0]?.meta.changes??0)===1 && (results[1]?.meta.changes??0)===1;
+      const inserted=(results[0]?.meta.changes??0)===1;
+      const completed=(results[1]?.meta.changes??0)===1;
+      if(inserted && !completed) {
+        // D1 batches roll back on SQL errors, but a conditional UPDATE that
+        // affects zero rows is not an SQL error. Remove the just-inserted reel
+        // if the lease CAS did not complete, unless another durable job
+        // reference somehow exists.
+        await db.prepare(`DELETE FROM "PropertyGeneratedReel"
+          WHERE "id"=? AND NOT EXISTS (
+            SELECT 1 FROM "PropertyReelRenderJob"
+            WHERE "outputGeneratedReelId"="PropertyGeneratedReel"."id"
+          )`).bind(input.reelId).run();
+      }
+      return inserted && completed;
     } catch { return false; }
   },
   fail:async input=>{
