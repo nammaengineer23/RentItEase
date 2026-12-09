@@ -160,7 +160,20 @@ jobs:
           grep -q '"missingConsentRejected":true' /tmp/social-marketing-consent.json
           grep -q '"anotherOwnersConsentRejected":true' /tmp/social-marketing-consent.json
           grep -q '"revokedConsentRejected":true' /tmp/social-marketing-consent.json
-          grep -q '"staleConsentVersionRejected":true' /tmp/social-marketing-consent.json
+          grep -q '"status":"ok"' /tmp/social-marketing-consent.json
+          owner_social_consent_route_status=$(curl --silent --show-error --output /tmp/owner-social-consent-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/owner-social-consent-route-test)
+          cat /tmp/owner-social-consent-route.json
+          test "$owner_social_consent_route_status" = "200"
+          grep -q '"status":"ok"' /tmp/owner-social-consent-route.json
+          grep -q '"ownerCanGrantCurrentConsent":true' /tmp/owner-social-consent-route.json
+          grep -q '"wrongOwnerCannotGrant":true' /tmp/owner-social-consent-route.json
+          grep -q '"unknownFieldsRejected":true' /tmp/owner-social-consent-route.json
+          grep -q '"staleVersionGrantRejected":true' /tmp/owner-social-consent-route.json
+          grep -q '"nonOwnerCannotGrant":true' /tmp/owner-social-consent-route.json
+          grep -q '"ownerCanRevokeConsent":true' /tmp/owner-social-consent-route.json
+          grep -q '"ownerCanReadOwnConsent":true' /tmp/owner-social-consent-route.json
+          grep -q '"wrongOwnerCannotReadConsent":true' /tmp/owner-social-consent-route.json
+          grep -q '"privatePreparedVideoUrlNeverReturned":true' /tmp/owner-social-consent-route.json
           generated_reel_upload_status=$(curl --silent --show-error --output /tmp/generated-reel-upload.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/generated-reel-upload-test)
           cat /tmp/generated-reel-upload.json
           test "$generated_reel_upload_status" = "200"
@@ -1421,6 +1434,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/private-generated-reel-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/generated-reel-upload-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/social-marketing-consent-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/owner-social-consent-route-test)" = "404"
           kill "$guard_worker_pid"
           cat /tmp/health.json
           cat /tmp/db-health.json
