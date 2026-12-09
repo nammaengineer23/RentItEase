@@ -170,7 +170,7 @@ The Worker now exposes `POST /internal/renderer/callback` as a service-to-servic
 
 - It requires `REMOTION_CALLBACK_SECRET` (minimum 32 characters), supplied only through the Cloudflare Worker secret store. Missing configuration returns 503; invalid/missing signatures return 401.
 - HMAC-SHA256 covers timestamp, nonce, HTTP method, pathname, and the SHA-256 hash of the exact request body. Timestamps outside five minutes are rejected and request bodies are capped at 1 MiB.
-- The strict body accepts only `jobId`, `leaseToken`, `outcome`, and (for failures only) an allowlisted `errorCode`. Renderer-supplied R2 keys, URLs, byte sizes, or content types are rejected.
+- The route accepts only `application/json` (optional charset parameters are allowed) and a strict body containing `jobId`, `leaseToken`, `outcome`, and (for failures only) an allowlisted `errorCode`. Renderer-supplied R2 keys, URLs, byte sizes, or content types are rejected.
 - The Worker looks up the exact active lease. For successful renders it derives the R2 key itself as `properties/{propertyId}/generated-reels/{jobId}-{attempt}.mp4`, then verifies object existence, size (1 byte–500 MiB), and actual `video/mp4` metadata with the private R2 binding before invoking the existing lease-bound D1 completion operation.
 - Failure callbacks use the existing allowlisted failure processor, which applies retry/backoff and the three-attempt terminal limit.
 - The D1 lease transition is one-time: a duplicate callback cannot complete or fail a job after its lease is consumed or expires. The callback nonce is signed and freshness-checked; it is not represented as durable replay storage.
