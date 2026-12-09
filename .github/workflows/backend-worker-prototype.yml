@@ -160,6 +160,9 @@ jobs:
           grep -q '"serverGeneratesPrivateReelKey":true' /tmp/generated-reel-upload.json
           grep -q '"objectKeyNotReturned":true' /tmp/generated-reel-upload.json
           grep -q '"ownerCannotUploadGeneratedReels":true' /tmp/generated-reel-upload.json
+          grep -q '"revokedConsentBlocksReelUpload":true' /tmp/generated-reel-upload.json
+          grep -q '"consentMustBelongToPropertyOwner":true' /tmp/generated-reel-upload.json
+          grep -q '"staleConsentVersionBlocksReelUpload":true' /tmp/generated-reel-upload.json
           grep -q '"verifiedReelRegisteredSeparately":true' /tmp/generated-reel-upload.json
           grep -q '"oversizedReelRejected":true' /tmp/generated-reel-upload.json
           grep -q '"ownerCannotFinalizeGeneratedReels":true' /tmp/generated-reel-upload.json
