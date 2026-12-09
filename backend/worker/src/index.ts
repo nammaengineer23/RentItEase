@@ -1109,6 +1109,10 @@ app.post('/internal/renderer/claim', async (context) => {
       endpoint: R2_S3_ENDPOINT, bucket: R2_BUCKET_NAME,
       accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY,
     }, objectKey, { expiresInSeconds: 300, now }),
+    (objectKey, contentType, now) => createR2PresignedPutUrl({
+      endpoint: R2_S3_ENDPOINT, bucket: R2_BUCKET_NAME,
+      accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY,
+    }, objectKey, contentType, { expiresInSeconds: 300, now }),
   );
   return context.json(result.body, result.status as 200);
 });
