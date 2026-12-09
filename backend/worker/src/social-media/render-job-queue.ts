@@ -77,3 +77,76 @@ export function createReelRenderJobD1Store(db: RenderJobD1Database): ReelRenderJ
         .bind(key,ownerId).first<ReelRenderJobRecord>(),
   };
 }
+
+
+export interface ReelRenderJobClaim {
+  id: string; propertyId: string; ownerId: string; sourceVideoAssetId: string;
+  consentVersion: string; attempts: number; maxAttempts: number;
+  leaseToken: string; leaseExpiresAt: string;
+}
+export interface ReelRenderJobClaimStore {
+  claimNext(input: { leaseToken: string; now: string; leaseExpiresAt: string }): Promise<ReelRenderJobClaim | null>;
+}
+
+export async function claimNextEligibleReelRenderJob(
+  store: ReelRenderJobClaimStore,
+  now = new Date(),
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const nowIso = now.toISOString();
+  const leaseExpiresAt = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
+  const job = await store.claimNext({ leaseToken: crypto.randomUUID(), now: nowIso, leaseExpiresAt });
+  if (!job) return { status: 204, body: { status: 'empty' } };
+  return { status: 200, body: { status: 'claimed', job } };
+}
+
+export function createReelRenderJobClaimD1Store(db: RenderJobD1Database): ReelRenderJobClaimStore {
+  return {
+    claimNext: async input => {
+      // Invalidated jobs cannot be handed to the renderer. A leased job is only
+      // cancelled after its lease expires; completion also rechecks consent.
+      await db.prepare(`UPDATE "PropertyReelRenderJob" AS j
+        SET "status"='CANCELLED',"leaseToken"=NULL,"leaseExpiresAt"=NULL,"updatedAt"=?
+        WHERE (j."status" IN ('PENDING','RETRY') OR (j."status"='PROCESSING' AND j."leaseExpiresAt"<=?))
+          AND NOT EXISTS (
+            SELECT 1 FROM "Property" p
+            JOIN "User" u ON u."id"=p."ownerId" AND u."isActive"=1 AND u."deletedAt" IS NULL
+            JOIN "PropertyOriginalVideoAsset" v ON v."id"=j."sourceVideoAssetId"
+              AND v."propertyId"=p."id" AND v."ownerId"=p."ownerId" AND v."status"='AVAILABLE'
+            JOIN "SocialMarketingConsent" c ON c."propertyId"=p."id" AND c."ownerId"=p."ownerId"
+              AND c."approved"=1 AND c."revokedAt" IS NULL AND c."consentVersion"=j."consentVersion"
+            WHERE p."id"=j."propertyId" AND p."ownerId"=j."ownerId"
+          )`).bind(input.now,input.now).run();
+
+      await db.prepare(`UPDATE "PropertyReelRenderJob"
+        SET "status"='FAILED',"leaseToken"=NULL,"leaseExpiresAt"=NULL,
+            "lastErrorCode"='LEASE_EXHAUSTED',"updatedAt"=?
+        WHERE "status"='PROCESSING' AND "leaseExpiresAt"<=? AND "attempts">="maxAttempts"`)
+        .bind(input.now,input.now).run();
+
+      return db.prepare(`UPDATE "PropertyReelRenderJob"
+        SET "status"='PROCESSING',"attempts"="attempts"+1,
+            "leaseToken"=?,"leaseExpiresAt"=?,"updatedAt"=?
+        WHERE "id"=(
+          SELECT j."id" FROM "PropertyReelRenderJob" j
+          JOIN "Property" p ON p."id"=j."propertyId" AND p."ownerId"=j."ownerId"
+          JOIN "User" u ON u."id"=p."ownerId" AND u."isActive"=1 AND u."deletedAt" IS NULL
+          JOIN "PropertyOriginalVideoAsset" v ON v."id"=j."sourceVideoAssetId"
+            AND v."propertyId"=p."id" AND v."ownerId"=p."ownerId" AND v."status"='AVAILABLE'
+          JOIN "SocialMarketingConsent" c ON c."propertyId"=p."id" AND c."ownerId"=p."ownerId"
+            AND c."approved"=1 AND c."revokedAt" IS NULL AND c."consentVersion"=j."consentVersion"
+          WHERE j."attempts"<j."maxAttempts"
+            AND ((j."status" IN ('PENDING','RETRY') AND j."availableAt"<=?)
+              OR (j."status"='PROCESSING' AND j."leaseExpiresAt"<=?))
+          ORDER BY j."availableAt" ASC,j."createdAt" ASC
+          LIMIT 1
+        )
+        AND "attempts"<"maxAttempts"
+        AND (("status" IN ('PENDING','RETRY') AND "availableAt"<=?)
+          OR ("status"='PROCESSING' AND "leaseExpiresAt"<=?))
+        RETURNING "id","propertyId","ownerId","sourceVideoAssetId","consentVersion",
+          "attempts","maxAttempts","leaseToken","leaseExpiresAt"`)
+        .bind(input.leaseToken,input.leaseExpiresAt,input.now,input.now,input.now,input.now)
+        .first<ReelRenderJobClaim>();
+    },
+  };
+}
