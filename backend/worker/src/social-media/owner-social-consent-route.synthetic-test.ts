@@ -11,6 +11,7 @@ export async function runOwnerSocialConsentRouteSyntheticTests(): Promise<Record
   let propertyOwner = 'owner-a';
   let saved: Record<string, unknown> | null = null;
   let lastWrite: Record<string, unknown> | null = null;
+  let grantWrite: Record<string, unknown> | null = null;
   const store: OwnerSocialConsentStore = {
     findOwnedProperty: async (_propertyId, ownerId) => ownerId === propertyOwner,
     upsertConsent: async (input) => {
@@ -18,7 +19,7 @@ export async function runOwnerSocialConsentRouteSyntheticTests(): Promise<Record
       saved = {
         id: input.id, propertyId: input.propertyId, ownerId: input.ownerId,
         approved: input.approved ? 1 : 0, consentVersion: input.consentVersion,
-        consentedAt: input.consentedAt, revokedAt: input.revokedAt,
+        consentedAt: input.approved ? input.consentedAt : saved?.consentedAt ?? null, revokedAt: input.revokedAt,
         preparedCaption: null, preparedTitle: null, preparedAt: null,
         preparedVideoUrl: 'https://private.invalid/reel.mp4', objectKey: 'private/internal/object-key',
         createdAt: input.now, updatedAt: input.now,
@@ -32,6 +33,7 @@ export async function runOwnerSocialConsentRouteSyntheticTests(): Promise<Record
   const grant = await grantOrRevokeOwnerSocialConsent(owner,
     { propertyId: 'property-a', approved: true }, store, fixedNow);
   const grantSaved = saved;
+  grantWrite = lastWrite;
   const wrongOwner = await grantOrRevokeOwnerSocialConsent(
     { id: 'owner-b', role: 'OWNER' }, { propertyId: 'property-a', approved: true }, store, fixedNow);
   const invalidExtra = await grantOrRevokeOwnerSocialConsent(owner,
@@ -51,7 +53,7 @@ export async function runOwnerSocialConsentRouteSyntheticTests(): Promise<Record
 
   return {
     ownerCanGrantCurrentConsent: grant.status === 200 && (grantSaved as Record<string, unknown> | null)?.approved === 1,
-    grantStoresConsentTimestamp: (lastWrite as Record<string, unknown> | null)?.consentedAt === fixedNow,
+    grantStoresConsentTimestamp: (grantWrite as Record<string, unknown> | null)?.consentedAt === fixedNow,
     wrongOwnerCannotGrant: wrongOwner.status === 404,
     unknownFieldsRejected: invalidExtra.status === 400,
     malformedApprovalRejected: invalidType.status === 400,
