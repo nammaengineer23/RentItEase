@@ -616,7 +616,6 @@
     "Conversation",
     "Lease",
     "PremiumListing",
-    "SocialMarketingConsent",
     "SocialMediaPost"
   ],
   "prismaPropertyTransitiveDependantsNotYetCreatedByCurrentWorkerMigrations": [
@@ -1257,6 +1256,7 @@
   },
   "prismaPropertyDirectDependantsCreatedByCurrentWorkerMigrations": [
     "PropertyEnquiry",
-    "PropertyVisit"
+    "PropertyVisit",
+    "SocialMarketingConsent"
   ]
 }
