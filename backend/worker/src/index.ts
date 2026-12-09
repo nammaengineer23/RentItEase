@@ -14,6 +14,8 @@ import { runReelRenderJobQueueSyntheticTests, runReelRenderJobClaimSyntheticTest
 import { runReelRenderJobQueueD1IntegrationTests } from './social-media/render-job-queue.d1.integration-test';
 import { runRendererCallbackAuthSyntheticTests } from './social-media/renderer-callback-auth.synthetic-test';
 import { handleTrustedRendererCallback } from './social-media/renderer-callback-route';
+import { handleTrustedRendererJobClaim } from './social-media/renderer-job-claim-route';
+import { createReelRenderJobClaimD1Store } from './social-media/render-job-queue';
 import { createReelRenderJobCompletionD1Store } from './social-media/render-job-queue';
 import { runRendererCallbackRouteSyntheticTests } from './social-media/renderer-callback-route.synthetic-test';
 import { runOwnerSocialConsentHttpBoundaryTests, runOwnerSocialConsentRouteSyntheticTests } from './social-media/owner-social-consent-route.synthetic-test';
@@ -1082,6 +1084,34 @@ app.get('/social-media/owner/consent/:propertyId', ownerSocialConsentAuth, async
   const result = await getOwnerSocialConsent(user, context.req.param('propertyId'), ownerSocialConsentStore(context.env.DB));
   return context.json(result.body, result.status as 200);
 });
+app.post('/internal/renderer/claim', async (context) => {
+  const { R2_S3_ENDPOINT, R2_BUCKET_NAME, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY } = context.env;
+  if (!R2_S3_ENDPOINT || !R2_BUCKET_NAME || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) {
+    return context.json({ status: 'unavailable', message: 'Private media storage is not configured.' }, 503);
+  }
+  const db = context.env.DB;
+  const completionStore = createReelRenderJobCompletionD1Store(db as never);
+  const store = {
+    ...createReelRenderJobClaimD1Store(db as never),
+    ...completionStore,
+    findAvailableSource: async (assetId: string, propertyId: string, ownerId: string) =>
+      db.prepare(`SELECT "objectKey","contentType","byteSize" FROM "PropertyOriginalVideoAsset"
+        WHERE "id"=? AND "propertyId"=? AND "ownerId"=? AND "status"='AVAILABLE'`)
+        .bind(assetId, propertyId, ownerId)
+        .first<{ objectKey: string; contentType: string; byteSize: number }>(),
+  };
+  const result = await handleTrustedRendererJobClaim(
+    context.req.raw,
+    context.env.REMOTION_CALLBACK_SECRET,
+    store,
+    (objectKey, now) => createR2PresignedGetUrl({
+      endpoint: R2_S3_ENDPOINT, bucket: R2_BUCKET_NAME,
+      accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY,
+    }, objectKey, { expiresInSeconds: 300, now }),
+  );
+  return context.json(result.body, result.status as 200);
+});
+
 app.post('/internal/renderer/callback', async (context) => {
   const db = context.env.DB;
   const completionStore = createReelRenderJobCompletionD1Store(db as never);
