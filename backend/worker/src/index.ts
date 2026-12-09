@@ -7,7 +7,7 @@ import { runGeneratedReelUploadSyntheticTests } from './storage/generated-reel-u
 import { isActiveSocialMarketingConsent } from './social-media/social-marketing-consent';
 import { runSocialMarketingConsentSyntheticTests } from './social-media/social-marketing-consent.synthetic-test';
 import { grantOrRevokeOwnerSocialConsent, getOwnerSocialConsent } from './social-media/owner-social-consent-route';
-import { runOwnerSocialConsentRouteSyntheticTests } from './social-media/owner-social-consent-route.synthetic-test';
+import { runOwnerSocialConsentHttpBoundaryTests } from './social-media/owner-social-consent-route.synthetic-test';
 import { createPropertyMediaUploadHandler } from './storage/property-media-upload-route';
 import { createPropertyMediaFinalizeHandler } from './storage/property-media-finalize-route';
 import { createPublicPropertyMediaHandler } from './storage/public-property-media-route';
@@ -1158,8 +1158,10 @@ app.post('/db/social-marketing-consent-test', async (context) => {
 app.post('/db/owner-social-consent-route-test', async (context) => {
   if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
   const checks = await runOwnerSocialConsentRouteSyntheticTests();
-  const passed = Object.values(checks).every(Boolean);
-  return context.json({ status: passed ? 'ok' : 'failed', test: 'owner-social-consent-route', ...checks }, passed ? 200 : 500);
+  const httpChecks = await runOwnerSocialConsentHttpBoundaryTests();
+  const combined = { ...checks, ...httpChecks };
+  const passed = Object.values(combined).every(Boolean);
+  return context.json({ status: passed ? 'ok' : 'failed', test: 'owner-social-consent-route', ...combined }, passed ? 200 : 500);
 });
 
 app.post('/db/generated-reel-upload-test', async (context) => {
