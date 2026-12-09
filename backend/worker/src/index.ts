@@ -15,6 +15,7 @@ import { runReelRenderJobQueueD1IntegrationTests } from './social-media/render-j
 import { runRendererCallbackAuthSyntheticTests } from './social-media/renderer-callback-auth.synthetic-test';
 import { handleTrustedRendererCallback } from './social-media/renderer-callback-route';
 import { handleTrustedRendererJobClaim } from './social-media/renderer-job-claim-route';
+import { runRendererJobClaimRouteSyntheticTests } from './social-media/renderer-job-claim-route.synthetic-test';
 import { createReelRenderJobClaimD1Store } from './social-media/render-job-queue';
 import { createReelRenderJobCompletionD1Store } from './social-media/render-job-queue';
 import { runRendererCallbackRouteSyntheticTests } from './social-media/renderer-callback-route.synthetic-test';
@@ -1199,7 +1200,7 @@ app.post('/db/social-marketing-consent-test', async (context) => {
 
 app.post('/db/reel-render-job-queue-test', async (context) => {
   if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.notFound();
-  try { return context.json({ status: 'ok', test: 'reel-render-job-queue', ...await runReelRenderJobQueueSyntheticTests(), ...await runReelRenderJobClaimSyntheticTests(), ...await runReelRenderJobCompletionSyntheticTests(), ...await runRendererCallbackAuthSyntheticTests(), ...await runRendererCallbackRouteSyntheticTests(), ...await runReelRenderJobQueueD1IntegrationTests(context.env.DB as never) }); }
+  try { return context.json({ status: 'ok', test: 'reel-render-job-queue', ...await runReelRenderJobQueueSyntheticTests(), ...await runReelRenderJobClaimSyntheticTests(), ...await runReelRenderJobCompletionSyntheticTests(), ...await runRendererCallbackAuthSyntheticTests(), ...await runRendererCallbackRouteSyntheticTests(), ...await runRendererJobClaimRouteSyntheticTests(), ...await runReelRenderJobQueueD1IntegrationTests(context.env.DB as never) }); }
   catch (error) { return context.json({ status: 'failed', message: error instanceof Error ? error.message : 'unknown' }, 500); }
 });
 app.post('/db/owner-social-consent-route-test', async (context) => {
