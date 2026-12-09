@@ -16,7 +16,7 @@ export async function runOwnerSocialConsentRouteSyntheticTests(): Promise<Record
         id: input.id, propertyId: input.propertyId, ownerId: input.ownerId,
         approved: input.approved ? 1 : 0, consentVersion: input.consentVersion,
         consentedAt: input.consentedAt, revokedAt: input.revokedAt,
-        preparedCaption: null, preparedTitle: null, preparedAt: null,
+        preparedCaption: null, preparedTitle: null, preparedAt: null,\n        preparedVideoUrl: 'https://private.invalid/reel.mp4', objectKey: 'private/internal/object-key',
         createdAt: input.now, updatedAt: input.now,
       };
     },
@@ -59,6 +59,6 @@ export async function runOwnerSocialConsentRouteSyntheticTests(): Promise<Record
     ownerCanReadOwnConsent: get.status === 200 && (get.body.consent as Record<string, unknown> | null)?.propertyId === 'property-a',
     wrongOwnerCannotReadConsent: wrongOwnerGet.status === 404,
     nonOwnerCannotReadConsent: wrongRoleGet.status === 403,
-    privatePreparedVideoUrlNeverReturned: !JSON.stringify(grant.body).includes('preparedVideoUrl'),
+    privatePreparedVideoUrlNeverReturned: !JSON.stringify(grant.body).includes('preparedVideoUrl'),\n    privateObjectKeyNeverReturned: !JSON.stringify(get.body).includes('private/internal/object-key'),
   };
 }
