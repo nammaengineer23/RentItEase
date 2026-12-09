@@ -221,6 +221,8 @@ jobs:
           grep -q '"failedCallbackUsesSafeFailureProcessor":true' /tmp/reel-render-job-queue.json
           grep -q '"invalidSignatureRejected":true' /tmp/reel-render-job-queue.json
           grep -q '"missingR2ObjectRejected":true' /tmp/reel-render-job-queue.json
+          grep -q '"wrongR2ContentTypeRejected":true' /tmp/reel-render-job-queue.json
+          grep -q '"oversizedR2OutputRejected":true' /tmp/reel-render-job-queue.json
           grep -q '"consumedOrExpiredLeaseRejected":true' /tmp/reel-render-job-queue.json
           grep -q '"rendererCannotChooseObjectKey":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1ClaimAtomicallyCreatesTenMinuteLease":true' /tmp/reel-render-job-queue.json
