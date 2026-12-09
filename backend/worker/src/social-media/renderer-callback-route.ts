@@ -20,6 +20,8 @@ export async function handleTrustedRendererCallback(
   now=new Date(),
 ):Promise<RendererCallbackResponse>{
   if(request.method.toUpperCase()!=='POST')return {status:405,body:{status:'method_not_allowed'}};
+  const contentType=(request.headers.get('Content-Type')??'').split(';',1)[0].trim().toLowerCase();
+  if(contentType!=='application/json')return {status:415,body:{status:'unsupported_media_type'}};
   const auth=await verifyTrustedRendererCallback(request,secret,now);
   if(!auth.ok)return {status:auth.reason==='missing_secret'?503:401,body:{status:'unauthorized',reason:auth.reason}};
   let body:unknown;
