@@ -64,6 +64,82 @@ function propertyInsert(id, overrides = {}) {
 execute(`INSERT INTO "User" ("id","fullName","email","updatedAt","passwordHash") VALUES ('${userId}','Parity Fixture','${userId}@example.invalid','2026-12-04T00:00:00.000Z','synthetic-only')`);
 try {
   execute(propertyInsert(propertyId));
+
+  // Exercise the actual social-consent D1 schema and the consent-atomic generated-reel finalize predicate.
+  const consentId = `consent-${randomUUID()}`;
+  const activeUploadId = `active-upload-${randomUUID()}`;
+  const revokedUploadId = `revoked-upload-${randomUUID()}`;
+  const activeReelId = `active-reel-${randomUUID()}`;
+  const revokedReelId = `revoked-reel-${randomUUID()}`;
+  const now = "2026-12-09T12:00:00.000Z";
+  const expiry = "2026-12-09T12:05:00.000Z";
+  const consentUpsert = (approved, version, consentedAt, revokedAt) =>
+    `INSERT INTO "SocialMarketingConsent" ("id","propertyId","ownerId","approved","consentVersion","consentedAt","revokedAt","createdAt","updatedAt")
+      VALUES ('${consentId}','${propertyId}','${userId}',${approved},'${version}',${consentedAt ? `'${consentedAt}'` : "NULL"},${revokedAt ? `'${revokedAt}'` : "NULL"},'${now}','${now}')
+      ON CONFLICT("propertyId") DO UPDATE SET
+        "ownerId"=excluded."ownerId",
+        "approved"=excluded."approved",
+        "consentVersion"=excluded."consentVersion",
+        "consentedAt"=CASE WHEN excluded."approved"=1 THEN excluded."consentedAt" ELSE "SocialMarketingConsent"."consentedAt" END,
+        "revokedAt"=CASE WHEN excluded."approved"=1 THEN NULL ELSE excluded."revokedAt" END,
+        "updatedAt"=excluded."updatedAt"
+      WHERE "SocialMarketingConsent"."ownerId"=excluded."ownerId"`;
+  const consentState = () => queryJsonRows(
+    `SELECT json_object('approved',"approved",'consentVersion',"consentVersion",'consentedAt',"consentedAt",'revokedAt',"revokedAt")
+      AS rows FROM "SocialMarketingConsent" WHERE "propertyId"='${propertyId}' AND "ownerId"='${userId}'`,
+    "rows"
+  );
+
+  execute(consentUpsert(1, "1.0", now, null));
+  assert.deepEqual(consentState(), { approved: 1, consentVersion: "1.0", consentedAt: now, revokedAt: null },
+    "Owner grant must persist current consent version and timestamp");
+
+  execute(`INSERT INTO "PropertyGeneratedReelUploadIntent" ("id","propertyId","ownerId","objectKey","contentType","status","expiresAt","createdAt")
+    VALUES ('${activeUploadId}','${propertyId}','${userId}','properties/${propertyId}/generated-reels/${activeUploadId}.mp4','video/mp4','PENDING','${expiry}','${now}');
+    UPDATE "PropertyGeneratedReelUploadIntent" SET "status"='COMPLETED',"completedAt"='${now}',"byteSize"=1024
+      WHERE "id"='${activeUploadId}' AND "propertyId"='${propertyId}' AND "ownerId"='${userId}'
+        AND "status"='PENDING' AND "expiresAt">' ${now}
+        AND EXISTS (SELECT 1 FROM "Property" p JOIN "SocialMarketingConsent" s
+          ON s."propertyId"=p."id" AND s."ownerId"=p."ownerId"
+          WHERE p."id"='${propertyId}' AND p."ownerId"='${userId}'
+            AND s."approved"=1 AND s."revokedAt" IS NULL AND s."consentVersion"='1.0');
+    INSERT INTO "PropertyGeneratedReel" ("id","propertyId","ownerId","objectKey","contentType","byteSize","status","createdAt","updatedAt")
+      SELECT '${activeReelId}','${propertyId}','${userId}','properties/${propertyId}/generated-reels/${activeUploadId}.mp4','video/mp4',1024,'AVAILABLE','${now}','${now}' WHERE changes()=1`);
+  const activeFinalize = queryJsonRows(
+    `SELECT json_object('intentStatus',(SELECT "status" FROM "PropertyGeneratedReelUploadIntent" WHERE "id"='${activeUploadId}'),
+      'reelCount',(SELECT COUNT(*) FROM "PropertyGeneratedReel" WHERE "id"='${activeReelId}')) AS rows`, "rows");
+  assert.deepEqual(activeFinalize, { intentStatus: "COMPLETED", reelCount: 1 },
+    "Active consent must permit atomic generated-reel finalization");
+
+  execute(consentUpsert(0, "1.0", null, "2026-12-09T12:01:00.000Z"));
+  assert.deepEqual(consentState(), { approved: 0, consentVersion: "1.0", consentedAt: now, revokedAt: "2026-12-09T12:01:00.000Z" },
+    "Revocation must preserve grant history and set revokedAt");
+  execute(`INSERT INTO "PropertyGeneratedReelUploadIntent" ("id","propertyId","ownerId","objectKey","contentType","status","expiresAt","createdAt")
+    VALUES ('${revokedUploadId}','${propertyId}','${userId}','properties/${propertyId}/generated-reels/${revokedUploadId}.mp4','video/mp4','PENDING','${expiry}','${now}');
+    UPDATE "PropertyGeneratedReelUploadIntent" SET "status"='COMPLETED',"completedAt"='${now}',"byteSize"=1024
+      WHERE "id"='${revokedUploadId}' AND "propertyId"='${propertyId}' AND "ownerId"='${userId}'
+        AND "status"='PENDING' AND "expiresAt">' ${now}
+        AND EXISTS (SELECT 1 FROM "Property" p JOIN "SocialMarketingConsent" s
+          ON s."propertyId"=p."id" AND s."ownerId"=p."ownerId"
+          WHERE p."id"='${propertyId}' AND p."ownerId"='${userId}'
+            AND s."approved"=1 AND s."revokedAt" IS NULL AND s."consentVersion"='1.0');
+    INSERT INTO "PropertyGeneratedReel" ("id","propertyId","ownerId","objectKey","contentType","byteSize","status","createdAt","updatedAt")
+      SELECT '${revokedReelId}','${propertyId}','${userId}','properties/${propertyId}/generated-reels/${revokedUploadId}.mp4','video/mp4',1024,'AVAILABLE','${now}','${now}' WHERE changes()=1`);
+  const revokedFinalize = queryJsonRows(
+    `SELECT json_object('intentStatus',(SELECT "status" FROM "PropertyGeneratedReelUploadIntent" WHERE "id"='${revokedUploadId}'),
+      'reelCount',(SELECT COUNT(*) FROM "PropertyGeneratedReel" WHERE "id"='${revokedReelId}')) AS rows`, "rows");
+  assert.deepEqual(revokedFinalize, { intentStatus: "PENDING", reelCount: 0 },
+    "Revocation racing finalization must leave intent pending and must not create a reel");
+
+  execute(consentUpsert(1, "1.0", "2026-12-09T12:02:00.000Z", null));
+  const regranted = consentState();
+  assert.deepEqual(regranted, { approved: 1, consentVersion: "1.0", consentedAt: "2026-12-09T12:02:00.000Z", revokedAt: null },
+    "Re-grant must establish a new consent timestamp and clear revocation");
+  execute(consentUpsert(1, "0.9", now, null));
+  assert.equal(consentState().consentVersion, "0.9", "The D1 ledger must preserve a stale version for fail-closed policy checks");
+  assert.equal(consentState().approved, 1, "Stale consent version remains auditable but is not current policy consent");
+  execute(consentUpsert(1, "1.0", "2026-12-09T12:03:00.000Z", null));
+
   const propertyDefaults = queryJsonRows(
     `SELECT json_group_array(json_object(
       'transactionType', "transactionType",
@@ -382,7 +458,7 @@ try {
       "PropertyImage section enum",
       "PropertyImage unique objectKey",
       "Property and PropertyImage database defaults",
-      "append-only PropertyTermsAcceptance version/timestamp history",
+      "append-only PropertyTermsAcceptance version/timestamp history",\n      "SocialMarketingConsent grant/revoke/re-grant lifecycle",\n      "D1 generated-reel finalization succeeds only with active current consent",\n      "revocation racing finalization leaves intent pending and creates no reel",
       "Property-owned child cascade with shared User and Amenity retention",
       "PropertyAmenity association and cascade",
       "PropertyAmenity composite primary key",
