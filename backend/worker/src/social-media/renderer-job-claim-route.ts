@@ -18,6 +18,7 @@ export async function handleTrustedRendererJobClaim(
   secret: string | undefined,
   store: RendererJobClaimStore,
   signSourceUrl: (objectKey: string, now: Date) => Promise<string>,
+  signOutputUploadUrl: (objectKey: string, contentType: string, now: Date) => Promise<{ url: string; headers: { 'Content-Type': string } }>,
   now = new Date(),
 ): Promise<RendererJobClaimResponse> {
   if (request.method.toUpperCase() !== 'POST') return { status: 405, body: { status: 'method_not_allowed' } };
@@ -44,7 +45,11 @@ export async function handleTrustedRendererJobClaim(
     return { status: 409, body: { status: 'source_unavailable' } };
   }
   try {
-    const sourceVideoUrl = await signSourceUrl(source.objectKey, now);
+    const outputObjectKey = `properties/${job.propertyId}/generated-reels/${job.id}-${job.attempts}.mp4`;
+    const [sourceVideoUrl, outputUpload] = await Promise.all([
+      signSourceUrl(source.objectKey, now),
+      signOutputUploadUrl(outputObjectKey, 'video/mp4', now),
+    ]);
     return {
       status: 200,
       body: {
@@ -53,7 +58,8 @@ export async function handleTrustedRendererJobClaim(
           id: job.id, propertyId: job.propertyId, attempts: job.attempts,
           maxAttempts: job.maxAttempts, leaseToken: job.leaseToken, leaseExpiresAt: job.leaseExpiresAt,
           sourceVideo: { url: sourceVideoUrl, contentType: source.contentType, byteSize: source.byteSize, expiresInSeconds: 300 },
-          outputObjectKey: `properties/${job.propertyId}/generated-reels/${job.id}-${job.attempts}.mp4`,
+          outputUpload: { url: outputUpload.url, headers: outputUpload.headers, expiresInSeconds: 300 },
+          outputObjectKey,
         },
       },
     };
