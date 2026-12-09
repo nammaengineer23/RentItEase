@@ -85,10 +85,15 @@ export async function runReelRenderJobQueueD1IntegrationTests(db: RenderJobD1Dat
     },new Date(now));
     const orphanedReel = await db.prepare('SELECT "id" FROM "PropertyGeneratedReel" WHERE "objectKey"=?')
       .bind(`properties/${propertyId}/generated-reels/cas-race.mp4`).first<{id:string}>();
-    checks.realD1LostCompletionCasRemovesUnreferencedGeneratedReel = casRace.status === 202 &&
-      casLost.status === 409 && orphanedReel === null &&
-      (await db.prepare('SELECT "status" FROM "PropertyReelRenderJob" WHERE "id"=?')
-        .bind(casJob.id).first<{status:string}>())?.status === 'CANCELLED';
+    const casJobAfterRace = await db.prepare('SELECT "status" FROM "PropertyReelRenderJob" WHERE "id"=?')
+      .bind(casJob.id).first<{status:string}>();
+    checks.realD1CasRaceQueueAccepted = casRace.status === 202;
+    checks.realD1CasRaceCompletionRejected = casLost.status === 409;
+    checks.realD1CasRaceOrphanRemoved = orphanedReel === null;
+    checks.realD1CasRaceJobCancelled = casJobAfterRace?.status === 'CANCELLED';
+    checks.realD1LostCompletionCasRemovesUnreferencedGeneratedReel =
+      checks.realD1CasRaceQueueAccepted && checks.realD1CasRaceCompletionRejected &&
+      checks.realD1CasRaceOrphanRemoved && checks.realD1CasRaceJobCancelled;
     await db.prepare(`DROP TRIGGER IF EXISTS "render_completion_cas_race_${suffix.replace(/-/g,'')}"`).run();
 
     const retryQueued = await enqueueOwnerReelRenderJob(principal,{
