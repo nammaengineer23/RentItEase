@@ -158,7 +158,7 @@ export interface ReelRenderJobCompletionStore {
     contentType:string; byteSize:number;
   }): Promise<boolean>;
   fail(input:{
-    jobId:string; leaseToken:string; now:string; availableAt:string; errorCode:string;
+    jobId:string; leaseToken:string; now:string; errorCode:string;
   }): Promise<'RETRY'|'FAILED'|'CANCELLED'|null>;
 }
 const SAFE_RENDER_ERROR_CODES = new Set([
