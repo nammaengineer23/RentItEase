@@ -30,6 +30,8 @@ export async function runRendererCallbackRouteSyntheticTests():Promise<Record<st
  const failure=await handleTrustedRendererCallback(await signedRequest(secret,failedBody,'callback_nonce_223456789'),secret,store,bucket,now);
  const invalid=await handleTrustedRendererCallback(new Request('https://worker.test/internal/renderer/callback',{method:'POST',body:JSON.stringify(successBody)}),secret,store,bucket,now);
  const missingObject=await handleTrustedRendererCallback(await signedRequest(secret,successBody,'callback_nonce_323456789'),secret,store,{head:async()=>null},now);
+ const wrongType=await handleTrustedRendererCallback(await signedRequest(secret,successBody,'callback_nonce_623456789'),secret,store,{head:async()=>({size:12345,httpMetadata:{contentType:'video/quicktime'}})},now);
+ const tooLarge=await handleTrustedRendererCallback(await signedRequest(secret,successBody,'callback_nonce_723456789'),secret,store,{head:async()=>({size:500*1024*1024+1,httpMetadata:{contentType:'video/mp4'}})},now);
  const leaseLostStore={...store,findLeasedJob:async()=>null};
  const replay=await handleTrustedRendererCallback(await signedRequest(secret,successBody,'callback_nonce_423456789'),secret,leaseLostStore,bucket,now);
  const unknownField=await handleTrustedRendererCallback(await signedRequest(secret,{...successBody,objectKey:'attacker/key.mp4'},'callback_nonce_523456789'),secret,store,bucket,now);
@@ -38,6 +40,8 @@ export async function runRendererCallbackRouteSyntheticTests():Promise<Record<st
   failedCallbackUsesSafeFailureProcessor:failure.status===200&&failed?.errorCode==='RENDER_FAILED',
   invalidSignatureRejected:invalid.status===401,
   missingR2ObjectRejected:missingObject.status===422&&completed===null,
+  wrongR2ContentTypeRejected:wrongType.status===422,
+  oversizedR2OutputRejected:tooLarge.status===422,
   consumedOrExpiredLeaseRejected:replay.status===409,
   rendererCannotChooseObjectKey:unknownField.status===400,
  };
