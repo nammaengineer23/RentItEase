@@ -154,6 +154,7 @@ interface D1PreparedStatement {
 }
 
 interface D1QueryStatement extends D1PreparedStatement {
+  bind(...values: unknown[]): D1QueryStatement;
   first<T>(): Promise<T | null>;
   all<T>(): Promise<{ results: T[] }>;
   run(): Promise<{ success: boolean; meta: { changes: number } }>;
