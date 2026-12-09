@@ -148,7 +148,7 @@ export async function runReelRenderJobQueueD1IntegrationTests(db: RenderJobD1Dat
     const wrongVideo = await enqueueOwnerReelRenderJob(principal,{propertyId,sourceVideoAssetId:'not-owned-video',idempotencyKey:`missing-video-${suffix}`},store,new Date(now));
     checks.realD1UnknownSourceVideoRejected = wrongVideo.status === 409;
     checks.syntheticFixturesOnly = true;
-    if (Object.values(checks).some(value => value !== true)) throw new Error(`Render queue D1 integration failed: ${Object.entries(checks).filter(([,v])=>!v).map(([k])=>k).join(', ')}`);
+    if (Object.values(checks).some(value => value !== true)) throw new Error(`Render queue D1 integration failed: ${JSON.stringify(Object.fromEntries(Object.entries(checks).filter(([,v])=>!v)))}`);
     return checks;
   } finally {
     await db.prepare('DELETE FROM "Property" WHERE "id"=?').bind(propertyId).run().catch(() => undefined);
