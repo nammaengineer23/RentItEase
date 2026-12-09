@@ -216,6 +216,7 @@ jobs:
           grep -q '"bodyTamperingRejected":true' /tmp/reel-render-job-queue.json
           grep -q '"missingSecretFailsClosed":true' /tmp/reel-render-job-queue.json
           grep -q '"malformedHeadersRejected":true' /tmp/reel-render-job-queue.json
+          grep -q '"oversizedBodyRejected":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1ClaimAtomicallyCreatesTenMinuteLease":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1ActiveLeasePreventsSecondClaim":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1ExpiredLeaseCanBeReclaimedWithAttemptIncrement":true' /tmp/reel-render-job-queue.json
