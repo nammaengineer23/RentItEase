@@ -1118,6 +1118,11 @@ app.post('/properties/:id/generated-reels/upload-url', generatedReelAuth, async 
   const db = context.env.DB;
   return createGeneratedReelUploadHandler({
     findProperty: async (id) => db.prepare('SELECT "id","ownerId" FROM "Property" WHERE "id"=?').bind(id).first<{id:string;ownerId:string}>(),
+    hasActiveConsent: async (propertyId, ownerId, version) => {
+      const consent = await db.prepare('SELECT "id" FROM "SocialMarketingConsent" WHERE "propertyId"=? AND "ownerId"=? AND "approved"=1 AND "revokedAt" IS NULL AND "consentVersion"=?')
+        .bind(propertyId, ownerId, version).first<{id:string}>();
+      return Boolean(consent);
+    },
     createIntent: async (x) => { await db.prepare('INSERT INTO "PropertyGeneratedReelUploadIntent" ("id","propertyId","ownerId","objectKey","contentType","status","expiresAt","createdAt") VALUES (?,?,?,?,?,?,?,?)')
       .bind(x.id,x.propertyId,x.ownerId,x.objectKey,x.contentType,'PENDING',x.expiresAt.toISOString(),new Date().toISOString()).run(); },
   }, {
@@ -1129,6 +1134,11 @@ app.post('/properties/:id/generated-reels/:uploadId/finalize', generatedReelAuth
   const db=context.env.DB;
   return createGeneratedReelFinalizeHandler({
     findIntent: async (uploadId,propertyId) => { const row=await db.prepare('SELECT "id","propertyId","ownerId","objectKey","contentType","status","expiresAt" FROM "PropertyGeneratedReelUploadIntent" WHERE "id"=? AND "propertyId"=?').bind(uploadId,propertyId).first<any>(); return row?{...row,expiresAt:new Date(row.expiresAt)}:null; },
+    hasActiveConsent: async (propertyId, ownerId, version) => {
+      const consent = await db.prepare('SELECT "id" FROM "SocialMarketingConsent" WHERE "propertyId"=? AND "ownerId"=? AND "approved"=1 AND "revokedAt" IS NULL AND "consentVersion"=?')
+        .bind(propertyId, ownerId, version).first<{id:string}>();
+      return Boolean(consent);
+    },
     complete: async (x) => {
       const reelId=crypto.randomUUID();
       const now=new Date().toISOString();
