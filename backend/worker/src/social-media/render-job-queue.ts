@@ -52,17 +52,23 @@ export interface RenderJobD1Database {
 export function createReelRenderJobD1Store(db: RenderJobD1Database): ReelRenderJobStore {
   return {
     enqueue: async input => {
-      await db.prepare(`INSERT INTO "PropertyReelRenderJob"
-        ("id","propertyId","ownerId","sourceVideoAssetId","consentVersion","idempotencyKey","status","attempts","maxAttempts","availableAt","createdAt","updatedAt")
-        SELECT ?,p."id",p."ownerId",v."id",? ,?,'PENDING',0,3,?,?,?
-        FROM "Property" p
-        JOIN "PropertyOriginalVideoAsset" v ON v."propertyId"=p."id" AND v."ownerId"=p."ownerId" AND v."id"=? AND v."status"='AVAILABLE'
-        JOIN "SocialMarketingConsent" c ON c."propertyId"=p."id" AND c."ownerId"=p."ownerId"
-          AND c."approved"=1 AND c."revokedAt" IS NULL AND c."consentVersion"=?
-        JOIN "User" u ON u."id"=p."ownerId" AND u."isActive"=1 AND u."deletedAt" IS NULL
-        WHERE p."id"=? AND p."ownerId"=?`)
-        .bind(input.id,input.consentVersion,input.idempotencyKey,input.now,input.now,input.now,
-          input.sourceVideoAssetId,input.consentVersion,input.propertyId,input.ownerId).run();
+      try {
+        await db.prepare(`INSERT INTO "PropertyReelRenderJob"
+          ("id","propertyId","ownerId","sourceVideoAssetId","consentVersion","idempotencyKey","status","attempts","maxAttempts","availableAt","createdAt","updatedAt")
+          SELECT ?,p."id",p."ownerId",v."id",? ,?,'PENDING',0,3,?,?,?
+          FROM "Property" p
+          JOIN "PropertyOriginalVideoAsset" v ON v."propertyId"=p."id" AND v."ownerId"=p."ownerId" AND v."id"=? AND v."status"='AVAILABLE'
+          JOIN "SocialMarketingConsent" c ON c."propertyId"=p."id" AND c."ownerId"=p."ownerId"
+            AND c."approved"=1 AND c."revokedAt" IS NULL AND c."consentVersion"=?
+          JOIN "User" u ON u."id"=p."ownerId" AND u."isActive"=1 AND u."deletedAt" IS NULL
+          WHERE p."id"=? AND p."ownerId"=?`)
+          .bind(input.id,input.consentVersion,input.idempotencyKey,input.now,input.now,input.now,
+            input.sourceVideoAssetId,input.consentVersion,input.propertyId,input.ownerId).run();
+      } catch (error) {
+        const raced = await db.prepare('SELECT "id","propertyId","ownerId","sourceVideoAssetId","consentVersion","idempotencyKey","status","createdAt" FROM "PropertyReelRenderJob" WHERE "idempotencyKey"=? AND "ownerId"=?')
+          .bind(input.idempotencyKey,input.ownerId).first<ReelRenderJobRecord>();
+        if (!raced) throw error;
+      }
       return db.prepare('SELECT "id","propertyId","ownerId","sourceVideoAssetId","consentVersion","idempotencyKey","status","createdAt" FROM "PropertyReelRenderJob" WHERE "idempotencyKey"=? AND "ownerId"=?')
         .bind(input.idempotencyKey,input.ownerId).first<ReelRenderJobRecord>();
     },
