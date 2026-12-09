@@ -44,7 +44,7 @@ export async function runPropertyEnquiriesSyntheticTests(): Promise<Record<strin
   const createdBody = await create.json() as any;
   const disabled = await request('/', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ propertyId: 'sale', message: 'Interested in this property' }) }, { PROPERTY_MARKETPLACE_ENABLED: 'false' });
   const rent = await request('/', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ propertyId: 'rent', message: 'Interested in this rental' }) });
-  const self = await request('/', { method: 'POST', headers: { 'content-type': 'application/json', 'x-user': 'owner' }, body: JSON.stringify({ propertyId: 'own', message: 'I want to enquire' }) });
+  const self = await request('/', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ propertyId: 'own', message: 'I want to enquire' }) });
   const hidden = await request('/', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ propertyId: 'hidden', message: 'Interested in this property' }) });
   const shortMessage = await request('/', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ propertyId: 'sale', message: 'no' }) });
   const mine = await request('/mine');
