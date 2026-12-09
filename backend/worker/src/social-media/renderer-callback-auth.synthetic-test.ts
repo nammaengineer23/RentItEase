@@ -1,4 +1,10 @@
-import { signRendererCallbackForTest, verifyTrustedRendererCallback } from './renderer-callback-auth';
+import { rendererCallbackSigningPayload, verifyTrustedRendererCallback } from './renderer-callback-auth';
+
+async function signForTest(request:Request,secret:string,timestamp:string,nonce:string):Promise<string>{
+  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const payload=await rendererCallbackSigningPayload(request,timestamp,nonce);
+  return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(payload))),b=>b.toString(16).padStart(2,'0')).join('');
+}
 
 export async function runRendererCallbackAuthSyntheticTests():Promise<Record<string,boolean>> {
   const secret='local-test-renderer-secret-32-bytes-minimum';
@@ -7,7 +13,7 @@ export async function runRendererCallbackAuthSyntheticTests():Promise<Record<str
   const nonce='nonce_12345678901234567890';
   const body=JSON.stringify({jobId:'job-1',leaseToken:'lease-token'});
   const unsigned=new Request('https://worker.example.test/internal/renderer/callback',{method:'POST',headers:{'Content-Type':'application/json'},body});
-  const signature=await signRendererCallbackForTest(unsigned,secret,timestamp,nonce);
+  const signature=await signForTest(unsigned,secret,timestamp,nonce);
   const signed=()=>new Request(unsigned.url,{method:'POST',headers:{
     'Content-Type':'application/json','X-Render-Timestamp':timestamp,
     'X-Render-Nonce':nonce,'X-Render-Signature':signature,
