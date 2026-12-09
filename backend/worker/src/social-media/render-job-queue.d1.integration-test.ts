@@ -63,6 +63,34 @@ export async function runReelRenderJobQueueD1IntegrationTests(db: RenderJobD1Dat
     },new Date(now));
     checks.realD1StaleLeaseCannotRegisterOutput = staleCompletion.status === 409;
 
+    // Simulate a lease being invalidated between the reel INSERT and the
+    // conditional job UPDATE inside one D1 batch. A zero-row UPDATE is not a
+    // SQL exception, so the completion store must compensate the insert.
+    const casRace = await enqueueOwnerReelRenderJob(principal,{
+      propertyId,sourceVideoAssetId:videoId,idempotencyKey:`cas-race-key-${suffix}`,
+    },store,new Date(now));
+    const casClaim = await claimNextEligibleReelRenderJob(claimStore,new Date(now));
+    const casJob = casClaim.body.job as {id:string;leaseToken:string};
+    await db.prepare(`CREATE TRIGGER "render_completion_cas_race_${suffix.replace(/-/g,'')}"
+      AFTER INSERT ON "PropertyGeneratedReel"
+      WHEN NEW."propertyId"='${propertyId}'
+      BEGIN
+        UPDATE "PropertyReelRenderJob" SET "status"='CANCELLED',"leaseToken"=NULL,
+          "leaseExpiresAt"=NULL WHERE "id"='${casJob.id}';
+      END`).run();
+    const casLost = await completeLeasedReelRenderJob(completionStore,{
+      jobId:casJob.id,leaseToken:casJob.leaseToken,
+      objectKey:`properties/${propertyId}/generated-reels/cas-race.mp4`,
+      contentType:'video/mp4',byteSize:2048,
+    },new Date(now));
+    const orphanedReel = await db.prepare('SELECT "id" FROM "PropertyGeneratedReel" WHERE "objectKey"=?')
+      .bind(`properties/${propertyId}/generated-reels/cas-race.mp4`).first<{id:string}>();
+    checks.realD1LostCompletionCasRemovesUnreferencedGeneratedReel = casRace.status === 202 &&
+      casLost.status === 409 && orphanedReel === null &&
+      (await db.prepare('SELECT "status" FROM "PropertyReelRenderJob" WHERE "id"=?')
+        .bind(casJob.id).first<{status:string}>())?.status === 'CANCELLED';
+    await db.prepare(`DROP TRIGGER IF EXISTS "render_completion_cas_race_${suffix.replace(/-/g,'')}"`).run();
+
     const retryQueued = await enqueueOwnerReelRenderJob(principal,{
       propertyId,sourceVideoAssetId:videoId,idempotencyKey:`retry-key-${suffix}`,
     },store,new Date(now));
