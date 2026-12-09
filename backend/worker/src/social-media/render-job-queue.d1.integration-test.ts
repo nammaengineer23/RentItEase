@@ -75,11 +75,21 @@ export async function runReelRenderJobQueueD1IntegrationTests(db: RenderJobD1Dat
       .bind(retryClaimJob.id).first<{status:string;availableAt:string;lastErrorCode:string}>();
     checks.realD1FailureTransitionsToRetryWithBackoff = retryQueued.status === 202 &&
       failedAttempt.status === 200 && retryRow?.status === 'RETRY' &&
-      retryRow.lastErrorCode === 'RENDER_FAILED' && retryRow.availableAt > now;
+      retryRow.lastErrorCode === 'RENDER_FAILED' && retryRow.availableAt === '2026-12-09T12:00:30.000Z';
     const invalidFailure = await failLeasedReelRenderJob(completionStore,{
       jobId:retryClaimJob.id,leaseToken:retryClaimJob.leaseToken,errorCode:'secret-token-in-error',
     },new Date(now));
     checks.realD1FailureCodesAreAllowlisted = invalidFailure.status === 400;
+    const exhaustionToken = crypto.randomUUID();
+    await db.prepare(`UPDATE "PropertyReelRenderJob" SET "status"='PROCESSING',"attempts"=3,
+      "leaseToken"=?,"leaseExpiresAt"=? WHERE "id"=?`)
+      .bind(exhaustionToken,'2026-12-09T12:10:00.000Z',retryClaimJob.id).run();
+    const exhausted = await failLeasedReelRenderJob(completionStore,{
+      jobId:retryClaimJob.id,leaseToken:exhaustionToken,errorCode:'RENDER_TIMEOUT',
+    },new Date(now));
+    checks.realD1ThirdAttemptFailureIsTerminal = exhausted.status === 200 &&
+      (await db.prepare('SELECT "status" FROM "PropertyReelRenderJob" WHERE "id"=?')
+        .bind(retryClaimJob.id).first<{status:string}>())?.status === 'FAILED';
 
     await db.prepare('UPDATE "SocialMarketingConsent" SET "approved"=0,"revokedAt"=? WHERE "propertyId"=?').bind(now,propertyId).run();
     await db.prepare('UPDATE "PropertyReelRenderJob" SET "leaseExpiresAt"=? WHERE "propertyId"=?')
