@@ -1045,6 +1045,63 @@ app.get('/properties/:id/media/original-video/private',
   },
 );
 
+// Owner-controlled social marketing consent. Consent is scoped to the canonical property owner.
+const ownerSocialConsentAuth = createApplicationJwtMiddleware<WorkerEnv>({
+  resolveUser: async (userId, env) => {
+    const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+    try { return await resolveCanonicalApplicationUser(prisma, userId); }
+    finally { await prisma.$disconnect(); }
+  },
+});
+app.post('/social-media/owner/consent', ownerSocialConsentAuth, async (context) => {
+  const user = context.get('applicationUser') as { id: string; role: string };
+  if (user.role !== 'OWNER') return context.json({ status: 'forbidden', message: 'Owner role is required.' }, 403);
+  let body: unknown;
+  try { body = await context.req.json(); } catch { return context.json({ status: 'invalid_request' }, 400); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return context.json({ status: 'invalid_request' }, 400);
+  const input = body as Record<string, unknown>;
+  if (typeof input.propertyId !== 'string' || !input.propertyId.trim() ||
+      typeof input.approved !== 'boolean' ||
+      (input.consentVersion !== undefined && (typeof input.consentVersion !== 'string' || !input.consentVersion.trim() || input.consentVersion.length > 32)) ||
+      Object.keys(input).some((key) => !['propertyId', 'approved', 'consentVersion'].includes(key))) {
+    return context.json({ status: 'invalid_request', message: 'Provide propertyId, approved, and an optional consentVersion.' }, 400);
+  }
+  const propertyId = input.propertyId.trim();
+  const consentVersion = typeof input.consentVersion === 'string' ? input.consentVersion.trim() : '1.0';
+  const db = context.env.DB;
+  const property = await db.prepare('SELECT "id" FROM "Property" WHERE "id"=? AND "ownerId"=?').bind(propertyId, user.id).first<{id:string}>();
+  if (!property) return context.json({ status: 'not_found', message: 'Property not found or does not belong to the authenticated owner.' }, 404);
+  const now = new Date().toISOString();
+  const consentId = crypto.randomUUID();
+  await db.prepare(`INSERT INTO "SocialMarketingConsent" ("id","propertyId","ownerId","approved","consentVersion","consentedAt","revokedAt","createdAt","updatedAt")
+    VALUES (?,?,?,?,?,?,?,?,?)
+    ON CONFLICT("propertyId") DO UPDATE SET
+      "ownerId"=excluded."ownerId",
+      "approved"=excluded."approved",
+      "consentVersion"=excluded."consentVersion",
+      "consentedAt"=CASE WHEN excluded."approved"=1 THEN excluded."consentedAt" ELSE "SocialMarketingConsent"."consentedAt" END,
+      "revokedAt"=CASE WHEN excluded."approved"=1 THEN NULL ELSE excluded."revokedAt" END,
+      "updatedAt"=excluded."updatedAt"
+    WHERE "SocialMarketingConsent"."ownerId"=excluded."ownerId"`)
+    .bind(consentId, propertyId, user.id, input.approved ? 1 : 0, consentVersion,
+      input.approved ? now : null, input.approved ? null : now, now, now).run();
+  const saved = await db.prepare('SELECT "id","propertyId","ownerId","approved","consentVersion","consentedAt","revokedAt","preparedCaption","preparedTitle","preparedAt","createdAt","updatedAt" FROM "SocialMarketingConsent" WHERE "propertyId"=? AND "ownerId"=?')
+    .bind(propertyId, user.id).first<Record<string, unknown>>();
+  if (!saved) return context.json({ status: 'conflict', message: 'Consent could not be saved for this owner.' }, 409);
+  return context.json({ status: 'ok', consent: saved });
+});
+app.get('/social-media/owner/consent/:propertyId', ownerSocialConsentAuth, async (context) => {
+  const user = context.get('applicationUser') as { id: string; role: string };
+  if (user.role !== 'OWNER') return context.json({ status: 'forbidden', message: 'Owner role is required.' }, 403);
+  const propertyId = context.req.param('propertyId');
+  const db = context.env.DB;
+  const property = await db.prepare('SELECT "id" FROM "Property" WHERE "id"=? AND "ownerId"=?').bind(propertyId, user.id).first<{id:string}>();
+  if (!property) return context.json({ status: 'not_found', message: 'Property not found or does not belong to the authenticated owner.' }, 404);
+  const consent = await db.prepare('SELECT "id","propertyId","ownerId","approved","consentVersion","consentedAt","revokedAt","preparedCaption","preparedTitle","preparedAt","createdAt","updatedAt" FROM "SocialMarketingConsent" WHERE "propertyId"=? AND "ownerId"=?')
+    .bind(propertyId, user.id).first<Record<string, unknown>>();
+  return context.json({ status: 'ok', consent: consent ?? null });
+});
+
 // Generated-reel upload/finalize is ADMIN-only until the trusted renderer and owner-consent pipeline are integrated.
 const generatedReelAuth = createApplicationJwtMiddleware<WorkerEnv>({
   resolveUser: async (userId, env) => {
