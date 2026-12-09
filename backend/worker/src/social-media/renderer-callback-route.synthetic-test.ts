@@ -29,6 +29,8 @@ export async function runRendererCallbackRouteSyntheticTests():Promise<Record<st
  const failedBody={jobId:'job_123',leaseToken:'a'.repeat(32),outcome:'FAILED',errorCode:'RENDER_FAILED'};
  const failure=await handleTrustedRendererCallback(await signedRequest(secret,failedBody,'callback_nonce_223456789'),secret,store,bucket,now);
  const invalid=await handleTrustedRendererCallback(new Request('https://worker.test/internal/renderer/callback',{method:'POST',body:JSON.stringify(successBody)}),secret,store,bucket,now);
+ const missingContentType=await handleTrustedRendererCallback(new Request('https://worker.test/internal/renderer/callback',{method:'POST',body:JSON.stringify(successBody)}),secret,store,bucket,now);
+ const wrongContentType=await handleTrustedRendererCallback(new Request('https://worker.test/internal/renderer/callback',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(successBody)}),secret,store,bucket,now);
  const missingObject=await handleTrustedRendererCallback(await signedRequest(secret,successBody,'callback_nonce_323456789'),secret,store,{head:async()=>null},now);
  const wrongType=await handleTrustedRendererCallback(await signedRequest(secret,successBody,'callback_nonce_623456789'),secret,store,{head:async()=>({size:12345,httpMetadata:{contentType:'video/quicktime'}})},now);
  const tooLarge=await handleTrustedRendererCallback(await signedRequest(secret,successBody,'callback_nonce_723456789'),secret,store,{head:async()=>({size:500*1024*1024+1,httpMetadata:{contentType:'video/mp4'}})},now);
@@ -39,6 +41,7 @@ export async function runRendererCallbackRouteSyntheticTests():Promise<Record<st
   successfulCallbackCompletesOnlyAfterR2Head:success.status===200&&successUsesDerivedKey&&successUsesR2VerifiedSize,
   failedCallbackUsesSafeFailureProcessor:failure.status===200&&failed?.errorCode==='RENDER_FAILED',
   invalidSignatureRejected:invalid.status===401,
+  nonJsonCallbackRejected:missingContentType.status===415&&wrongContentType.status===415,
   missingR2ObjectRejected:missingObject.status===422&&completed===null,
   wrongR2ContentTypeRejected:wrongType.status===422,
   oversizedR2OutputRejected:tooLarge.status===422,
