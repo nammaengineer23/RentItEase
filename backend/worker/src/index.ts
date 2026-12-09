@@ -10,7 +10,7 @@ import { grantOrRevokeOwnerSocialConsent, getOwnerSocialConsent } from './social
 import { createOwnerSocialConsentD1Store } from './social-media/owner-social-consent.d1-store';
 import { runOwnerSocialConsentD1IntegrationTests } from './social-media/owner-social-consent.d1.integration-test';
 import { enqueueOwnerReelRenderJob, createReelRenderJobD1Store } from './social-media/render-job-queue';
-import { runReelRenderJobQueueSyntheticTests } from './social-media/render-job-queue.synthetic-test';
+import { runReelRenderJobQueueSyntheticTests, runReelRenderJobClaimSyntheticTests } from './social-media/render-job-queue.synthetic-test';
 import { runReelRenderJobQueueD1IntegrationTests } from './social-media/render-job-queue.d1.integration-test';
 import { runOwnerSocialConsentHttpBoundaryTests, runOwnerSocialConsentRouteSyntheticTests } from './social-media/owner-social-consent-route.synthetic-test';
 import { createPropertyMediaUploadHandler } from './storage/property-media-upload-route';
@@ -1144,7 +1144,7 @@ app.post('/db/social-marketing-consent-test', async (context) => {
 
 app.post('/db/reel-render-job-queue-test', async (context) => {
   if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.notFound();
-  try { return context.json({ status: 'ok', test: 'reel-render-job-queue', ...await runReelRenderJobQueueSyntheticTests(), ...await runReelRenderJobQueueD1IntegrationTests(context.env.DB as never) }); }
+  try { return context.json({ status: 'ok', test: 'reel-render-job-queue', ...await runReelRenderJobQueueSyntheticTests(), ...await runReelRenderJobClaimSyntheticTests(), ...await runReelRenderJobQueueD1IntegrationTests(context.env.DB as never) }); }
   catch (error) { return context.json({ status: 'failed', message: error instanceof Error ? error.message : 'unknown' }, 500); }
 });
 app.post('/db/owner-social-consent-route-test', async (context) => {
