@@ -132,6 +132,7 @@ model User {
   generatedReels        PropertyGeneratedReel[]
   generatedReelUploadIntents PropertyGeneratedReelUploadIntent[]
   socialMarketingConsent SocialMarketingConsent?
+  socialMarketingConsents SocialMarketingConsent[]
 }
 
 
