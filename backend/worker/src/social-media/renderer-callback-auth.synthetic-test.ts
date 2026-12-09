@@ -1,0 +1,36 @@
+import { signRendererCallbackForTest, verifyTrustedRendererCallback } from './renderer-callback-auth';
+
+export async function runRendererCallbackAuthSyntheticTests():Promise<Record<string,boolean>> {
+  const secret='local-test-renderer-secret-32-bytes-minimum';
+  const now=new Date('2026-12-09T12:00:00.000Z');
+  const timestamp=String(Math.floor(now.getTime()/1000));
+  const nonce='nonce_12345678901234567890';
+  const body=JSON.stringify({jobId:'job-1',leaseToken:'lease-token'});
+  const unsigned=new Request('https://worker.example.test/internal/renderer/callback',{method:'POST',headers:{'Content-Type':'application/json'},body});
+  const signature=await signRendererCallbackForTest(unsigned,secret,timestamp,nonce);
+  const signed=()=>new Request(unsigned.url,{method:'POST',headers:{
+    'Content-Type':'application/json','X-Render-Timestamp':timestamp,
+    'X-Render-Nonce':nonce,'X-Render-Signature':signature,
+  },body});
+  const valid=await verifyTrustedRendererCallback(signed(),secret,now);
+  const wrongSecret=await verifyTrustedRendererCallback(signed(),'wrong-secret-that-is-long-enough-123',now);
+  const stale=await verifyTrustedRendererCallback(signed(),secret,new Date(now.getTime()+301_000));
+  const tampered=await verifyTrustedRendererCallback(new Request(unsigned.url,{method:'POST',headers:{
+    'Content-Type':'application/json','X-Render-Timestamp':timestamp,
+    'X-Render-Nonce':nonce,'X-Render-Signature':signature,
+  },body:JSON.stringify({jobId:'job-2',leaseToken:'lease-token'})}),secret,now);
+  const missing=await verifyTrustedRendererCallback(signed(),undefined,now);
+  const malformed=await verifyTrustedRendererCallback(new Request(unsigned.url,{method:'POST',headers:{
+    'X-Render-Timestamp':'not-a-time','X-Render-Nonce':'short','X-Render-Signature':'bad',
+  },body}),secret,now);
+  const checks={
+    validHmacAccepted:valid.ok,
+    wrongSecretRejected:!wrongSecret.ok && wrongSecret.reason==='invalid_signature',
+    timestampOutsideFiveMinuteWindowRejected:!stale.ok && stale.reason==='stale_timestamp',
+    bodyTamperingRejected:!tampered.ok && tampered.reason==='invalid_signature',
+    missingSecretFailsClosed:!missing.ok && missing.reason==='missing_secret',
+    malformedHeadersRejected:!malformed.ok && malformed.reason==='invalid_headers',
+  };
+  if(Object.values(checks).some(value=>!value))throw new Error('Renderer callback auth synthetic test failed');
+  return checks;
+}
