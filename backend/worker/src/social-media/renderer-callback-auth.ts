@@ -62,8 +62,3 @@ export async function verifyTrustedRendererCallback(
   const valid = await crypto.subtle.verify('HMAC',key,signature,new TextEncoder().encode(payload));
   return valid ? {ok:true} : {ok:false,reason:'invalid_signature'};
 }
-export async function signRendererCallbackForTest(request:Request,secret:string,timestamp:string,nonce:string):Promise<string>{
-  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
-  const payload=await rendererCallbackSigningPayload(request,timestamp,nonce);
-  return toHex(new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(payload))));
-}
