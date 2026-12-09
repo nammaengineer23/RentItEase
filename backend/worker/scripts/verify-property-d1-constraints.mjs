@@ -98,7 +98,7 @@ try {
     VALUES ('${activeUploadId}','${propertyId}','${userId}','properties/${propertyId}/generated-reels/${activeUploadId}.mp4','video/mp4','PENDING','${expiry}','${now}');
     UPDATE "PropertyGeneratedReelUploadIntent" SET "status"='COMPLETED',"completedAt"='${now}',"byteSize"=1024
       WHERE "id"='${activeUploadId}' AND "propertyId"='${propertyId}' AND "ownerId"='${userId}'
-        AND "status"='PENDING' AND "expiresAt">' ${now}
+        AND "status"='PENDING' AND "expiresAt">'${now}
         AND EXISTS (SELECT 1 FROM "Property" p JOIN "SocialMarketingConsent" s
           ON s."propertyId"=p."id" AND s."ownerId"=p."ownerId"
           WHERE p."id"='${propertyId}' AND p."ownerId"='${userId}'
@@ -118,7 +118,7 @@ try {
     VALUES ('${revokedUploadId}','${propertyId}','${userId}','properties/${propertyId}/generated-reels/${revokedUploadId}.mp4','video/mp4','PENDING','${expiry}','${now}');
     UPDATE "PropertyGeneratedReelUploadIntent" SET "status"='COMPLETED',"completedAt"='${now}',"byteSize"=1024
       WHERE "id"='${revokedUploadId}' AND "propertyId"='${propertyId}' AND "ownerId"='${userId}'
-        AND "status"='PENDING' AND "expiresAt">' ${now}
+        AND "status"='PENDING' AND "expiresAt">'${now}
         AND EXISTS (SELECT 1 FROM "Property" p JOIN "SocialMarketingConsent" s
           ON s."propertyId"=p."id" AND s."ownerId"=p."ownerId"
           WHERE p."id"='${propertyId}' AND p."ownerId"='${userId}'
