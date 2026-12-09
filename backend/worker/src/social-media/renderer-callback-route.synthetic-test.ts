@@ -28,7 +28,7 @@ export async function runRendererCallbackRouteSyntheticTests():Promise<Record<st
  completed=null;
  const failedBody={jobId:'job_123',leaseToken:'a'.repeat(32),outcome:'FAILED',errorCode:'RENDER_FAILED'};
  const failure=await handleTrustedRendererCallback(await signedRequest(secret,failedBody,'callback_nonce_223456789'),secret,store,bucket,now);
- const invalid=await handleTrustedRendererCallback(new Request('https://worker.test/internal/renderer/callback',{method:'POST',body:JSON.stringify(successBody)}),secret,store,bucket,now);
+ const invalid=await handleTrustedRendererCallback(new Request('https://worker.test/internal/renderer/callback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(successBody)}),secret,store,bucket,now);
  const missingContentType=await handleTrustedRendererCallback(new Request('https://worker.test/internal/renderer/callback',{method:'POST',body:JSON.stringify(successBody)}),secret,store,bucket,now);
  const wrongContentType=await handleTrustedRendererCallback(new Request('https://worker.test/internal/renderer/callback',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(successBody)}),secret,store,bucket,now);
  const missingObject=await handleTrustedRendererCallback(await signedRequest(secret,successBody,'callback_nonce_323456789'),secret,store,{head:async()=>null},now);
