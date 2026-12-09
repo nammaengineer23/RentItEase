@@ -1,4 +1,4 @@
-import { claimNextEligibleReelRenderJob, enqueueOwnerReelRenderJob, type ReelRenderJobStore, type ReelRenderJobRecord } from './render-job-queue';
+import { completeLeasedReelRenderJob, failLeasedReelRenderJob, claimNextEligibleReelRenderJob, enqueueOwnerReelRenderJob, type ReelRenderJobStore, type ReelRenderJobRecord } from './render-job-queue';
 
 export async function runReelRenderJobQueueSyntheticTests(): Promise<Record<string, boolean>> {
   const owner = { id: 'owner-1', role: 'OWNER' };
@@ -60,5 +60,36 @@ export async function runReelRenderJobClaimSyntheticTests(): Promise<Record<stri
   const empty = await claimNextEligibleReelRenderJob({async claimNext(){return null;}},now);
   checks.emptyQueueDoesNotInventJob = empty.status === 204 && empty.body.status === 'empty';
   if (Object.values(checks).some(value=>value!==true)) throw new Error('Render job claim synthetic test failed');
+  return checks;
+}
+
+
+export async function runReelRenderJobCompletionSyntheticTests(): Promise<Record<string,boolean>> {
+  let completedInput:Record<string,unknown>|null=null;
+  let failedInput:Record<string,unknown>|null=null;
+  const store={
+    async complete(input:Record<string,unknown>){completedInput=input;return true;},
+    async fail(input:Record<string,unknown>){failedInput=input;return 'RETRY' as const;},
+  };
+  const now=new Date('2026-12-09T12:00:00.000Z');
+  const leaseToken='12345678-1234-4123-8123-123456789012';
+  const valid=await completeLeasedReelRenderJob(store,{
+    jobId:'job-1',leaseToken,objectKey:'properties/property-1/generated-reels/output.mp4',
+    contentType:'video/mp4',byteSize:1024,
+  },now);
+  const invalidKey=await completeLeasedReelRenderJob(store,{
+    jobId:'job-1',leaseToken,objectKey:'../../private/object.mp4',
+    contentType:'video/mp4',byteSize:1024,
+  },now);
+  const failed=await failLeasedReelRenderJob(store,{jobId:'job-1',leaseToken,errorCode:'RENDER_FAILED'},now);
+  const invalidCode=await failLeasedReelRenderJob(store,{jobId:'job-1',leaseToken,errorCode:'secret-access-token'},now);
+  const checks={
+    validOutputDelegatesToAtomicStore:valid.status===200 && completedInput!==null,
+    unsafeObjectKeyRejected:invalidKey.status===400,
+    safeFailureCodeAccepted:failed.status===200 && failedInput?.errorCode==='RENDER_FAILED',
+    secretOrUnrecognizedFailureCodeRejected:invalidCode.status===400,
+    generatedOutputIdIsNotClientControlled:typeof completedInput?.reelId==='string',
+  };
+  if(Object.values(checks).some(v=>v!==true))throw new Error('Render completion synthetic test failed');
   return checks;
 }
