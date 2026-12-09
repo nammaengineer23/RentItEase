@@ -1,4 +1,4 @@
-import { createReelRenderJobD1Store, createReelRenderJobClaimD1Store, enqueueOwnerReelRenderJob, claimNextEligibleReelRenderJob, type RenderJobD1Database } from './render-job-queue';
+import { createReelRenderJobD1Store, createReelRenderJobClaimD1Store, createReelRenderJobCompletionD1Store, enqueueOwnerReelRenderJob, claimNextEligibleReelRenderJob, completeLeasedReelRenderJob, failLeasedReelRenderJob, type RenderJobD1Database } from './render-job-queue';
 
 export async function runReelRenderJobQueueD1IntegrationTests(db: RenderJobD1Database): Promise<Record<string, boolean>> {
   const suffix = crypto.randomUUID();
@@ -45,6 +45,41 @@ export async function runReelRenderJobQueueD1IntegrationTests(db: RenderJobD1Dat
     const reclaimed = await claimNextEligibleReelRenderJob(claimStore,new Date(now));
     checks.realD1ExpiredLeaseCanBeReclaimedWithAttemptIncrement =
       reclaimed.status === 200 && (reclaimed.body.job as {attempts:number}).attempts === 2;
+
+    const completionStore = createReelRenderJobCompletionD1Store(db);
+    const reclaimedJob = reclaimed.body.job as {id:string;leaseToken:string};
+    const completed = await completeLeasedReelRenderJob(completionStore,{
+      jobId:reclaimedJob.id,leaseToken:reclaimedJob.leaseToken,
+      objectKey:`properties/${propertyId}/generated-reels/${suffix}.mp4`,
+      contentType:'video/mp4',byteSize:4096,
+    },new Date(now));
+    checks.realD1LeaseTokenCompletesAndRegistersGeneratedReel = completed.status === 200 &&
+      (await db.prepare('SELECT "status","outputGeneratedReelId" FROM "PropertyReelRenderJob" WHERE "id"=?')
+        .bind(reclaimedJob.id).first<{status:string;outputGeneratedReelId:string|null}>())?.status === 'COMPLETED';
+    const staleCompletion = await completeLeasedReelRenderJob(completionStore,{
+      jobId:reclaimedJob.id,leaseToken:reclaimedJob.leaseToken,
+      objectKey:`properties/${propertyId}/generated-reels/stale.mp4`,
+      contentType:'video/mp4',byteSize:2048,
+    },new Date(now));
+    checks.realD1StaleLeaseCannotRegisterOutput = staleCompletion.status === 409;
+
+    const retryQueued = await enqueueOwnerReelRenderJob(principal,{
+      propertyId,sourceVideoAssetId:videoId,idempotencyKey:`retry-key-${suffix}`,
+    },store,new Date(now));
+    const retryClaim = await claimNextEligibleReelRenderJob(claimStore,new Date(now));
+    const retryClaimJob = retryClaim.body.job as {id:string;leaseToken:string};
+    const failedAttempt = await failLeasedReelRenderJob(completionStore,{
+      jobId:retryClaimJob.id,leaseToken:retryClaimJob.leaseToken,errorCode:'RENDER_FAILED',
+    },new Date(now));
+    const retryRow = await db.prepare('SELECT "status","availableAt","lastErrorCode" FROM "PropertyReelRenderJob" WHERE "id"=?')
+      .bind(retryClaimJob.id).first<{status:string;availableAt:string;lastErrorCode:string}>();
+    checks.realD1FailureTransitionsToRetryWithBackoff = retryQueued.status === 202 &&
+      failedAttempt.status === 200 && retryRow?.status === 'RETRY' &&
+      retryRow.lastErrorCode === 'RENDER_FAILED' && retryRow.availableAt > now;
+    const invalidFailure = await failLeasedReelRenderJob(completionStore,{
+      jobId:retryClaimJob.id,leaseToken:retryClaimJob.leaseToken,errorCode:'secret-token-in-error',
+    },new Date(now));
+    checks.realD1FailureCodesAreAllowlisted = invalidFailure.status === 400;
 
     await db.prepare('UPDATE "SocialMarketingConsent" SET "approved"=0,"revokedAt"=? WHERE "propertyId"=?').bind(now,propertyId).run();
     await db.prepare('UPDATE "PropertyReelRenderJob" SET "leaseExpiresAt"=? WHERE "propertyId"=?')
