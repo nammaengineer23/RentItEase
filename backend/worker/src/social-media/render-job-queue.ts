@@ -157,6 +157,7 @@ export interface ReelRenderJobCompletionStore {
     jobId:string; leaseToken:string; now:string; reelId:string; objectKey:string;
     contentType:string; byteSize:number;
   }): Promise<boolean>;
+  isOutputReferenced?(objectKey:string):Promise<boolean>;
   fail(input:{
     jobId:string; leaseToken:string; now:string; errorCode:string;
   }): Promise<'RETRY'|'FAILED'|'CANCELLED'|null>;
@@ -264,5 +265,6 @@ export function createReelRenderJobCompletionD1Store(db:RenderJobD1Database):Ree
       .first<{status:'RETRY'|'FAILED'|'CANCELLED'}>();
     return result?.status??null;
   },
+  isOutputReferenced:async objectKey=>Boolean(await db.prepare('SELECT 1 AS "present" FROM "PropertyGeneratedReel" WHERE "objectKey"=? LIMIT 1').bind(objectKey).first<{present:number}>()),
  };
 }
