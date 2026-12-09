@@ -59,7 +59,6 @@ export async function handleTrustedRendererJobClaim(
           maxAttempts: job.maxAttempts, leaseToken: job.leaseToken, leaseExpiresAt: job.leaseExpiresAt,
           sourceVideo: { url: sourceVideoUrl, contentType: source.contentType, byteSize: source.byteSize, expiresInSeconds: 300 },
           outputUpload: { url: outputUpload.url, headers: outputUpload.headers, expiresInSeconds: 300 },
-          outputObjectKey,
         },
       },
     };
