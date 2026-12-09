@@ -12,20 +12,20 @@ async function signedClaim(secret:string,nonce:string,body='{}'):Promise<Request
 export async function runRendererJobClaimRouteSyntheticTests():Promise<Record<string,boolean>>{
   const secret='local-renderer-claim-secret-more-than-32-bytes';
   const now=new Date('2026-12-09T12:00:00.000Z');
-  let claimCount=0, sourceLookups=0, signedKey='';
+  let claimCount=0, sourceLookups=0, signedKey='', outputKey='', outputContentType='';
   const store:RendererJobClaimStore={
     claimNext:async()=>{claimCount++;return {id:'job_123',propertyId:'property_123',ownerId:'owner_123',sourceVideoAssetId:'video_123',consentVersion:'1.0',attempts:1,maxAttempts:3,leaseToken:'a'.repeat(32),leaseExpiresAt:'2026-12-09T12:10:00.000Z'};},
     findAvailableSource:async()=>{sourceLookups++;return {objectKey:'properties/property_123/original-videos/source.mp4',contentType:'video/mp4',byteSize:123456};},
     complete:async()=>false,
     fail:async()=> 'RETRY',
   };
-  const success=await handleTrustedRendererJobClaim(await signedClaim(secret,'claim_nonce_123456789'),secret,store,async key=>{signedKey=key;return 'https://r2.test/signed-source';},now);
-  const unsigned=await handleTrustedRendererJobClaim(new Request('https://worker.test/internal/renderer/claim',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}),secret,store,async()=> 'unused',now);
-  const invalidBody=await handleTrustedRendererJobClaim(await signedClaim(secret,'claim_nonce_223456789','{"unexpected":true}'),secret,store,async()=> 'unused',now);
+  const success=await handleTrustedRendererJobClaim(await signedClaim(secret,'claim_nonce_123456789'),secret,store,async key=>{signedKey=key;return 'https://r2.test/signed-source';},async(key,type)=>{outputKey=key;outputContentType=type;return {url:'https://r2.test/signed-output',headers:{'Content-Type':type}};},now);
+  const unsigned=await handleTrustedRendererJobClaim(new Request('https://worker.test/internal/renderer/claim',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}),secret,store,async()=> 'unused',async()=>({url:'unused',headers:{'Content-Type':'video/mp4'}}),now);
+  const invalidBody=await handleTrustedRendererJobClaim(await signedClaim(secret,'claim_nonce_223456789','{"unexpected":true}'),secret,store,async()=> 'unused',async()=>({url:'unused',headers:{'Content-Type':'video/mp4'}}),now);
   const badSourceStore:RendererJobClaimStore={...store,findAvailableSource:async()=>({objectKey:'properties/other/original-videos/x.mp4',contentType:'video/mp4',byteSize:100})};
   const badSource=await handleTrustedRendererJobClaim(await signedClaim(secret,'claim_nonce_323456789'),secret,badSourceStore,async()=> 'unused',now);
   const checks={
-    authenticatedClaimReturnsOnlyShortLivedSourceUrl:success.status===200&&signedKey==='properties/property_123/original-videos/source.mp4'&&((success.body.job as Record<string,unknown>).sourceVideo as Record<string,unknown>).expiresInSeconds===300,
+    authenticatedClaimReturnsShortLivedSourceAndOutputUrls:success.status===200&&signedKey==='properties/property_123/original-videos/source.mp4'&&((success.body.job as Record<string,unknown>).sourceVideo as Record<string,unknown>).expiresInSeconds===300&&outputKey==='properties/property_123/generated-reels/job_123-1.mp4'&&outputContentType==='video/mp4'&&((success.body.job as Record<string,unknown>).outputUpload as Record<string,unknown>).expiresInSeconds===300&&((success.body.job as Record<string,unknown>).outputObjectKey===outputKey),
     unsignedClaimRejected:unsigned.status===401,
     strictEmptyBodyRequired:invalidBody.status===400,
     crossPropertySourceRejected:badSource.status===409,
