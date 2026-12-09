@@ -383,6 +383,7 @@ jobs:
 
           r2_presigner_status=$(curl --silent --show-error --output /tmp/r2-presigner.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/r2-presigner-test)
           cat /tmp/r2-presigner.json
+          echo "r2_presigner_http_status=$r2_presigner_status"
           test "$r2_presigner_status" = "200"
           grep -q '"status":"ok"' /tmp/r2-presigner.json
           grep -q '"sigV4QueryFields":"verified"' /tmp/r2-presigner.json
