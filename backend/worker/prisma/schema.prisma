@@ -131,6 +131,7 @@ model User {
   propertyEnquiries     PropertyEnquiry[]
   generatedReels        PropertyGeneratedReel[]
   generatedReelUploadIntents PropertyGeneratedReelUploadIntent[]
+  socialMarketingConsent SocialMarketingConsent?
 }
 
 
@@ -465,6 +466,30 @@ model PropertyOriginalVideoAsset {
 }
 
 // Generated marketing reels are distinct from owner-uploaded original videos.
+
+// Owner authorization for social marketing is independent of generated-reel storage
+// and must be checked before any rendering or publishing workflow.
+model SocialMarketingConsent {
+  id               String    @id @default(cuid())
+  propertyId       String    @unique
+  ownerId          String
+  approved         Boolean   @default(false)
+  consentVersion   String    @default("1.0")
+  consentedAt      DateTime?
+  revokedAt        DateTime?
+  preparedVideoUrl String?
+  preparedCaption  String?
+  preparedTitle    String?
+  preparedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  owner            User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  property         Property  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+  @@index([approved])
+}
+
 model PropertyGeneratedReel {
   id                   String   @id @default(cuid())
   propertyId           String
