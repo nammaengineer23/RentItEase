@@ -181,6 +181,13 @@ jobs:
           grep -q '"ownerGrantAcceptedAtHttpBoundary":true' /tmp/owner-social-consent-route.json
           grep -q '"ownerReadAcceptedAtHttpBoundary":true' /tmp/owner-social-consent-route.json
           grep -q '"tokenRoleIgnoredInFavorOfCanonicalRole":true' /tmp/owner-social-consent-route.json
+          grep -q '"ownerPropertyFoundByExactOwner":true' /tmp/owner-social-consent-route.json
+          grep -q '"otherOwnerCannotClaimProperty":true' /tmp/owner-social-consent-route.json
+          grep -q '"realD1GrantPersistsCurrentVersionAndTimestamp":true' /tmp/owner-social-consent-route.json
+          grep -q '"foreignOwnerUpsertCannotTakeOverConsent":true' /tmp/owner-social-consent-route.json
+          grep -q '"realD1RevocationPreservesGrantHistory":true' /tmp/owner-social-consent-route.json
+          grep -q '"realD1RegrantRefreshesTimestamp":true' /tmp/owner-social-consent-route.json
+          grep -q '"privatePreparedVideoUrlIsNotSelected":true' /tmp/owner-social-consent-route.json
           generated_reel_upload_status=$(curl --silent --show-error --output /tmp/generated-reel-upload.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/generated-reel-upload-test)
           cat /tmp/generated-reel-upload.json
           test "$generated_reel_upload_status" = "200"
@@ -1442,6 +1449,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/generated-reel-upload-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/social-marketing-consent-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/owner-social-consent-route-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/owner-social-consent-d1-test)" = "404"
           kill "$guard_worker_pid"
           cat /tmp/health.json
           cat /tmp/db-health.json
