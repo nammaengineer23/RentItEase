@@ -7,6 +7,8 @@ import { runGeneratedReelUploadSyntheticTests } from './storage/generated-reel-u
 import { isActiveSocialMarketingConsent } from './social-media/social-marketing-consent';
 import { runSocialMarketingConsentSyntheticTests } from './social-media/social-marketing-consent.synthetic-test';
 import { grantOrRevokeOwnerSocialConsent, getOwnerSocialConsent } from './social-media/owner-social-consent-route';
+import { createOwnerSocialConsentD1Store } from './social-media/owner-social-consent.d1-store';
+import { runOwnerSocialConsentD1IntegrationTests } from './social-media/owner-social-consent.d1.integration-test';
 import { runOwnerSocialConsentHttpBoundaryTests, runOwnerSocialConsentRouteSyntheticTests } from './social-media/owner-social-consent-route.synthetic-test';
 import { createPropertyMediaUploadHandler } from './storage/property-media-upload-route';
 import { createPropertyMediaFinalizeHandler } from './storage/property-media-finalize-route';
@@ -1057,33 +1059,7 @@ const ownerSocialConsentAuth = createApplicationJwtMiddleware<WorkerEnv>({
     finally { await prisma.$disconnect(); }
   },
 });
-const ownerSocialConsentStore = (db: D1Database) => ({
-  findOwnedProperty: async (propertyId: string, ownerId: string) => {
-    const property = await db.prepare('SELECT "id" FROM "Property" WHERE "id"=? AND "ownerId"=?')
-      .bind(propertyId, ownerId).first<{ id: string }>();
-    return Boolean(property);
-  },
-  upsertConsent: async (input: {
-    id: string; propertyId: string; ownerId: string; approved: boolean;
-    consentVersion: string; consentedAt: string | null; revokedAt: string | null; now: string;
-  }) => {
-    await db.prepare(`INSERT INTO "SocialMarketingConsent" ("id","propertyId","ownerId","approved","consentVersion","consentedAt","revokedAt","createdAt","updatedAt")
-      VALUES (?,?,?,?,?,?,?,?,?)
-      ON CONFLICT("propertyId") DO UPDATE SET
-        "ownerId"=excluded."ownerId",
-        "approved"=excluded."approved",
-        "consentVersion"=excluded."consentVersion",
-        "consentedAt"=CASE WHEN excluded."approved"=1 THEN excluded."consentedAt" ELSE "SocialMarketingConsent"."consentedAt" END,
-        "revokedAt"=CASE WHEN excluded."approved"=1 THEN NULL ELSE excluded."revokedAt" END,
-        "updatedAt"=excluded."updatedAt"
-      WHERE "SocialMarketingConsent"."ownerId"=excluded."ownerId"`)
-      .bind(input.id, input.propertyId, input.ownerId, input.approved ? 1 : 0, input.consentVersion,
-        input.consentedAt, input.revokedAt, input.now, input.now).run();
-  },
-  findConsent: (propertyId: string, ownerId: string) =>
-    db.prepare('SELECT "id","propertyId","ownerId","approved","consentVersion","consentedAt","revokedAt","preparedCaption","preparedTitle","preparedAt","createdAt","updatedAt" FROM "SocialMarketingConsent" WHERE "propertyId"=? AND "ownerId"=?')
-      .bind(propertyId, ownerId).first<Record<string, unknown>>(),
-});
+const ownerSocialConsentStore = createOwnerSocialConsentD1Store;
 app.post('/social-media/owner/consent', ownerSocialConsentAuth, async (context) => {
   const user = context.get('applicationUser') as { id: string; role: string };
   let body: unknown;
@@ -1159,7 +1135,8 @@ app.post('/db/owner-social-consent-route-test', async (context) => {
   if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
   const checks = await runOwnerSocialConsentRouteSyntheticTests();
   const httpChecks = await runOwnerSocialConsentHttpBoundaryTests();
-  const combined = { ...checks, ...httpChecks };
+  const d1Checks = await runOwnerSocialConsentD1IntegrationTests(context.env.DB as never);
+  const combined = { ...checks, ...httpChecks, ...d1Checks };
   const passed = Object.values(combined).every(Boolean);
   return context.json({ status: passed ? 'ok' : 'failed', test: 'owner-social-consent-route', ...combined }, passed ? 200 : 500);
 });
