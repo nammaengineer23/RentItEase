@@ -200,6 +200,12 @@ jobs:
           grep -q '"realD1QueueRequiresAndAcceptsActiveOwnerConsent":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1JobPersistsPendingWithThreeAttemptLimit":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1DuplicateRequestIsIdempotent":true' /tmp/reel-render-job-queue.json
+          grep -q '"claimReturnsOnlyStoreApprovedJob":true' /tmp/reel-render-job-queue.json
+          grep -q '"leaseIsExactlyTenMinutes":true' /tmp/reel-render-job-queue.json
+          grep -q '"realD1ClaimAtomicallyCreatesTenMinuteLease":true' /tmp/reel-render-job-queue.json
+          grep -q '"realD1ActiveLeasePreventsSecondClaim":true' /tmp/reel-render-job-queue.json
+          grep -q '"realD1ExpiredLeaseCanBeReclaimedWithAttemptIncrement":true' /tmp/reel-render-job-queue.json
+          grep -q '"realD1RevokedConsentCancelsExpiredJobBeforeClaim":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1RevokedConsentBlocksNewJob":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1StaleConsentVersionBlocksNewJob":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1UnknownSourceVideoRejected":true' /tmp/reel-render-job-queue.json
