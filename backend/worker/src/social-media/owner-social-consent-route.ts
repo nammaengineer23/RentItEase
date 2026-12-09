@@ -26,6 +26,15 @@ export interface OwnerSocialConsentResult {
 const invalid = (message = 'Provide propertyId, approved, and an optional consentVersion.'): OwnerSocialConsentResult =>
   ({ status: 400, body: { status: 'invalid_request', message } });
 
+function toPublicConsent(consent: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (!consent) return null;
+  const allowed = [
+    'id', 'propertyId', 'ownerId', 'approved', 'consentVersion', 'consentedAt',
+    'revokedAt', 'preparedCaption', 'preparedTitle', 'preparedAt', 'createdAt', 'updatedAt',
+  ];
+  return Object.fromEntries(allowed.filter((key) => key in consent).map((key) => [key, consent[key]]));
+}
+
 export async function grantOrRevokeOwnerSocialConsent(
   principal: OwnerSocialConsentPrincipal,
   input: unknown,
@@ -64,7 +73,7 @@ export async function grantOrRevokeOwnerSocialConsent(
   });
   const saved = await store.findConsent(propertyId, principal.id);
   if (!saved) return { status: 409, body: { status: 'conflict', message: 'Consent could not be saved for this owner.' } };
-  return { status: 200, body: { status: 'ok', consent: saved } };
+  return { status: 200, body: { status: 'ok', consent: toPublicConsent(saved) } };
 }
 
 export async function getOwnerSocialConsent(
@@ -80,5 +89,5 @@ export async function getOwnerSocialConsent(
     return { status: 404, body: { status: 'not_found', message: 'Property not found or does not belong to the authenticated owner.' } };
   }
   const consent = await store.findConsent(normalizedId, principal.id);
-  return { status: 200, body: { status: 'ok', consent } };
+  return { status: 200, body: { status: 'ok', consent: toPublicConsent(consent) } };
 }
