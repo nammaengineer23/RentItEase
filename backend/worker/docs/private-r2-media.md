@@ -162,3 +162,18 @@ The SigV4 signer, authenticated upload URL issuance, image and original-video fi
 - Expected headers: `X-Render-Timestamp`, `X-Render-Nonce`, and `X-Render-Signature`. The shared secret must be supplied later as a Worker secret (recommended name: `REMOTION_CALLBACK_SECRET`); no secret has been created or configured.
 - Synthetic tests cover valid signatures, wrong secrets, stale timestamps, body tampering, malformed headers, missing secrets, and oversized bodies.
 - This is an authentication primitive only: no callback HTTP route is exposed, no renderer can currently claim jobs over HTTP, and no R2 output is accepted from a callback. When the route is added, it must authenticate before parsing/acting on payload fields, require the exact active job lease token, verify uploaded output with R2 HEAD, and use the existing D1 compare-and-set completion/failure operations. Those one-time lease transitions are the state-change replay defense: once a callback consumes or loses the lease, a duplicate cannot complete/fail that job again. A timestamp/nonce alone is not treated as durable replay protection.
+
+
+### Authenticated Remotion callback endpoint
+
+The Worker now exposes `POST /internal/renderer/callback` as a service-to-service callback boundary:
+
+- It requires `REMOTION_CALLBACK_SECRET` (minimum 32 characters), supplied only through the Cloudflare Worker secret store. Missing configuration returns 503; invalid/missing signatures return 401.
+- HMAC-SHA256 covers timestamp, nonce, HTTP method, pathname, and the SHA-256 hash of the exact request body. Timestamps outside five minutes are rejected and request bodies are capped at 1 MiB.
+- The strict body accepts only `jobId`, `leaseToken`, `outcome`, and (for failures only) an allowlisted `errorCode`. Renderer-supplied R2 keys, URLs, byte sizes, or content types are rejected.
+- The Worker looks up the exact active lease. For successful renders it derives the R2 key itself as `properties/{propertyId}/generated-reels/{jobId}-{attempt}.mp4`, then verifies object existence, size (1 byte–500 MiB), and actual `video/mp4` metadata with the private R2 binding before invoking the existing lease-bound D1 completion operation.
+- Failure callbacks use the existing allowlisted failure processor, which applies retry/backoff and the three-attempt terminal limit.
+- The D1 lease transition is one-time: a duplicate callback cannot complete or fail a job after its lease is consumed or expires. The callback nonce is signed and freshness-checked; it is not represented as durable replay storage.
+- Synthetic route tests cover valid completion after R2 HEAD, safe failure, invalid signatures, missing objects, stale/consumed leases, and rejection of renderer-chosen object keys.
+
+The callback endpoint is not a renderer invocation or job-dispatcher. No renderer URL, shared secret, R2 bucket, or live credentials have been configured. The renderer must be separately provisioned to upload to the exact attempt-scoped object key and sign the callback; do not enable it until that deployment and its secret exchange are reviewed.
