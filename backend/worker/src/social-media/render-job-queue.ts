@@ -150,3 +150,107 @@ export function createReelRenderJobClaimD1Store(db: RenderJobD1Database): ReelRe
     },
   };
 }
+
+
+export interface ReelRenderJobCompletionStore {
+  complete(input: {
+    jobId:string; leaseToken:string; now:string; reelId:string; objectKey:string;
+    contentType:string; byteSize:number;
+  }): Promise<boolean>;
+  fail(input:{
+    jobId:string; leaseToken:string; now:string; availableAt:string; errorCode:string;
+  }): Promise<'RETRY'|'FAILED'|'CANCELLED'|null>;
+}
+const SAFE_RENDER_ERROR_CODES = new Set([
+  'RENDER_FAILED','SOURCE_UNAVAILABLE','OUTPUT_INVALID','OUTPUT_TOO_LARGE',
+  'RENDER_TIMEOUT','RENDERER_UNAVAILABLE','LEASE_EXPIRED',
+]);
+export async function completeLeasedReelRenderJob(
+  store:ReelRenderJobCompletionStore,
+  input:{jobId:string;leaseToken:string;objectKey:string;contentType:string;byteSize:number},
+  now=new Date(),
+):Promise<{status:number;body:Record<string,unknown>}> {
+  if(!/^[A-Za-z0-9_-]{1,128}$/.test(input.jobId) ||
+     !/^[A-Za-z0-9_-]{24,128}$/.test(input.leaseToken) ||
+     typeof input.objectKey!=='string' || input.objectKey.length>512 ||
+     input.objectKey.includes('..') || input.objectKey.startsWith('/') ||
+     !input.objectKey.startsWith('properties/') || !input.objectKey.includes('/generated-reels/') ||
+     !['video/mp4','video/quicktime','video/x-m4v'].includes(input.contentType) ||
+     !Number.isSafeInteger(input.byteSize) || input.byteSize<1 || input.byteSize>500*1024*1024) {
+    return {status:400,body:{status:'invalid_output'}};
+  }
+  const completed=await store.complete({...input,reelId:crypto.randomUUID(),now:now.toISOString()});
+  return completed
+    ? {status:200,body:{status:'completed'}}
+    : {status:409,body:{status:'lease_lost_or_consent_inactive'}};
+}
+export async function failLeasedReelRenderJob(
+  store:ReelRenderJobCompletionStore,
+  input:{jobId:string;leaseToken:string;errorCode:string},
+  now=new Date(),
+):Promise<{status:number;body:Record<string,unknown>}> {
+  if(!/^[A-Za-z0-9_-]{1,128}$/.test(input.jobId) ||
+     !/^[A-Za-z0-9_-]{24,128}$/.test(input.leaseToken) ||
+     !SAFE_RENDER_ERROR_CODES.has(input.errorCode)) {
+    return {status:400,body:{status:'invalid_failure'}};
+  }
+  const nowIso=now.toISOString();
+  const currentAttempt=1; // D1 computes the authoritative attempt count in its conditional update.
+  const backoffMs=Math.min(60*60*1000,30_000*Math.pow(2,currentAttempt-1));
+  const result=await store.fail({...input,now:nowIso,availableAt:new Date(now.getTime()+backoffMs).toISOString()});
+  if(!result)return {status:409,body:{status:'lease_lost'}};
+  return {status:200,body:{status:result.toLowerCase()}};
+}
+
+export function createReelRenderJobCompletionD1Store(db:RenderJobD1Database):ReelRenderJobCompletionStore {
+ return {
+  complete:async input=>{
+    if(!/^[A-Za-z0-9_-]{1,64}$/.test(input.objectKey.split('/')[1]??''))return false;
+    const statements=[
+      db.prepare(`INSERT INTO "PropertyGeneratedReel"
+        ("id","propertyId","ownerId","objectKey","contentType","byteSize","status","createdAt","updatedAt")
+        SELECT ?,j."propertyId",j."ownerId",?,?,?,'AVAILABLE',?,?
+        FROM "PropertyReelRenderJob" j
+        JOIN "Property" p ON p."id"=j."propertyId" AND p."ownerId"=j."ownerId"
+        JOIN "User" u ON u."id"=p."ownerId" AND u."isActive"=1 AND u."deletedAt" IS NULL
+        JOIN "PropertyOriginalVideoAsset" v ON v."id"=j."sourceVideoAssetId"
+          AND v."propertyId"=p."id" AND v."ownerId"=p."ownerId" AND v."status"='AVAILABLE'
+        JOIN "SocialMarketingConsent" c ON c."propertyId"=p."id" AND c."ownerId"=p."ownerId"
+          AND c."approved"=1 AND c."revokedAt" IS NULL AND c."consentVersion"=j."consentVersion"
+        WHERE j."id"=? AND j."status"='PROCESSING' AND j."leaseToken"=?
+          AND j."leaseExpiresAt">? AND j."attempts"<=j."maxAttempts"`)
+        .bind(input.reelId,input.objectKey,input.contentType,input.byteSize,input.now,input.now,input.jobId,input.leaseToken,input.now),
+      db.prepare(`UPDATE "PropertyReelRenderJob"
+        SET "status"='COMPLETED',"outputGeneratedReelId"=?,"leaseToken"=NULL,
+            "leaseExpiresAt"=NULL,"lastErrorCode"=NULL,"updatedAt"=?
+        WHERE "id"=? AND "status"='PROCESSING' AND "leaseToken"=? AND "leaseExpiresAt">?
+          AND EXISTS (SELECT 1 FROM "PropertyGeneratedReel" r WHERE r."id"=? AND r."propertyId"="PropertyReelRenderJob"."propertyId")`)
+        .bind(input.reelId,input.now,input.jobId,input.leaseToken,input.now,input.reelId),
+    ];
+    try {
+      const results=await db.batch(statements);
+      return (results[0]?.meta.changes??0)===1 && (results[1]?.meta.changes??0)===1;
+    } catch { return false; }
+  },
+  fail:async input=>{
+    const result=await db.prepare(`UPDATE "PropertyReelRenderJob"
+      SET "status"=CASE
+          WHEN NOT EXISTS (
+            SELECT 1 FROM "SocialMarketingConsent" c
+            WHERE c."propertyId"="PropertyReelRenderJob"."propertyId"
+              AND c."ownerId"="PropertyReelRenderJob"."ownerId"
+              AND c."approved"=1 AND c."revokedAt" IS NULL
+              AND c."consentVersion"="PropertyReelRenderJob"."consentVersion"
+          ) THEN 'CANCELLED'
+          WHEN "attempts">="maxAttempts" THEN 'FAILED'
+          ELSE 'RETRY' END,
+        "availableAt"=CASE WHEN "attempts"<"maxAttempts" THEN ? ELSE "availableAt" END,
+        "lastErrorCode"=?,"leaseToken"=NULL,"leaseExpiresAt"=NULL,"updatedAt"=?
+      WHERE "id"=? AND "status"='PROCESSING' AND "leaseToken"=? AND "leaseExpiresAt">?
+      RETURNING "status"`)
+      .bind(input.availableAt,input.errorCode,input.now,input.jobId,input.leaseToken,input.now)
+      .first<{status:'RETRY'|'FAILED'|'CANCELLED'}>();
+    return result?.status??null;
+  },
+ };
+}
