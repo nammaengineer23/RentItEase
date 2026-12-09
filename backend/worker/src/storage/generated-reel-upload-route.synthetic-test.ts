@@ -4,8 +4,8 @@ import { createGeneratedReelFinalizeHandler, createGeneratedReelUploadHandler } 
 const config={endpoint:'https://00000000000000000000000000000000.r2.cloudflarestorage.com',bucket:'rentitease-private-media',accessKeyId:'SYNTHETIC_ACCESS_KEY',secretAccessKey:'synthetic-secret'};
 export async function runGeneratedReelUploadSyntheticTests():Promise<Record<string,boolean>>{
  let principal:{id:string;role:string}|null={id:'admin-a',role:'ADMIN'};
- let intent:any=null,head:any={size:1024,httpMetadata:{contentType:'video/mp4'}},completed:any[]=[],consentActive=true;
- const store:any={findProperty:async()=>({id:'property-a',ownerId:'owner-a'}),hasActiveConsent:async()=>consentActive,createIntent:async(x:any)=>{intent={...x,status:'PENDING'};},findIntent:async(id:string,pid:string)=>intent?.id===id&&intent.propertyId===pid?intent:null,complete:async(x:any)=>{completed.push(x);return {reelId:'reel-a'};}};
+ let intent:any=null,head:any={size:1024,httpMetadata:{contentType:'video/mp4'}},completed:any[]=[],consentActive=true,consentOwnerId='owner-a',consentVersion='1.0';
+ const store:any={findProperty:async()=>({id:'property-a',ownerId:'owner-a'}),hasActiveConsent:async(propertyId:string,ownerId:string,version:string)=>consentActive&&propertyId==='property-a'&&ownerId===consentOwnerId&&version===consentVersion,createIntent:async(x:any)=>{intent={...x,status:'PENDING'};},findIntent:async(id:string,pid:string)=>intent?.id===id&&intent.propertyId===pid?intent:null,complete:async(x:any)=>{completed.push(x);return {reelId:'reel-a'};}};
  const app=new Hono();app.use('*',async(c,n)=>{if(principal)c.set('applicationUser',principal);await n();});
  app.post('/properties/:id/generated-reels/upload-url',c=>createGeneratedReelUploadHandler(store,{config,now:()=>new Date('2026-12-08T12:00:00Z'),createId:()=> 'generated-upload-id-123'})(c as never));
  app.post('/properties/:id/generated-reels/:uploadId/finalize',c=>createGeneratedReelFinalizeHandler(store,{headObject:async()=>head,now:()=>new Date('2026-12-08T12:01:00Z')})(c as never));
@@ -15,6 +15,12 @@ export async function runGeneratedReelUploadSyntheticTests():Promise<Record<stri
  consentActive=false;
  const revokedConsentUpload=await app.request('/properties/property-a/generated-reels/upload-url',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({contentType:'video/mp4'})});
  consentActive=true;
+ consentOwnerId='someone-else';
+ const mismatchedOwnerConsentUpload=await app.request('/properties/property-a/generated-reels/upload-url',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({contentType:'video/mp4'})});
+ consentOwnerId='owner-a';
+ consentVersion='0.9';
+ const staleConsentVersionUpload=await app.request('/properties/property-a/generated-reels/upload-url',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({contentType:'video/mp4'})});
+ consentVersion='1.0';
  principal={id:'owner-a',role:'OWNER'};
  const denied=await app.request('/properties/property-a/generated-reels/upload-url',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({contentType:'video/mp4'})});
  const ownerFinalize=await app.request('/properties/property-a/generated-reels/generated-upload-id-123/finalize',{method:'POST'});
@@ -39,6 +45,8 @@ export async function runGeneratedReelUploadSyntheticTests():Promise<Record<stri
   objectKeyNotReturned:!('objectKey'in b),
   ownerCannotUploadGeneratedReels:denied.status===403,
   revokedConsentBlocksReelUpload:revokedConsentUpload.status===403,
+  consentMustBelongToPropertyOwner:mismatchedOwnerConsentUpload.status===403,
+  staleConsentVersionBlocksReelUpload:staleConsentVersionUpload.status===403,
   revokedConsentBlocksFinalization:revokedConsentFinalize.status===403&&completed.length===completedAfterSuccess,
   ownerCannotFinalizeGeneratedReels:ownerFinalize.status===403,
   verifiedReelRegisteredSeparately:finalize.status===200&&completedAfterSuccess===1&&completed[0].ownerId==='owner-a',
