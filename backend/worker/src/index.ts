@@ -7,7 +7,7 @@ import { runGeneratedReelUploadSyntheticTests } from './storage/generated-reel-u
 import { isActiveSocialMarketingConsent } from './social-media/social-marketing-consent';
 import { runSocialMarketingConsentSyntheticTests } from './social-media/social-marketing-consent.synthetic-test';
 import { grantOrRevokeOwnerSocialConsent, getOwnerSocialConsent } from './social-media/owner-social-consent-route';
-import { runOwnerSocialConsentHttpBoundaryTests } from './social-media/owner-social-consent-route.synthetic-test';
+import { runOwnerSocialConsentHttpBoundaryTests, runOwnerSocialConsentRouteSyntheticTests } from './social-media/owner-social-consent-route.synthetic-test';
 import { createPropertyMediaUploadHandler } from './storage/property-media-upload-route';
 import { createPropertyMediaFinalizeHandler } from './storage/property-media-finalize-route';
 import { createPublicPropertyMediaHandler } from './storage/public-property-media-route';
