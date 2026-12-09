@@ -162,6 +162,10 @@ jobs:
           grep -q '"ownerCannotUploadGeneratedReels":true' /tmp/generated-reel-upload.json
           grep -q '"verifiedReelRegisteredSeparately":true' /tmp/generated-reel-upload.json
           grep -q '"oversizedReelRejected":true' /tmp/generated-reel-upload.json
+          grep -q '"ownerCannotFinalizeGeneratedReels":true' /tmp/generated-reel-upload.json
+          grep -q '"expiredUploadIntentRejected":true' /tmp/generated-reel-upload.json
+          grep -q '"mismatchedGeneratedReelContentTypeRejected":true' /tmp/generated-reel-upload.json
+          grep -q '"missingGeneratedReelObjectRejected":true' /tmp/generated-reel-upload.json
           app_download_status=$(curl --silent --show-error --output /tmp/app-download.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/prisma-app-download-test)
           cat /tmp/app-download.json
           test "$app_download_status" = "200"
