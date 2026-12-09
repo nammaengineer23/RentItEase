@@ -145,7 +145,7 @@ export function createReelRenderJobClaimD1Store(db: RenderJobD1Database): ReelRe
           OR ("status"='PROCESSING' AND "leaseExpiresAt"<=?))
         RETURNING "id","propertyId","ownerId","sourceVideoAssetId","consentVersion",
           "attempts","maxAttempts","leaseToken","leaseExpiresAt"`)
-        .bind(input.leaseToken,input.leaseExpiresAt,input.now,input.now,input.now,input.now)
+        .bind(input.leaseToken,input.leaseExpiresAt,input.now,input.now,input.now,input.now,input.now)
         .first<ReelRenderJobClaim>();
     },
   };
