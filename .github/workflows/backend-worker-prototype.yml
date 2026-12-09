@@ -226,7 +226,7 @@ jobs:
           grep -q '"oversizedR2OutputRejected":true' /tmp/reel-render-job-queue.json
           grep -q '"consumedOrExpiredLeaseRejected":true' /tmp/reel-render-job-queue.json
           grep -q '"rendererCannotChooseObjectKey":true' /tmp/reel-render-job-queue.json
-          grep -q '"authenticatedClaimReturnsOnlyShortLivedSourceUrl":true' /tmp/reel-render-job-queue.json
+          grep -q '"authenticatedClaimReturnsShortLivedSourceAndOutputUrls":true' /tmp/reel-render-job-queue.json
           grep -q '"unsignedClaimRejected":true' /tmp/reel-render-job-queue.json
           grep -q '"crossPropertySourceRejected":true' /tmp/reel-render-job-queue.json
           grep -q '"realD1ClaimAtomicallyCreatesTenMinuteLease":true' /tmp/reel-render-job-queue.json
@@ -1501,6 +1501,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/owner-social-consent-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/reel-render-job-queue-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST --header 'Content-Type: application/json' --data '{}' http://127.0.0.1:8788/internal/renderer/callback)" = "503"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST --header 'Content-Type: application/json' --data '{}' http://127.0.0.1:8788/internal/renderer/claim)" = "503"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/owner-social-consent-route-test)" = "404"
           kill "$guard_worker_pid"
           cat /tmp/health.json
