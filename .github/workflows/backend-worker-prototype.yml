@@ -118,7 +118,7 @@ jobs:
           set -euo pipefail
           npx wrangler dev --local --ip 127.0.0.1 --port 8787 --var PROTOTYPE_TEST_MODE:true --var JWT_ACCESS_SECRET:local-ci-access-secret-32-bytes-minimum --var JWT_REFRESH_SECRET:local-ci-refresh-secret-32-bytes-minimum > /tmp/rentitease-worker.log 2>&1 &
           worker_pid=$!
-          trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
+          trap 'status=$?; if [ "$status" -ne 0 ]; then echo "Worker prototype diagnostic artifacts:"; for file in /tmp/health.json /tmp/db-health.json /tmp/prisma-health.json /tmp/reel-render-job-queue.json /tmp/rentitease-worker.log; do if [ -f "$file" ]; then echo "===== $file ====="; tail -c 30000 "$file"; echo; fi; done; fi; kill "$worker_pid" 2>/dev/null || true' EXIT
           ready=0
           for attempt in $(seq 1 30); do
             if curl --silent --fail --dump-header /tmp/health.headers http://127.0.0.1:8787/health > /tmp/health.json; then
