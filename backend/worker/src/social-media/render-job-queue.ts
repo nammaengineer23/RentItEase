@@ -195,9 +195,7 @@ export async function failLeasedReelRenderJob(
     return {status:400,body:{status:'invalid_failure'}};
   }
   const nowIso=now.toISOString();
-  const currentAttempt=1; // D1 computes the authoritative attempt count in its conditional update.
-  const backoffMs=Math.min(60*60*1000,30_000*Math.pow(2,currentAttempt-1));
-  const result=await store.fail({...input,now:nowIso,availableAt:new Date(now.getTime()+backoffMs).toISOString()});
+  const result=await store.fail({...input,now:nowIso});
   if(!result)return {status:409,body:{status:'lease_lost'}};
   return {status:200,body:{status:result.toLowerCase()}};
 }
@@ -244,11 +242,11 @@ export function createReelRenderJobCompletionD1Store(db:RenderJobD1Database):Ree
           ) THEN 'CANCELLED'
           WHEN "attempts">="maxAttempts" THEN 'FAILED'
           ELSE 'RETRY' END,
-        "availableAt"=CASE WHEN "attempts"<"maxAttempts" THEN ? ELSE "availableAt" END,
+        "availableAt"=CASE WHEN "attempts"<"maxAttempts" THEN strftime('%Y-%m-%dT%H:%M:%fZ', ?, '+' || min(3600,30 * (1 << max(0,"attempts"-1))) || ' seconds') ELSE "availableAt" END,
         "lastErrorCode"=?,"leaseToken"=NULL,"leaseExpiresAt"=NULL,"updatedAt"=?
       WHERE "id"=? AND "status"='PROCESSING' AND "leaseToken"=? AND "leaseExpiresAt">?
       RETURNING "status"`)
-      .bind(input.availableAt,input.errorCode,input.now,input.jobId,input.leaseToken,input.now)
+      .bind(input.now,input.errorCode,input.now,input.jobId,input.leaseToken,input.now)
       .first<{status:'RETRY'|'FAILED'|'CANCELLED'}>();
     return result?.status??null;
   },
