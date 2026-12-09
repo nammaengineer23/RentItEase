@@ -131,7 +131,7 @@ model User {
   propertyEnquiries     PropertyEnquiry[]
   generatedReels        PropertyGeneratedReel[]
   generatedReelUploadIntents PropertyGeneratedReelUploadIntent[]
-  socialMarketingConsents SocialMarketingConsent[]
+  socialMarketingConsents SocialMarketingConsent[] @relation("UserSocialMarketingConsents")
 
 }
 
@@ -401,7 +401,7 @@ model Property {
   @@index([isVerified, isAvailable, city, createdAt])
   @@index([ownerId, createdAt])
   @@index([latitudeMicrodegrees, longitudeMicrodegrees, isVerified, isAvailable])
-  socialMarketingConsent SocialMarketingConsent?
+  socialMarketingConsent SocialMarketingConsent? @relation("PropertySocialMarketingConsent")
 }
 
 
@@ -485,8 +485,8 @@ model SocialMarketingConsent {
   preparedAt       DateTime?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
-  owner            User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  property         Property  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  owner            User      @relation("UserSocialMarketingConsents", fields: [ownerId], references: [id], onDelete: Cascade)
+  property         Property  @relation("PropertySocialMarketingConsent", fields: [propertyId], references: [id], onDelete: Cascade)
 
   @@index([ownerId])
   @@index([approved])
