@@ -9,6 +9,8 @@ import { runSocialMarketingConsentSyntheticTests } from './social-media/social-m
 import { grantOrRevokeOwnerSocialConsent, getOwnerSocialConsent } from './social-media/owner-social-consent-route';
 import { createOwnerSocialConsentD1Store } from './social-media/owner-social-consent.d1-store';
 import { runOwnerSocialConsentD1IntegrationTests } from './social-media/owner-social-consent.d1.integration-test';
+import { enqueueOwnerReelRenderJob, createReelRenderJobD1Store } from './social-media/render-job-queue';
+import { runReelRenderJobQueueSyntheticTests } from './social-media/render-job-queue.synthetic-test';
 import { runOwnerSocialConsentHttpBoundaryTests, runOwnerSocialConsentRouteSyntheticTests } from './social-media/owner-social-consent-route.synthetic-test';
 import { createPropertyMediaUploadHandler } from './storage/property-media-upload-route';
 import { createPropertyMediaFinalizeHandler } from './storage/property-media-finalize-route';
@@ -1073,6 +1075,13 @@ app.get('/social-media/owner/consent/:propertyId', ownerSocialConsentAuth, async
   const result = await getOwnerSocialConsent(user, context.req.param('propertyId'), ownerSocialConsentStore(context.env.DB));
   return context.json(result.body, result.status as 200);
 });
+app.post('/social-media/owner/render-jobs', ownerSocialConsentAuth, async (context) => {
+  const user = context.get('applicationUser') as { id: string; role: string };
+  let body: unknown;
+  try { body = await context.req.json(); } catch { return context.json({ status: 'invalid_request' }, 400); }
+  const result = await enqueueOwnerReelRenderJob(user, body, createReelRenderJobD1Store(context.env.DB as never));
+  return context.json(result.body, result.status as 200);
+});
 
 // Generated-reel upload/finalize is ADMIN-only until the trusted renderer and owner-consent pipeline are integrated.
 const generatedReelAuth = createApplicationJwtMiddleware<WorkerEnv>({
@@ -1132,6 +1141,11 @@ app.post('/db/social-marketing-consent-test', async (context) => {
   return context.json({ status: passed ? 'ok' : 'failed', test: 'social-marketing-consent', ...checks }, passed ? 200 : 500);
 });
 
+app.post('/db/reel-render-job-queue-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.notFound();
+  try { return context.json({ status: 'ok', test: 'reel-render-job-queue', ...await runReelRenderJobQueueSyntheticTests() }); }
+  catch (error) { return context.json({ status: 'failed', message: error instanceof Error ? error.message : 'unknown' }, 500); }
+});
 app.post('/db/owner-social-consent-route-test', async (context) => {
   if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
   const checks = await runOwnerSocialConsentRouteSyntheticTests();
