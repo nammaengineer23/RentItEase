@@ -34,7 +34,7 @@ export async function runYoutubeOAuthTokenSyntheticTests(): Promise<Record<strin
 
   const rejects: Array<() => Promise<unknown>> = [
     () => refreshYoutubeAccessToken({ clientId: '', clientSecret: 'secret', refreshToken: 'refresh', fetcher: async () => new Response('{}') }),
-    () => refreshYoutubeAccessToken({ clientId: 'id', clientSecret: 'secret', refreshToken: 'bad\\ntoken', fetcher: async () => new Response('{}') }),
+    () => refreshYoutubeAccessToken({ clientId: 'id', clientSecret: 'secret', refreshToken: 'bad\ntoken', fetcher: async () => new Response('{}') }),
     () => refreshYoutubeAccessToken({ clientId: 'id', clientSecret: 'secret', refreshToken: 'refresh', fetcher: async () => new Response('private provider error', { status: 400 }) }),
     () => refreshYoutubeAccessToken({ clientId: 'id', clientSecret: 'secret', refreshToken: 'refresh', fetcher: async () => new Response('{', { status: 200 }) }),
     () => refreshYoutubeAccessToken({ clientId: 'id', clientSecret: 'secret', refreshToken: 'refresh', fetcher: async () => new Response(JSON.stringify({ access_token: 'token', expires_in: 3600, token_type: 'MAC' }), { status: 200 }) }),
