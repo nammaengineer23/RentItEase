@@ -294,3 +294,24 @@ The internal `youtube-oauth-credential.d1-repository.ts` repository stores only 
 - Refresh timestamp updates are owner- and key-version-scoped.
 - Synthetic tests cover SQL predicates and conflict handling; isolated local D1 integration tests cover real inserts, owner isolation, rotation races and revocation cleanup.
 - The repository is not wired to public routes or scheduled publishing. External Google token revocation is not implemented; local revocation must not be represented as provider-side revocation.
+
+
+## YouTube OAuth encryption keyring and D1 rotation
+
+The Worker now has an internal AES-256 keyring resolver and a compare-and-set rotation service for the encrypted `YouTubeOAuthCredential` envelope. This is a storage/cryptography primitive only; it does not connect a YouTube account, run OAuth callbacks, refresh provider tokens, or expose a route.
+
+### Configuration contract (not provisioned)
+
+- `YOUTUBE_OAUTH_ENCRYPTION_KEYRING`: Worker secret containing a JSON object that maps immutable key-version strings to base64-encoded, exactly 32-byte AES-256 keys. Keep no more than 16 versions in the keyring.
+- `YOUTUBE_OAUTH_ACTIVE_KEY_VERSION`: non-secret Worker variable naming the version used for new encryptions and rotation targets.
+- The active version must exist in the secret keyring. Existing credential rows may continue using older versions while they are being migrated.
+- Never put key bytes in D1, source control, `wrangler.jsonc`, CI variables, request payloads, logs, or client applications. Do not print the secret JSON or decoded keys.
+- Keep each previous key available until all active rows using that version have been rotated and verified; only then can its key be retired under an approved operational procedure.
+
+The resolver strictly validates JSON shape, version syntax, base64 encoding and 32-byte key length. It returns copies of key bytes to callers, and callers zero the copies after use. The keyring exposes an explicit `destroy()` operation to zero its in-memory copies.
+
+### Rotation contract
+
+`rotateStoredYoutubeOAuthCredential` accepts a credential row that was already loaded with the owner-scoped active lookup. It resolves the stored key version and configured active version, decrypts using the credential row ID as AES-GCM additional authenticated data, re-encrypts under the active version, verifies the new envelope, and persists it through the repository's compare-and-set predicate over credential ID, owner ID, old key version, IV and ciphertext. A concurrent rotation returns a conflict instead of overwriting newer data. Per-call key byte copies are zeroed in a `finally` block.
+
+The synthetic tests cover keyring parsing, unknown/malformed keys, successful re-encryption and verification, already-current credentials, and stale-write conflicts. CI also verifies the diagnostic route is 404 when prototype test mode is disabled. No real keyring secret is configured in this repository, and no production credential rows have been migrated.
