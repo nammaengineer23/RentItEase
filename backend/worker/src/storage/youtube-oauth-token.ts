@@ -23,7 +23,7 @@ export async function refreshYoutubeAccessToken(input: {
     clientSecret: input.clientSecret,
     refreshToken: input.refreshToken,
   })) {
-    if (!value || value.length > 8192 || /[\\r\\n]/.test(value)) {
+    if (!value || value.length > 8192 || /[\r\n]/.test(value)) {
       throw new Error('Valid server-side YouTube OAuth credentials are required.');
     }
     if (name === 'clientId' && value.length > 512) {
@@ -68,7 +68,7 @@ export async function refreshYoutubeAccessToken(input: {
   if (typeof token.access_token !== 'string' ||
       !token.access_token ||
       token.access_token.length > 8192 ||
-      /[\\r\\n]/.test(token.access_token) ||
+      /[\r\n]/.test(token.access_token) ||
       token.token_type !== 'Bearer' ||
       typeof token.expires_in !== 'number' ||
       !Number.isFinite(token.expires_in) ||
