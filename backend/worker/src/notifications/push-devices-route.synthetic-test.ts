@@ -94,7 +94,8 @@ export async function runPushDevicesSyntheticTests(): Promise<Record<string, boo
     existingTokenOwnershipMatchesCanonicalUpsert: transferredToNewOwner,
     priorOwnerCannotUnregisterTransferredToken: wrongOwnerUnregister.status === 200 && remainsWithNewOwner,
     currentOwnerCanUnregisterDevice: unregister.status === 200 && !devices.has('fcm-token-1'),
-    noUnexpectedHandlerErrors: handlerErrors.length === 0,\n    d1RepositoryOwnershipTransferAndScopedUnregister,\n    d1UniqueTokenRaceRecovered,
+    noUnexpectedHandlerErrors: handlerErrors.length === 0,
+    d1RepositoryOwnershipTransferAndScopedUnregister,\n    d1UniqueTokenRaceRecovered,
   };
   console.log(`Push device synthetic diagnostics: ${JSON.stringify({ checks, handlerErrors, statuses: { register: register.status, unknown: unknown.status, invalid: invalid.status, transfer: transfer.status, wrongOwnerUnregister: wrongOwnerUnregister.status, unregister: unregister.status } })}`);
   return checks;
