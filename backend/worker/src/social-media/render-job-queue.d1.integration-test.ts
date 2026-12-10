@@ -178,6 +178,13 @@ export async function runReelRenderJobQueueD1IntegrationTests(db: RenderJobD1Dat
         db.prepare('SELECT "propertyId","attempts" FROM "PropertyReelRenderJob" WHERE "id"=? AND "leaseToken"=? AND "status"=\'PROCESSING\' AND "leaseExpiresAt">?')
           .bind(jobId,leaseToken,at).first<{propertyId:string;attempts:number}>(),
     };
+    const tamperedHeaders = new Headers(signedCallbackRequest.headers);
+    tamperedHeaders.set('X-Render-Signature','0'.repeat(64));
+    const tamperedCallback = await handleTrustedRendererCallback(new Request(signedCallbackRequest.url,{
+      method:'POST',body:JSON.stringify(callbackBody),headers:tamperedHeaders,
+    }),callbackSecret,callbackStore,{head:async()=>({size:8192,httpMetadata:{contentType:'video/mp4'}})},new Date(now));
+    checks.realD1CallbackRejectsInvalidHmacWithoutConsumingLease = tamperedCallback.status===401 &&
+      (await db.prepare('SELECT "status" FROM "PropertyReelRenderJob" WHERE "id"=?').bind(callbackJob.id).first<{status:string}>())?.status==='PROCESSING';
     const callbackResult = await handleTrustedRendererCallback(signedCallbackRequest,callbackSecret,callbackStore,{
       head:async key=>key===`properties/${propertyId}/generated-reels/${callbackJob.id}-${callbackJob.attempts}.mp4`
         ? {size:8192,httpMetadata:{contentType:'video/mp4'}} : null,
@@ -187,6 +194,30 @@ export async function runReelRenderJobQueueD1IntegrationTests(db: RenderJobD1Dat
     checks.realD1SignedRendererCallbackVerifiesR2AndCompletesJob = callbackQueued.status===202 && callbackClaim.status===200 &&
       callbackResult.status===200 && callbackPersisted?.status==='COMPLETED' &&
       callbackPersisted.objectKey===`properties/${propertyId}/generated-reels/${callbackJob.id}-${callbackJob.attempts}.mp4` && callbackPersisted.byteSize===8192;
+
+    const wrongMimeQueued = await enqueueOwnerReelRenderJob(principal,{
+      propertyId,sourceVideoAssetId:videoId,idempotencyKey:`callback-wrong-mime-${suffix}`,
+    },store,new Date(now));
+    const wrongMimeClaim = await claimNextEligibleReelRenderJob(claimStore,new Date(now));
+    const wrongMimeJob = wrongMimeClaim.body.job as {id:string;leaseToken:string;attempts:number};
+    const wrongMimeBody = {jobId:wrongMimeJob.id,leaseToken:wrongMimeJob.leaseToken,outcome:'SUCCEEDED'};
+    const wrongMimeRequest = new Request('https://worker.test/internal/renderer/callback',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(wrongMimeBody),
+    });
+    const wrongMimeNonce = `d1_wrong_mime_${suffix.replace(/-/g,'')}`;
+    const wrongMimePayload = await rendererCallbackSigningPayload(wrongMimeRequest,callbackTimestamp,wrongMimeNonce);
+    const wrongMimeSignature = Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',callbackKey,new TextEncoder().encode(wrongMimePayload))),byte=>byte.toString(16).padStart(2,'0')).join('');
+    const wrongMimeSigned = new Request(wrongMimeRequest.url,{
+      method:'POST',body:JSON.stringify(wrongMimeBody),headers:{'Content-Type':'application/json',
+        'X-Render-Timestamp':callbackTimestamp,'X-Render-Nonce':wrongMimeNonce,'X-Render-Signature':wrongMimeSignature},
+    });
+    const wrongMimeResult = await handleTrustedRendererCallback(wrongMimeSigned,callbackSecret,callbackStore,{
+      head:async()=>({size:8192,httpMetadata:{contentType:'video/quicktime'}}),
+    },new Date(now));
+    const wrongMimeRow = await db.prepare('SELECT "status","outputGeneratedReelId" FROM "PropertyReelRenderJob" WHERE "id"=?')
+      .bind(wrongMimeJob.id).first<{status:string;outputGeneratedReelId:string|null}>();
+    checks.realD1CallbackRejectsWrongR2MimeWithoutCompletingJob = wrongMimeQueued.status===202 && wrongMimeClaim.status===200 &&
+      wrongMimeResult.status===422 && wrongMimeRow?.status==='PROCESSING' && wrongMimeRow.outputGeneratedReelId===null;
 
     const wrongVideo = await enqueueOwnerReelRenderJob(principal,{propertyId,sourceVideoAssetId:'not-owned-video',idempotencyKey:`missing-video-${suffix}`},store,new Date(now));
     checks.realD1UnknownSourceVideoRejected = wrongVideo.status === 409;
