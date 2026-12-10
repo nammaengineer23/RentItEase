@@ -27,7 +27,7 @@ export async function runYoutubeOAuthKeyringSyntheticTests(): Promise<Record<str
     ciphertext: oldEnvelope.ciphertext, status: 'ACTIVE', connectedAt: new Date().toISOString(),
     lastRefreshedAt: null, revokedAt: null, updatedAt: new Date().toISOString(),
   };
-  let savedEnvelope: { keyVersion: string; iv: string; ciphertext: string } | null = null;
+  const saved = { envelope: null as { keyVersion: string; iv: string; ciphertext: string } | null };
   let allowSave = true;
   const repository = {
     async replaceEnvelope(input: { id: string; ownerId: string; expectedKeyVersion: string; expectedIv: string; expectedCiphertext: string; nextEnvelope: {keyVersion:string;iv:string;ciphertext:string}; now: string }) {
@@ -36,7 +36,7 @@ export async function runYoutubeOAuthKeyringSyntheticTests(): Promise<Record<str
         throw new Error('Rotation repository did not receive the expected owner-scoped CAS values.');
       }
       if (!allowSave) return false;
-      savedEnvelope = input.nextEnvelope;
+      saved.envelope = input.nextEnvelope;
       return true;
     },
   };
@@ -44,11 +44,11 @@ export async function runYoutubeOAuthKeyringSyntheticTests(): Promise<Record<str
     const outcome = await rotateStoredYoutubeOAuthCredential({
       credential, keyring, repository, now: new Date().toISOString(),
     });
-    if (outcome !== 'rotated' || savedEnvelope?.keyVersion !== 'active') {
+    if (outcome !== 'rotated' || saved.envelope?.keyVersion !== 'active') {
       throw new Error('Credential rotation did not persist the active key version.');
     }
     const recovered = await decryptYoutubeRefreshToken({
-      accountId: id, rawKey: activeRaw, envelope: { envelopeVersion: 1, ...savedEnvelope },
+      accountId: id, rawKey: activeRaw, envelope: { envelopeVersion: 1, ...(saved.envelope as { keyVersion: string; iv: string; ciphertext: string }) },
     });
     if (recovered !== token) throw new Error('Rotated credential did not decrypt to original token.');
 
@@ -58,7 +58,7 @@ export async function runYoutubeOAuthKeyringSyntheticTests(): Promise<Record<str
     });
     if (conflict !== 'conflict') throw new Error('Rotation CAS conflict was not reported.');
 
-    const current = { ...credential, keyVersion: 'active', iv: savedEnvelope.iv, ciphertext: savedEnvelope.ciphertext };
+    const current = { ...credential, keyVersion: 'active', iv: (saved.envelope as { keyVersion: string; iv: string; ciphertext: string }).iv, ciphertext: (saved.envelope as { keyVersion: string; iv: string; ciphertext: string }).ciphertext };
     const alreadyCurrent = await rotateStoredYoutubeOAuthCredential({
       credential: current, keyring, repository, now: new Date().toISOString(),
     });
