@@ -2,6 +2,8 @@ import { createReelRenderJobD1Store, createReelRenderJobClaimD1Store, createReel
 import { rendererCallbackSigningPayload } from './renderer-callback-auth';
 import { handleTrustedRendererCallback } from './renderer-callback-route';
 import { handleTrustedRendererJobClaim } from './renderer-job-claim-route';
+import { confirmYoutubePublication } from '../storage/youtube-publication-confirmation';
+import { createYoutubePublicationD1Store } from '../storage/youtube-publication-d1-store';
 
 export async function runReelRenderJobQueueD1IntegrationTests(db: RenderJobD1Database): Promise<Record<string, boolean>> {
   const suffix = crypto.randomUUID();
@@ -265,6 +267,34 @@ export async function runReelRenderJobQueueD1IntegrationTests(db: RenderJobD1Dat
       .bind(wrongMimeJob.id).first<{status:string;outputGeneratedReelId:string|null}>();
     checks.realD1CallbackRejectsWrongR2MimeWithoutCompletingJob = wrongMimeQueued.status===202 && wrongMimeClaim.status===200 &&
       wrongMimeResult.status===422 && wrongMimeRow?.status==='PROCESSING' && wrongMimeRow.outputGeneratedReelId===null;
+
+    // Confirm YouTube processing/visibility and persist publication metadata to the real isolated D1 asset.
+    // This is deliberately after renderer tests so the source remains AVAILABLE during rendering coverage.
+    const youtubePublishedAt = new Date(now);
+    const youtubeStore = createYoutubePublicationD1Store(db as never);
+    const confirmedYoutube = await confirmYoutubePublication({
+      assetId:videoId,
+      video:{id:`youtube-${suffix}`,status:{uploadStatus:'processed',privacyStatus:'public'},processingDetails:{processingStatus:'succeeded'}},
+      publishedAt:youtubePublishedAt,store:youtubeStore,
+    });
+    const youtubeAsset = await db.prepare('SELECT "status","objectKey","youtubePublicationId","youtubeUrl","youtubePublishedAt","originalDeletedAt" FROM "PropertyOriginalVideoAsset" WHERE "id"=?')
+      .bind(videoId).first<{status:string;objectKey:string;youtubePublicationId:string|null;youtubeUrl:string|null;youtubePublishedAt:string|null;originalDeletedAt:string|null}>();
+    checks.realD1YoutubeConfirmationPersistsOnlyAfterProcessedPublicVisibility =
+      confirmedYoutube.publicationId===`youtube-${suffix}` && youtubeAsset?.status==='AVAILABLE' &&
+      youtubeAsset.objectKey===`properties/${propertyId}/original-videos/${suffix}.mp4` &&
+      youtubeAsset.youtubePublicationId===`youtube-${suffix}` &&
+      youtubeAsset.youtubeUrl===`https://www.youtube.com/watch?v=youtube-${suffix}` &&
+      youtubeAsset.youtubePublishedAt===youtubePublishedAt.toISOString() && youtubeAsset.originalDeletedAt===null;
+    let duplicateYoutubeRejected = false;
+    try {
+      await confirmYoutubePublication({assetId:videoId,
+        video:{id:`youtube-duplicate-${suffix}`,status:{uploadStatus:'processed',privacyStatus:'public'},processingDetails:{processingStatus:'succeeded'}},
+        publishedAt:youtubePublishedAt,store:youtubeStore});
+    } catch { duplicateYoutubeRejected = true; }
+    const afterDuplicate = await db.prepare('SELECT "youtubePublicationId","status","originalDeletedAt" FROM "PropertyOriginalVideoAsset" WHERE "id"=?')
+      .bind(videoId).first<{youtubePublicationId:string|null;status:string;originalDeletedAt:string|null}>();
+    checks.realD1DuplicateYoutubePublicationCannotOverwriteAndOriginalIsRetained = duplicateYoutubeRejected &&
+      afterDuplicate?.youtubePublicationId===`youtube-${suffix}` && afterDuplicate.status==='AVAILABLE' && afterDuplicate.originalDeletedAt===null;
 
     const wrongVideo = await enqueueOwnerReelRenderJob(principal,{propertyId,sourceVideoAssetId:'not-owned-video',idempotencyKey:`missing-video-${suffix}`},store,new Date(now));
     checks.realD1UnknownSourceVideoRejected = wrongVideo.status === 409;
