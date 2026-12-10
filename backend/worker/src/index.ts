@@ -29,6 +29,7 @@ import { createPrivateGeneratedReelHandler } from './storage/private-generated-r
 import { runPrivateGeneratedReelSyntheticTests } from './storage/private-generated-reel-route.synthetic-test';
 import { runYoutubePublicationConfirmationSyntheticTests } from './storage/youtube-publication-confirmation.synthetic-test';
 import { runYoutubePublicationD1StoreSyntheticTests } from './storage/youtube-publication-d1-store.synthetic-test';
+import { runYoutubeStatusClientSyntheticTests } from './storage/youtube-status-client.synthetic-test';
 import { runPrivateOriginalVideoSyntheticTests } from './storage/private-original-video-route.synthetic-test';
 import { runPrivatePropertyMediaSyntheticTests } from './storage/private-property-media-route.synthetic-test';
 import { runPublicPropertyMediaSyntheticTests } from './storage/public-property-media-route.synthetic-test';
@@ -554,6 +555,16 @@ app.post('/db/youtube-publication-confirmation-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-publication-confirmation', ...checks }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'failed', test: 'youtube-publication-confirmation', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
+  }
+});
+
+app.post('/db/youtube-status-client-test', async (context) => {
+  try {
+    const checks = await runYoutubeStatusClientSyntheticTests();
+    const passed = Object.values(checks).every(Boolean);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-status-client', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'youtube-status-client', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
   }
 });
 
