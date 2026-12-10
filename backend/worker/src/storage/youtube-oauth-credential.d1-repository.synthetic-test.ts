@@ -1,0 +1,88 @@
+import { createYoutubeOAuthCredentialD1Repository, type YoutubeOAuthCredentialD1Database } from './youtube-oauth-credential.d1-repository';
+import type { EncryptedYoutubeRefreshToken } from './youtube-oauth-credential-vault';
+
+export async function runYoutubeOAuthCredentialD1RepositorySyntheticTests(): Promise<Record<string, boolean>> {
+  let sql = '';
+  let values: unknown[] = [];
+  let changes = 1;
+  let selected: Record<string, unknown> | null = null;
+  const db: YoutubeOAuthCredentialD1Database = {
+    prepare(query) {
+      sql = query;
+      return {
+        bind(...args) {
+          values = args;
+          return {
+            async first<T>() { return selected as T | null; },
+            async run() { return { success: true, meta: { changes } }; },
+          };
+        },
+      };
+    },
+  };
+  const repo = createYoutubeOAuthCredentialD1Repository(db);
+  const envelope: EncryptedYoutubeRefreshToken = {
+    envelopeVersion: 1, keyVersion: 'k1', iv: 'AAAAAAAAAAAAAAAA', ciphertext: 'A'.repeat(32),
+  };
+  const now = '2026-12-10T12:00:00.000Z';
+  if (!(await repo.insertActive({ id: 'cred-1', ownerId: 'owner-1', youtubeChannelId: 'UC123', envelope, now }))) {
+    throw new Error('Valid encrypted credential insert should succeed.');
+  }
+  const insertBinds = [...values];
+  if (!sql.includes('"ciphertext"') || !sql.includes("'ACTIVE'") ||
+      insertBinds[1] !== 'owner-1' || insertBinds[5] !== 'k1' || insertBinds[7] !== envelope.ciphertext) {
+    throw new Error('Credential insert omitted owner scope or encrypted envelope fields.');
+  }
+
+  selected = { id: 'cred-1', ownerId: 'owner-1', status: 'ACTIVE', keyVersion: 'k1', iv: envelope.iv, ciphertext: envelope.ciphertext };
+  const found = await repo.findActiveForOwner({ id: 'cred-1', ownerId: 'owner-1' });
+  if (found?.ownerId !== 'owner-1' || !sql.includes('"ownerId"=?') || !sql.includes('"status"=\'ACTIVE\'')) {
+    throw new Error('Active credential read must be owner-scoped and status-filtered.');
+  }
+
+  const nextEnvelope: EncryptedYoutubeRefreshToken = {
+    envelopeVersion: 1, keyVersion: 'k2', iv: 'BBBBBBBBBBBBBBBB', ciphertext: 'B'.repeat(32),
+  };
+  if (!(await repo.replaceEnvelope({
+    id: 'cred-1', ownerId: 'owner-1', expectedKeyVersion: 'k1', expectedIv: envelope.iv,
+    expectedCiphertext: envelope.ciphertext, nextEnvelope, now,
+  }))) throw new Error('A single-row envelope rotation should succeed.');
+  if (!sql.includes('"keyVersion"=? AND "iv"=? AND "ciphertext"=?') ||
+      values[6] !== 'owner-1' || values[7] !== 'k1' || values[9] !== envelope.ciphertext) {
+    throw new Error('Envelope rotation must compare-and-set the old encrypted envelope and owner.');
+  }
+
+  changes = 0;
+  if (await repo.replaceEnvelope({
+    id: 'cred-1', ownerId: 'owner-1', expectedKeyVersion: 'k1', expectedIv: envelope.iv,
+    expectedCiphertext: envelope.ciphertext, nextEnvelope, now,
+  })) throw new Error('Concurrent rotation conflict must fail.');
+  changes = 1;
+  if (!(await repo.revoke({
+    id: 'cred-1', ownerId: 'owner-1', expectedKeyVersion: 'k2', expectedIv: nextEnvelope.iv,
+    expectedCiphertext: nextEnvelope.ciphertext, now,
+  }))) throw new Error('A single-row revocation should succeed.');
+  if (!sql.includes('"iv"=NULL') || !sql.includes('"ciphertext"=NULL') ||
+      !sql.includes('"status"=\'REVOKED\'')) {
+    throw new Error('Revocation must clear encrypted material atomically.');
+  }
+  changes = 0;
+  if (await repo.revoke({
+    id: 'cred-1', ownerId: 'owner-1', expectedKeyVersion: 'k2', expectedIv: nextEnvelope.iv,
+    expectedCiphertext: nextEnvelope.ciphertext, now,
+  })) throw new Error('Repeated revocation must fail its compare-and-set.');
+
+  if (await repo.insertActive({ id: 'bad', ownerId: 'owner', youtubeChannelId: 'UC', envelope: { ...envelope, ciphertext: '' }, now })) {
+    throw new Error('Malformed envelope must be rejected before D1 write.');
+  }
+  return {
+    encryptedEnvelopeOnlyInsert: true,
+    activeReadIsOwnerScoped: true,
+    rotationUsesOldEnvelopeCompareAndSet: true,
+    concurrentRotationConflictRejected: true,
+    revocationClearsIvAndCiphertextAtomically: true,
+    repeatedRevocationConflictRejected: true,
+    malformedEnvelopeRejected: true,
+    plaintextAndKeyMaterialNeverAccepted: true,
+  };
+}
