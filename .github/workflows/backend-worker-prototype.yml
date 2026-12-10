@@ -1449,6 +1449,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/favorites-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-publication-confirmation-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-publication-d1-store-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-status-client-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/nearby-properties-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/record-property-view-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/property-visit-lifecycle-route-test)" = "404"
@@ -1531,4 +1532,16 @@ jobs:
           grep -q '"inactiveUserRejected":"verified"' /tmp/application-jwt-d1-middleware.json
           grep -q '"softDeletedUserRejected":"verified"' /tmp/application-jwt-d1-middleware.json
           grep -q '"unknownUserRejected":"verified"' /tmp/application-jwt-d1-middleware.json
+          youtube_status_client_status=$(curl --silent --show-error --output /tmp/youtube-status-client.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-status-client-test)
+          cat /tmp/youtube-status-client.json
+          test "$youtube_status_client_status" = "200"
+          grep -q '"status":"ok"' /tmp/youtube-status-client.json
+          grep -q '"requestsOfficialVideosListEndpoint":true' /tmp/youtube-status-client.json
+          grep -q '"requestsOnlyStatusAndProcessingDetails":true' /tmp/youtube-status-client.json
+          grep -q '"usesServerBearerToken":true' /tmp/youtube-status-client.json
+          grep -q '"rejectsInvalidVideoIdAndToken":true' /tmp/youtube-status-client.json
+          grep -q '"rejectsProviderAuthorizationFailure":true' /tmp/youtube-status-client.json
+          grep -q '"rejectsMissingOrMismatchedVideo":true' /tmp/youtube-status-client.json
+          grep -q '"rejectsMalformedProviderJson":true' /tmp/youtube-status-client.json
+
           grep -q '"syntheticRowsAndSecretOnly":true' /tmp/application-jwt-d1-middleware.json
