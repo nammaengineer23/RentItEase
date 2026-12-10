@@ -141,6 +141,12 @@ Publication metadata is persisted only when YouTube reports all of the following
 
 The D1 writer only updates an AVAILABLE original-video asset with no existing YouTube publication and no original-deletion timestamp. A zero-row update is treated as a conflict. This step does not yet call the YouTube API, schedule uploads, or expose a publishing endpoint; it provides the verification/persistence boundary for that future integration.
 
+The confirmation helper and D1 writer now have both focused synthetic coverage and an isolated local-D1 integration check. The D1 integration verifies that a processed, successfully processed, publicly visible provider result is persisted to the matching AVAILABLE original-video asset; the original object key remains recorded, `originalDeletedAt` remains null, and a second publication cannot overwrite the first. These tests use a local D1 database and a supplied provider-status fixture; they do not contact YouTube or prove a live provider response.
+
+**Still required before production use:** a server-side YouTube API client that fetches authoritative video status (never trust status fields supplied by a mobile/admin client), an authenticated/admin-controlled publication workflow, secure OAuth/token handling, retry/idempotency behavior, and integration tests with mocked provider responses. The confirmation helper is not currently wired to a production HTTP route. Do not expose a route that accepts arbitrary client-supplied `uploadStatus`, `processingStatus`, or `privacyStatus`.
+
+Original-video cleanup remains intentionally absent. A future cleanup workflow must read the persisted publication ID/URL/timestamp from D1, re-check that the asset is still eligible, delete only the exact private R2 object key stored for that asset, and record deletion with a conditional D1 update. It must be idempotent and recover safely if R2 deletion succeeds but the D1 deletion marker update fails. No cleanup route or R2 delete operation should be enabled until that lifecycle is separately implemented and tested.
+
 ## Lifecycle constraints
 
 - Original uploaded property video and generated reel are separate objects and separate references.
