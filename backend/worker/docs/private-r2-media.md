@@ -160,14 +160,14 @@ Original-video cleanup remains intentionally absent. A future cleanup workflow m
 The SigV4 signer, authenticated upload URL issuance, image and original-video finalization, private owner/admin previews, and public short-lived image delivery are implemented with synthetic tests. Actual R2 bindings/secrets and live bucket tests remain pending. YouTube API upload integration is also pending; the confirmation helper and conditional D1 metadata writer do not perform uploads. Do not claim R2 is live until real bucket bindings and live tests are configured and pass.
 
 
-### Trusted renderer callback authentication foundation
+### Trusted renderer HMAC authentication contract
 
-- `backend/worker/src/social-media/renderer-callback-auth.ts` provides HMAC-SHA256 request authentication for a future Remotion callback boundary.
-- Signed canonical payload covers the Unix timestamp, random callback nonce, HTTP method, URL pathname, and SHA-256 digest of the exact request body. Signatures are lowercase/uppercase hex-encoded 32-byte HMAC values.
+- `backend/worker/src/social-media/renderer-callback-auth.ts` provides HMAC-SHA256 request authentication used by both `POST /internal/renderer/claim` and `POST /internal/renderer/callback`.
+- The signed canonical payload covers the Unix timestamp, callback nonce, HTTP method, URL pathname, and SHA-256 digest of the exact request body. Signatures are 32-byte HMAC values encoded as hexadecimal.
 - Timestamp tolerance is five minutes; malformed headers, missing/short secrets, invalid signatures, and bodies larger than 1 MiB fail closed.
-- Expected headers: `X-Render-Timestamp`, `X-Render-Nonce`, and `X-Render-Signature`. The shared secret must be supplied later as a Worker secret (recommended name: `REMOTION_CALLBACK_SECRET`); no secret has been created or configured.
-- Synthetic tests cover valid signatures, wrong secrets, stale timestamps, body tampering, malformed headers, missing secrets, and oversized bodies.
-- This is an authentication primitive only: no callback HTTP route is exposed, no renderer can currently claim jobs over HTTP, and no R2 output is accepted from a callback. When the route is added, it must authenticate before parsing/acting on payload fields, require the exact active job lease token, verify uploaded output with R2 HEAD, and use the existing D1 compare-and-set completion/failure operations. Those one-time lease transitions are the state-change replay defense: once a callback consumes or loses the lease, a duplicate cannot complete/fail that job again. A timestamp/nonce alone is not treated as durable replay protection.
+- Expected headers: `X-Render-Timestamp`, `X-Render-Nonce`, and `X-Render-Signature`. The shared secret name is `REMOTION_CALLBACK_SECRET`; it has not been created or configured in Cloudflare.
+- Synthetic tests cover valid signatures, wrong secrets, stale timestamps, body tampering, malformed headers, missing secrets, and oversized bodies. Isolated-D1 integration tests also exercise authenticated claim, invalid-HMAC rejection, R2 metadata rejection, and lease-bound callback completion.
+- Both HTTP routes authenticate before acting on request fields. The callback requires the exact active job lease, verifies the Worker-derived output with R2 HEAD, and uses D1 compare-and-set completion/failure operations. Those one-time lease transitions prevent a duplicate callback from changing a job after its lease is consumed or lost. A timestamp/nonce alone is not durable replay storage.
 
 
 ### Authenticated Remotion callback endpoint
@@ -182,7 +182,7 @@ The Worker now exposes `POST /internal/renderer/callback` as a service-to-servic
 - The D1 lease transition is one-time: a duplicate callback cannot complete or fail a job after its lease is consumed or expires. The callback nonce is signed and freshness-checked; it is not represented as durable replay storage.
 - Synthetic route tests cover valid completion after R2 HEAD, safe failure, invalid signatures, missing objects, stale/consumed leases, and rejection of renderer-chosen object keys.
 
-The callback endpoint is not a renderer invocation or job-dispatcher. No renderer URL, shared secret, R2 bucket, or live credentials have been configured. The renderer must be separately provisioned to upload to the exact attempt-scoped object key and sign the callback; do not enable it until that deployment and its secret exchange are reviewed.
+The callback endpoint is not a renderer invocation or job-dispatcher. No renderer URL, shared secret, R2 bucket, or live credentials have been configured. The renderer must be separately provisioned to poll the claim route, upload to the attempt-scoped object key returned as a signed PUT capability, and sign the callback; do not enable it until that deployment and its secret exchange are reviewed.
 
 ### Authenticated renderer job claim and source delivery
 
