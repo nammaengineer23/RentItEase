@@ -1451,6 +1451,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-publication-d1-store-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-status-client-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-token-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-vault-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/nearby-properties-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/record-property-view-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/property-visit-lifecycle-route-test)" = "404"
@@ -1555,5 +1556,17 @@ jobs:
           grep -q '"validatesBearerTokenAndExpiry":true' /tmp/youtube-oauth-token.json
           grep -q '"rejectsInvalidCredentialsAndProviderResponses":true' /tmp/youtube-oauth-token.json
           grep -q '"doesNotLeakProviderErrorBodies":true' /tmp/youtube-oauth-token.json
+
+          youtube_oauth_vault_status=$(curl --silent --show-error --output /tmp/youtube-oauth-vault.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-credential-vault-test)
+          cat /tmp/youtube-oauth-vault.json
+          test "$youtube_oauth_vault_status" = "200"
+          grep -q '"status":"ok"' /tmp/youtube-oauth-vault.json
+          grep -q '"encryptsAndDecryptsRefreshToken":true' /tmp/youtube-oauth-vault.json
+          grep -q '"usesFreshTwelveByteInitializationVectors":true' /tmp/youtube-oauth-vault.json
+          grep -q '"bindsCiphertextToAccountAndKeyVersion":true' /tmp/youtube-oauth-vault.json
+          grep -q '"rejectsWrongKeyAndTamperedCiphertext":true' /tmp/youtube-oauth-vault.json
+          grep -q '"enforcesThirtyTwoByteAes256Key":true' /tmp/youtube-oauth-vault.json
+          grep -q '"rejectsInvalidAccountAndTokenInputs":true' /tmp/youtube-oauth-vault.json
+          grep -q '"doesNotStorePlaintextInEnvelope":true' /tmp/youtube-oauth-vault.json
 
           grep -q '"syntheticRowsAndSecretOnly":true' /tmp/application-jwt-d1-middleware.json
