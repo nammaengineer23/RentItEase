@@ -1,7 +1,5 @@
-import {
-  rotateYoutubeRefreshToken,
-  type EncryptedYoutubeRefreshToken,
-} from './youtube-oauth-credential-rotation';
+import { rotateYoutubeRefreshToken } from './youtube-oauth-credential-rotation';
+import type { EncryptedYoutubeRefreshToken } from './youtube-oauth-credential-vault';
 import type { StoredYoutubeOAuthCredential } from './youtube-oauth-credential.d1-repository';
 import type { createYoutubeOAuthKeyring } from './youtube-oauth-keyring';
 
