@@ -259,3 +259,12 @@ A standalone credential-vault primitive now lives in `src/storage/youtube-oauth-
 The prototype-only `POST /db/youtube-oauth-credential-vault-test` diagnostic exercises round-trip encryption, IV uniqueness, account/key-version binding, tamper and wrong-key rejection, and input validation. CI verifies this route is 404 outside prototype test mode. Tests use synthetic tokens and generated in-memory keys only.
 
 This is deliberately only a cryptographic primitive: no D1 credential table, OAuth onboarding endpoint, admin authorization flow, or live secret has been added. Before persistence, define account ownership and consent, secret provisioning, active/previous key-version policy, rotation and re-encryption procedure, revocation/deletion semantics, audit events, and concurrency handling. A key-version value is authenticated metadata, not an automatic rotation mechanism; decryption during rotation must explicitly select the corresponding managed key. Do not store a refresh token in plaintext or enable publishing as part of this prototype step.
+
+
+### YouTube OAuth credential key rotation primitive
+
+- `storage/youtube-oauth-credential-rotation.ts` re-encrypts a stored refresh-token envelope from an explicitly supplied old key to a distinct new key version.
+- Rotation authenticates/decrypts the original envelope with account-bound AAD, encrypts under a fresh AES-GCM IV and new key version, then decrypts the new envelope to verify it before returning it for persistence.
+- Synthetic tests verify the rotated token remains usable with the new key, the old key cannot decrypt the new envelope, and reusing the same key version is rejected.
+- Both key materials must be resolved by a future trusted Worker secret/key manager. The helper never persists keys or tokens and is not connected to an OAuth route or D1 table.
+- This is a primitive, not a complete rotation operation: a future persistence layer must atomically replace the envelope, preserve the old envelope until commit succeeds, record the active key version, support rollback/retry, and audit operator-initiated rotation. Do not delete or disable an old key until all envelopes using it have been migrated and verified.
