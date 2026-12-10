@@ -268,3 +268,16 @@ This is deliberately only a cryptographic primitive: no D1 credential table, OAu
 - Synthetic tests verify the rotated token remains usable with the new key, the old key cannot decrypt the new envelope, and reusing the same key version is rejected.
 - Both key materials must be resolved by a future trusted Worker secret/key manager. The helper never persists keys or tokens and is not connected to an OAuth route or D1 table.
 - This is a primitive, not a complete rotation operation: a future persistence layer must atomically replace the envelope, preserve the old envelope until commit succeeds, record the active key version, support rollback/retry, and audit operator-initiated rotation. Do not delete or disable an old key until all envelopes using it have been migrated and verified.
+
+
+### D1 YouTube OAuth credential record (schema only)
+
+Migration `0031_create_youtube_oauth_credentials.sql` and the matching Prisma model define a private credential record linked to its canonical RentItEase owner. D1 stores the YouTube channel identifier, envelope version, key version, AES-GCM IV and ciphertext; it never stores the refresh token in plaintext or stores encryption key material.
+
+- The envelope AAD account identifier must be the immutable credential row ID, not a mutable channel title or user-provided value.
+- A channel ID is unique across RentItEase owners, preventing the same external channel from being attached to multiple owners.
+- ACTIVE rows require an IV and ciphertext and cannot have a revocation timestamp. REVOKED rows must have the IV and ciphertext cleared and a revocation timestamp.
+- Key version remains as non-secret audit metadata after revocation; the encryption key itself remains outside D1.
+- Owner deletion cascades the credential row. Owner-level access checks and OAuth channel ownership verification must still be enforced by any future route before reading or mutating a row.
+- The migration is a schema change only. There is no OAuth callback, credential write/read API, token refresh route, automatic key lookup, or production D1 migration enabled.
+- A future repository must use conditional SQL updates for rotation and revocation, and must never return IV/ciphertext to owner-facing APIs. Revocation must clear ciphertext atomically; external Google token revocation is a separate provider operation and must not be falsely reported as successful if it fails.
