@@ -132,6 +132,7 @@ model User {
   generatedReels        PropertyGeneratedReel[]
   generatedReelUploadIntents PropertyGeneratedReelUploadIntent[]
   socialMarketingConsents SocialMarketingConsent[] @relation("UserSocialMarketingConsents")
+  youtubeOAuthCredentials YouTubeOAuthCredential[]
 
 }
 
@@ -882,4 +883,31 @@ model PropertyMediaUploadIntent {
   @@index([propertyId, status, createdAt])
   @@index([ownerId, status, expiresAt])
   @@index([status, expiresAt])
+}
+
+// Encrypted YouTube OAuth refresh-token envelopes; plaintext tokens and key material never enter D1.
+enum YouTubeOAuthCredentialStatus {
+  ACTIVE
+  REVOKED
+}
+
+model YouTubeOAuthCredential {
+  id               String                       @id @default(cuid())
+  ownerId          String
+  youtubeChannelId String                       @unique
+  channelTitle     String?
+  envelopeVersion  Int                          @default(1)
+  keyVersion       String
+  iv               String?
+  ciphertext       String?
+  status           YouTubeOAuthCredentialStatus @default(ACTIVE)
+  connectedAt      DateTime                     @default(now())
+  lastRefreshedAt  DateTime?
+  revokedAt        DateTime?
+  createdAt        DateTime                     @default(now())
+  updatedAt        DateTime                     @updatedAt
+  owner            User                         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, status, updatedAt])
+  @@index([status, updatedAt])
 }
