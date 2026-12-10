@@ -32,6 +32,9 @@ import { runYoutubePublicationD1StoreSyntheticTests } from './storage/youtube-pu
 import { runYoutubeStatusClientSyntheticTests } from './storage/youtube-status-client.synthetic-test';
 import { runYoutubeOAuthTokenSyntheticTests } from './storage/youtube-oauth-token.synthetic-test';
 import { runYoutubeOAuthCredentialVaultSyntheticTests } from './storage/youtube-oauth-credential-vault.synthetic-test';
+import { createYoutubeOAuthCredentialD1Repository } from './storage/youtube-oauth-credential.d1-repository';
+import { runYoutubeOAuthCredentialD1RepositorySyntheticTests } from './storage/youtube-oauth-credential.d1-repository.synthetic-test';
+import { runYoutubeOAuthCredentialD1IntegrationTests } from './storage/youtube-oauth-credential.d1.integration-test';
 import { runPrivateOriginalVideoSyntheticTests } from './storage/private-original-video-route.synthetic-test';
 import { runPrivatePropertyMediaSyntheticTests } from './storage/private-property-media-route.synthetic-test';
 import { runPublicPropertyMediaSyntheticTests } from './storage/public-property-media-route.synthetic-test';
@@ -588,6 +591,28 @@ app.post('/db/youtube-oauth-credential-vault-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-oauth-credential-vault', ...checks }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'failed', test: 'youtube-oauth-credential-vault', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
+  }
+});
+
+app.post('/db/youtube-oauth-credential-d1-repository-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runYoutubeOAuthCredentialD1RepositorySyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-oauth-credential-d1-repository', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'youtube-oauth-credential-d1-repository', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
+  }
+});
+
+app.post('/db/youtube-oauth-credential-d1-integration-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runYoutubeOAuthCredentialD1IntegrationTests(context.env.DB as never);
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-oauth-credential-d1-integration', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'youtube-oauth-credential-d1-integration', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
   }
 });
 
