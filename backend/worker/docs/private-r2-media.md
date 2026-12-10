@@ -244,3 +244,18 @@ access-token caching/refresh concurrency; YouTube upload and status workflow
 integration; provider quota/retry handling; and end-to-end tests using a
 controlled test channel. No OAuth secrets, callback URLs, publishing route,
 or live YouTube account have been configured by this change.
+
+
+### Encrypted YouTube OAuth refresh-token envelope
+
+A standalone credential-vault primitive now lives in `src/storage/youtube-oauth-credential-vault.ts`:
+
+- Uses Web Crypto AES-256-GCM with a fresh 96-bit random IV for every encryption and a 128-bit authentication tag.
+- Requires exactly 32 bytes of key material supplied by the caller; production callers must load this only from a Cloudflare Worker secret or an independently managed key service. The key is never embedded in D1 or source control.
+- Authenticated additional data binds ciphertext to the exact YouTube account ID and explicit key version, preventing ciphertext from being moved between accounts or silently reinterpreted under another key version.
+- The versioned envelope contains only the envelope version, key version, IV, and ciphertext. It does not contain the plaintext refresh token or raw key.
+- Decryption rejects invalid key sizes, wrong account IDs, wrong key versions, malformed envelopes, modified ciphertext, and authentication failures with safe errors.
+
+The prototype-only `POST /db/youtube-oauth-credential-vault-test` diagnostic exercises round-trip encryption, IV uniqueness, account/key-version binding, tamper and wrong-key rejection, and input validation. CI verifies this route is 404 outside prototype test mode. Tests use synthetic tokens and generated in-memory keys only.
+
+This is deliberately only a cryptographic primitive: no D1 credential table, OAuth onboarding endpoint, admin authorization flow, or live secret has been added. Before persistence, define account ownership and consent, secret provisioning, active/previous key-version policy, rotation and re-encryption procedure, revocation/deletion semantics, audit events, and concurrency handling. A key-version value is authenticated metadata, not an automatic rotation mechanism; decryption during rotation must explicitly select the corresponding managed key. Do not store a refresh token in plaintext or enable publishing as part of this prototype step.
