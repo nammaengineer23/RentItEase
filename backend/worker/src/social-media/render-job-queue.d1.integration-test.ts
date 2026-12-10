@@ -148,6 +148,9 @@ export async function runReelRenderJobQueueD1IntegrationTests(db: RenderJobD1Dat
     await db.prepare('UPDATE "SocialMarketingConsent" SET "approved"=1,"revokedAt"=NULL,"consentVersion"=? WHERE "propertyId"=?').bind('0.9',propertyId).run();
     const stale = await enqueueOwnerReelRenderJob(principal,{propertyId,sourceVideoAssetId:videoId,idempotencyKey:`stale-key-${suffix}`},store,new Date(now));
     checks.realD1StaleConsentVersionBlocksNewJob = stale.status === 409;
+    // Earlier lease-expiry cases revoke consent; restore the current owner grant before enqueueing this independent pull case.
+    await db.prepare('UPDATE "SocialMarketingConsent" SET "approved"=1,"revokedAt"=NULL,"consentVersion"=? WHERE "propertyId"=?')
+      .bind('1.0',propertyId).run();
     // Exercise the authenticated renderer pull/claim route against the same isolated D1 queue.
     const pullQueued = await enqueueOwnerReelRenderJob(principal,{
       propertyId,sourceVideoAssetId:videoId,idempotencyKey:`renderer-pull-key-${suffix}`,
