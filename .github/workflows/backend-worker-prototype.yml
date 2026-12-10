@@ -1280,6 +1280,12 @@ jobs:
           grep -q '"excludesOwnerViews":true' /tmp/record-property-view-route.json
           grep -q '"excludesAdminViews":true' /tmp/record-property-view-route.json
           grep -q '"hidesUnavailableProperty":true' /tmp/record-property-view-route.json
+          youtube_oauth_keyring_status=$(curl --silent --show-error --output /tmp/youtube-oauth-keyring.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-keyring-test)
+          cat /tmp/youtube-oauth-keyring.json
+          test "$youtube_oauth_keyring_status" = "200"
+          grep -q '"status":"ok"' /tmp/youtube-oauth-keyring.json
+          grep -q '"rotatesAndVerifiesCredentialEnvelope":true' /tmp/youtube-oauth-keyring.json
+          grep -q '"persistsWithOwnerScopedCompareAndSet":true' /tmp/youtube-oauth-keyring.json
           youtube_credential_d1_repo_status=$(curl --silent --show-error --output /tmp/youtube-oauth-credential-d1-repository.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-credential-d1-repository-test)
           cat /tmp/youtube-oauth-credential-d1-repository.json
           test "$youtube_credential_d1_repo_status" = "200"
@@ -1464,6 +1470,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-status-client-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-token-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-vault-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-keyring-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-d1-repository-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-d1-integration-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/nearby-properties-route-test)" = "404"
