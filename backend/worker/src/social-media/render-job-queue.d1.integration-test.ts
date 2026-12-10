@@ -177,9 +177,12 @@ export async function runReelRenderJobQueueD1IntegrationTests(db: RenderJobD1Dat
       async key=>{signedSourceKey=key;return 'https://r2.test/short-lived-source';},
       async (key,type)=>{signedOutputKey=key;signedOutputType=type;return {url:'https://r2.test/short-lived-output',headers:{'Content-Type':type}};},
       new Date(now));
+    if (pullResult.status !== 200 || !pullResult.body.job || typeof pullResult.body.job !== 'object') {
+      throw new Error(`D1 renderer pull did not return a claimed job: ${JSON.stringify({queued:pullQueued.status,result:pullResult})}`);
+    }
     const pullJob = pullResult.body.job as {id:string;leaseToken:string;sourceVideo: {url:string;expiresInSeconds:number};outputUpload:{url:string;expiresInSeconds:number;headers:Record<string,string>}};
     const pullRow = await db.prepare('SELECT "status","attempts" FROM "PropertyReelRenderJob" WHERE "id"=?')
-      .bind(pullJob?.id).first<{status:string;attempts:number}>();
+      .bind(pullJob.id).first<{status:string;attempts:number}>();
     checks.realD1AuthenticatedRendererPullClaimsJobAndSignsScopedUrls = pullQueued.status===202 && pullResult.status===200 &&
       pullRow?.status==='PROCESSING' && pullRow.attempts===1 &&
       signedSourceKey===`properties/${propertyId}/original-videos/${suffix}.mp4` &&
