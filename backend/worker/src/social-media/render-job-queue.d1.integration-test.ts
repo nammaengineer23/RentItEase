@@ -1,6 +1,7 @@
 import { createReelRenderJobD1Store, createReelRenderJobClaimD1Store, createReelRenderJobCompletionD1Store, enqueueOwnerReelRenderJob, claimNextEligibleReelRenderJob, completeLeasedReelRenderJob, failLeasedReelRenderJob, type RenderJobD1Database } from './render-job-queue';
 import { rendererCallbackSigningPayload } from './renderer-callback-auth';
 import { handleTrustedRendererCallback } from './renderer-callback-route';
+import { handleTrustedRendererJobClaim } from './renderer-job-claim-route';
 
 export async function runReelRenderJobQueueD1IntegrationTests(db: RenderJobD1Database): Promise<Record<string, boolean>> {
   const suffix = crypto.randomUUID();
@@ -147,6 +148,46 @@ export async function runReelRenderJobQueueD1IntegrationTests(db: RenderJobD1Dat
     await db.prepare('UPDATE "SocialMarketingConsent" SET "approved"=1,"revokedAt"=NULL,"consentVersion"=? WHERE "propertyId"=?').bind('0.9',propertyId).run();
     const stale = await enqueueOwnerReelRenderJob(principal,{propertyId,sourceVideoAssetId:videoId,idempotencyKey:`stale-key-${suffix}`},store,new Date(now));
     checks.realD1StaleConsentVersionBlocksNewJob = stale.status === 409;
+    // Exercise the authenticated renderer pull/claim route against the same isolated D1 queue.
+    const pullQueued = await enqueueOwnerReelRenderJob(principal,{
+      propertyId,sourceVideoAssetId:videoId,idempotencyKey:`renderer-pull-key-${suffix}`,
+    },store,new Date(now));
+    const pullStore = {
+      ...claimStore,
+      ...completionStore,
+      findAvailableSource: async (assetId:string, expectedPropertyId:string, expectedOwnerId:string) =>
+        db.prepare('SELECT "objectKey","contentType","byteSize" FROM "PropertyOriginalVideoAsset" WHERE "id"=? AND "propertyId"=? AND "ownerId"=? AND "status"=\'AVAILABLE\'')
+          .bind(assetId,expectedPropertyId,expectedOwnerId).first<{objectKey:string;contentType:string;byteSize:number}>(),
+    };
+    const pullSecret = 'local-d1-renderer-pull-secret-more-than-32-bytes';
+    const pullRequest = new Request('https://worker.test/internal/renderer/claim',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:'{}',
+    });
+    const pullTimestamp = String(Math.floor(Date.parse(now)/1000));
+    const pullNonce = `d1_pull_${suffix.replace(/-/g,'')}`;
+    const pullKey = await crypto.subtle.importKey('raw',new TextEncoder().encode(pullSecret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+    const pullPayload = await rendererCallbackSigningPayload(pullRequest,pullTimestamp,pullNonce);
+    const pullSignature = Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',pullKey,new TextEncoder().encode(pullPayload))),byte=>byte.toString(16).padStart(2,'0')).join('');
+    const signedPullRequest = new Request(pullRequest.url,{method:'POST',body:'{}',headers:{
+      'Content-Type':'application/json','X-Render-Timestamp':pullTimestamp,
+      'X-Render-Nonce':pullNonce,'X-Render-Signature':pullSignature,
+    }});
+    let signedSourceKey = '', signedOutputKey = '', signedOutputType = '';
+    const pullResult = await handleTrustedRendererJobClaim(signedPullRequest,pullSecret,pullStore,
+      async key=>{signedSourceKey=key;return 'https://r2.test/short-lived-source';},
+      async (key,type)=>{signedOutputKey=key;signedOutputType=type;return {url:'https://r2.test/short-lived-output',headers:{'Content-Type':type}};},
+      new Date(now));
+    const pullJob = pullResult.body.job as {id:string;leaseToken:string;sourceVideo: {url:string;expiresInSeconds:number};outputUpload:{url:string;expiresInSeconds:number;headers:Record<string,string>}};
+    const pullRow = await db.prepare('SELECT "status","attempts" FROM "PropertyReelRenderJob" WHERE "id"=?')
+      .bind(pullJob?.id).first<{status:string;attempts:number}>();
+    checks.realD1AuthenticatedRendererPullClaimsJobAndSignsScopedUrls = pullQueued.status===202 && pullResult.status===200 &&
+      pullRow?.status==='PROCESSING' && pullRow.attempts===1 &&
+      signedSourceKey===`properties/${propertyId}/original-videos/${suffix}.mp4` &&
+      signedOutputKey===`properties/${propertyId}/generated-reels/${pullJob?.id}-1.mp4` && signedOutputType==='video/mp4' &&
+      pullJob?.sourceVideo.expiresInSeconds===300 && pullJob?.outputUpload.expiresInSeconds===300 &&
+      pullJob?.outputUpload.headers['Content-Type']==='video/mp4' &&
+      !Object.hasOwn(pullJob as object,'outputObjectKey');
+
     // Exercise the real callback handler against the isolated D1 repository,
     // including HMAC verification and R2 HEAD metadata validation.
     await db.prepare('UPDATE "SocialMarketingConsent" SET "approved"=1,"revokedAt"=NULL,"consentVersion"=? WHERE "propertyId"=?')
