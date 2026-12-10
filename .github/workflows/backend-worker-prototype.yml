@@ -1280,6 +1280,18 @@ jobs:
           grep -q '"excludesOwnerViews":true' /tmp/record-property-view-route.json
           grep -q '"excludesAdminViews":true' /tmp/record-property-view-route.json
           grep -q '"hidesUnavailableProperty":true' /tmp/record-property-view-route.json
+          youtube_credential_d1_repo_status=$(curl --silent --show-error --output /tmp/youtube-oauth-credential-d1-repository.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-credential-d1-repository-test)
+          cat /tmp/youtube-oauth-credential-d1-repository.json
+          test "$youtube_credential_d1_repo_status" = "200"
+          grep -q '"status":"ok"' /tmp/youtube-oauth-credential-d1-repository.json
+          grep -q '"rotationUsesOldEnvelopeCompareAndSet":true' /tmp/youtube-oauth-credential-d1-repository.json
+          grep -q '"revocationClearsIvAndCiphertextAtomically":true' /tmp/youtube-oauth-credential-d1-repository.json
+          youtube_credential_d1_integration_status=$(curl --silent --show-error --output /tmp/youtube-oauth-credential-d1-integration.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-credential-d1-integration-test)
+          cat /tmp/youtube-oauth-credential-d1-integration.json
+          test "$youtube_credential_d1_integration_status" = "200"
+          grep -q '"status":"ok"' /tmp/youtube-oauth-credential-d1-integration.json
+          grep -q '"staleRotationCannotOverwriteNewEnvelope":true' /tmp/youtube-oauth-credential-d1-integration.json
+          grep -q '"revokedRowHasNoEncryptedMaterial":true' /tmp/youtube-oauth-credential-d1-integration.json
           youtube_publication_d1_status=$(curl --silent --show-error --output /tmp/youtube-publication-d1-store.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-publication-d1-store-test)
           cat /tmp/youtube-publication-d1-store.json
           test "$youtube_publication_d1_status" = "200"
@@ -1452,6 +1464,8 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-status-client-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-token-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-vault-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-d1-repository-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-d1-integration-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/nearby-properties-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/record-property-view-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/property-visit-lifecycle-route-test)" = "404"
