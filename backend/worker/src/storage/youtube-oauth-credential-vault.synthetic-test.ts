@@ -30,7 +30,7 @@ export async function runYoutubeOAuthCredentialVaultSyntheticTests(): Promise<Re
     () => decryptYoutubeRefreshToken({ accountId: input.accountId, rawKey: key, envelope: { ...envelope, ciphertext: envelope.ciphertext.slice(0, -4) + 'AAAA' } }),
     () => encryptYoutubeRefreshToken({ ...input, rawKey: new Uint8Array(16) }),
     () => encryptYoutubeRefreshToken({ ...input, accountId: '' }),
-    () => encryptYoutubeRefreshToken({ ...input, refreshToken: 'bad\\ntoken' }),
+    () => encryptYoutubeRefreshToken({ ...input, refreshToken: 'bad\ntoken' }),
   ];
   for (const reject of rejects) {
     let rejected = false;
