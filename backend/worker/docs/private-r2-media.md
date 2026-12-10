@@ -281,3 +281,16 @@ Migration `0031_create_youtube_oauth_credentials.sql` and the matching Prisma mo
 - Owner deletion cascades the credential row. Owner-level access checks and OAuth channel ownership verification must still be enforced by any future route before reading or mutating a row.
 - The migration is a schema change only. There is no OAuth callback, credential write/read API, token refresh route, automatic key lookup, or production D1 migration enabled.
 - A future repository must use conditional SQL updates for rotation and revocation, and must never return IV/ciphertext to owner-facing APIs. Revocation must clear ciphertext atomically; external Google token revocation is a separate provider operation and must not be falsely reported as successful if it fails.
+
+
+### YouTube OAuth D1 repository lifecycle
+
+The internal `youtube-oauth-credential.d1-repository.ts` repository stores only versioned AES-GCM envelopes. It does not perform OAuth, resolve encryption keys, decrypt tokens, or expose credentials through owner-facing routes.
+
+- Insert requires a valid owner, channel ID and encrypted envelope. The database's unique channel constraint prevents duplicate channel ownership.
+- Active reads require both credential ID and owner ID and exclude revoked or incomplete records.
+- Rotation is a compare-and-set update over credential ID, owner ID, current key version, IV and ciphertext. A stale worker cannot overwrite a newer envelope.
+- Revocation uses the same compare-and-set predicates and atomically sets REVOKED while clearing IV and ciphertext. It preserves the key version and revocation timestamp as non-secret audit metadata.
+- Refresh timestamp updates are owner- and key-version-scoped.
+- Synthetic tests cover SQL predicates and conflict handling; isolated local D1 integration tests cover real inserts, owner isolation, rotation races and revocation cleanup.
+- The repository is not wired to public routes or scheduled publishing. External Google token revocation is not implemented; local revocation must not be represented as provider-side revocation.
