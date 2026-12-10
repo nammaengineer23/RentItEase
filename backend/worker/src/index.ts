@@ -34,6 +34,7 @@ import { runYoutubeOAuthTokenSyntheticTests } from './storage/youtube-oauth-toke
 import { runYoutubeOAuthCredentialVaultSyntheticTests } from './storage/youtube-oauth-credential-vault.synthetic-test';
 import { runYoutubeOAuthCredentialD1RepositorySyntheticTests } from './storage/youtube-oauth-credential.d1-repository.synthetic-test';
 import { runYoutubeOAuthCredentialD1IntegrationTests } from './storage/youtube-oauth-credential.d1.integration-test';
+import { runYoutubeOAuthKeyringSyntheticTests } from './storage/youtube-oauth-keyring.synthetic-test';
 import { runPrivateOriginalVideoSyntheticTests } from './storage/private-original-video-route.synthetic-test';
 import { runPrivatePropertyMediaSyntheticTests } from './storage/private-property-media-route.synthetic-test';
 import { runPublicPropertyMediaSyntheticTests } from './storage/public-property-media-route.synthetic-test';
@@ -198,6 +199,9 @@ interface WorkerEnv {
   R2_SECRET_ACCESS_KEY?: string;
   // Configure only as a Worker secret after the trusted Remotion service is provisioned.
   REMOTION_CALLBACK_SECRET?: string;
+  // Versioned AES-256 keyring JSON is a Worker secret; active version is a non-secret variable.
+  YOUTUBE_OAUTH_ENCRYPTION_KEYRING?: string;
+  YOUTUBE_OAUTH_ACTIVE_KEY_VERSION?: string;
   R2_MEDIA_BUCKET?: { head(key: string): Promise<{ size: number; httpMetadata?: { contentType?: string } } | null> };
   // Diagnostic and synthetic routes are disabled unless explicitly enabled for local CI.
   PROTOTYPE_TEST_MODE?: string;
@@ -590,6 +594,17 @@ app.post('/db/youtube-oauth-credential-vault-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-oauth-credential-vault', ...checks }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'failed', test: 'youtube-oauth-credential-vault', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
+  }
+});
+
+app.post('/db/youtube-oauth-keyring-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runYoutubeOAuthKeyringSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-oauth-keyring', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'youtube-oauth-keyring', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
   }
 });
 
