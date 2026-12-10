@@ -211,3 +211,36 @@ The authenticated renderer claim response now includes both sides of the private
 - The callback still independently performs R2 HEAD and verifies actual size and content type before the D1 lease completion.
 
 A signed PUT URL is a short-lived bearer capability and does not impose a reliable maximum upload size. The callback rejects output above 500 MiB, but the trusted renderer must enforce that bound before upload; stronger pre-upload enforcement requires a constrained upload gateway or multipart policy. R2 credentials, renderer provisioning, and live transfer tests remain pending.
+
+
+## YouTube OAuth access-token refresh boundary
+
+The Worker now includes a server-side refresh-token exchange client in
+`src/storage/youtube-oauth-token.ts`. It posts the OAuth refresh grant to
+Google's `https://oauth2.googleapis.com/token` endpoint and validates the
+returned Bearer access token and expiry before returning them to its caller.
+Provider error bodies are deliberately discarded so credentials or provider
+diagnostics cannot leak through thrown errors.
+
+The refresh client accepts credentials only as explicit server-side inputs.
+When integrated into a real workflow, the client ID, client secret, and
+refresh token must be supplied from Worker secrets or a dedicated encrypted
+credential store; they must never be accepted from a mobile/browser request,
+written to logs, or returned in API responses. The refresh token is not
+included in the result type. The access token is short-lived and should remain
+inside the Worker invocation that needs to call YouTube Data API.
+
+Synthetic coverage is wired to the prototype-only
+`POST /db/youtube-oauth-token-test` diagnostic. CI asserts the diagnostic
+returns 404 in normal mode and validates the successful mocked token exchange,
+refresh-grant request shape, expiry/type checks, invalid credential rejection,
+and safe handling of provider errors. Tests use an injected fetcher and do not
+contact Google or require live credentials.
+
+This is a client primitive, not an enabled OAuth integration. Still pending:
+OAuth consent and least-privilege scope review; secure refresh-token onboarding,
+storage, rotation, and revocation; admin authorization and account ownership;
+access-token caching/refresh concurrency; YouTube upload and status workflow
+integration; provider quota/retry handling; and end-to-end tests using a
+controlled test channel. No OAuth secrets, callback URLs, publishing route,
+or live YouTube account have been configured by this change.
