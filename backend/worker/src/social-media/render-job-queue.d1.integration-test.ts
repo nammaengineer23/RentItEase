@@ -1,4 +1,6 @@
 import { createReelRenderJobD1Store, createReelRenderJobClaimD1Store, createReelRenderJobCompletionD1Store, enqueueOwnerReelRenderJob, claimNextEligibleReelRenderJob, completeLeasedReelRenderJob, failLeasedReelRenderJob, type RenderJobD1Database } from './render-job-queue';
+import { rendererCallbackSigningPayload } from './renderer-callback-auth';
+import { handleTrustedRendererCallback } from './renderer-callback-route';
 
 export async function runReelRenderJobQueueD1IntegrationTests(db: RenderJobD1Database): Promise<Record<string, boolean>> {
   const suffix = crypto.randomUUID();
@@ -145,6 +147,47 @@ export async function runReelRenderJobQueueD1IntegrationTests(db: RenderJobD1Dat
     await db.prepare('UPDATE "SocialMarketingConsent" SET "approved"=1,"revokedAt"=NULL,"consentVersion"=? WHERE "propertyId"=?').bind('0.9',propertyId).run();
     const stale = await enqueueOwnerReelRenderJob(principal,{propertyId,sourceVideoAssetId:videoId,idempotencyKey:`stale-key-${suffix}`},store,new Date(now));
     checks.realD1StaleConsentVersionBlocksNewJob = stale.status === 409;
+    // Exercise the real callback handler against the isolated D1 repository,
+    // including HMAC verification and R2 HEAD metadata validation.
+    await db.prepare('UPDATE "SocialMarketingConsent" SET "approved"=1,"revokedAt"=NULL,"consentVersion"=? WHERE "propertyId"=?')
+      .bind('1.0',propertyId).run();
+    const callbackQueued = await enqueueOwnerReelRenderJob(principal,{
+      propertyId,sourceVideoAssetId:videoId,idempotencyKey:`callback-key-${suffix}`,
+    },store,new Date(now));
+    const callbackClaim = await claimNextEligibleReelRenderJob(claimStore,new Date(now));
+    const callbackJob = callbackClaim.body.job as {id:string;leaseToken:string;attempts:number};
+    const callbackSecret = 'local-d1-renderer-callback-secret-more-than-32-bytes';
+    const callbackBody = {jobId:callbackJob.id,leaseToken:callbackJob.leaseToken,outcome:'SUCCEEDED'};
+    const callbackRequest = new Request('https://worker.test/internal/renderer/callback',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(callbackBody),
+    });
+    const callbackTimestamp = String(Math.floor(Date.parse(now)/1000));
+    const callbackNonce = `d1_callback_${suffix.replace(/-/g,'')}`;
+    const callbackKey = await crypto.subtle.importKey('raw',new TextEncoder().encode(callbackSecret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+    const callbackPayload = await rendererCallbackSigningPayload(callbackRequest,callbackTimestamp,callbackNonce);
+    const callbackSignature = Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',callbackKey,new TextEncoder().encode(callbackPayload))),byte=>byte.toString(16).padStart(2,'0')).join('');
+    const signedCallbackRequest = new Request(callbackRequest.url,{
+      method:'POST',body:JSON.stringify(callbackBody),headers:{
+        'Content-Type':'application/json','X-Render-Timestamp':callbackTimestamp,
+        'X-Render-Nonce':callbackNonce,'X-Render-Signature':callbackSignature,
+      },
+    });
+    const callbackStore = {
+      ...completionStore,
+      findLeasedJob: async (jobId:string,leaseToken:string,at:string) =>
+        db.prepare('SELECT "propertyId","attempts" FROM "PropertyReelRenderJob" WHERE "id"=? AND "leaseToken"=? AND "status"=\'PROCESSING\' AND "leaseExpiresAt">?')
+          .bind(jobId,leaseToken,at).first<{propertyId:string;attempts:number}>(),
+    };
+    const callbackResult = await handleTrustedRendererCallback(signedCallbackRequest,callbackSecret,callbackStore,{
+      head:async key=>key===`properties/${propertyId}/generated-reels/${callbackJob.id}-${callbackJob.attempts}.mp4`
+        ? {size:8192,httpMetadata:{contentType:'video/mp4'}} : null,
+    },new Date(now));
+    const callbackPersisted = await db.prepare('SELECT j."status",r."objectKey",r."byteSize" FROM "PropertyReelRenderJob" j LEFT JOIN "PropertyGeneratedReel" r ON r."id"=j."outputGeneratedReelId" WHERE j."id"=?')
+      .bind(callbackJob.id).first<{status:string;objectKey:string|null;byteSize:number|null}>();
+    checks.realD1SignedRendererCallbackVerifiesR2AndCompletesJob = callbackQueued.status===202 && callbackClaim.status===200 &&
+      callbackResult.status===200 && callbackPersisted?.status==='COMPLETED' &&
+      callbackPersisted.objectKey===`properties/${propertyId}/generated-reels/${callbackJob.id}-${callbackJob.attempts}.mp4` && callbackPersisted.byteSize===8192;
+
     const wrongVideo = await enqueueOwnerReelRenderJob(principal,{propertyId,sourceVideoAssetId:'not-owned-video',idempotencyKey:`missing-video-${suffix}`},store,new Date(now));
     checks.realD1UnknownSourceVideoRejected = wrongVideo.status === 409;
     checks.syntheticFixturesOnly = true;
