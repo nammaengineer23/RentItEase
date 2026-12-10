@@ -15,7 +15,8 @@ export async function runPushDevicesSyntheticTests(): Promise<Record<string, boo
     },
   };
   const app = new Hono<{ Variables: { applicationUser: typeof a } }>();
-  app.onError(apiErrorHandler);
+  const handlerErrors: string[] = [];
+  app.onError((error, context) => { handlerErrors.push(error.message); return apiErrorHandler(error, context); });
   app.use('*', async (c, next) => { c.set('applicationUser', c.req.header('x-user') === 'b' ? b : a); await next(); });
   app.post('/register', createRegisterPushDeviceHandler(store));
   app.delete('/unregister', createUnregisterPushDeviceHandler(store));
@@ -34,9 +35,8 @@ export async function runPushDevicesSyntheticTests(): Promise<Record<string, boo
     existingTokenOwnershipMatchesCanonicalUpsert: transfer.status === 200 && devices.get('fcm-token-1')?.userId === b.id && devices.get('fcm-token-1')?.platform === 'ios',
     priorOwnerCannotUnregisterTransferredToken: wrongOwnerUnregister.status === 200 && remainsWithNewOwner,
     currentOwnerCanUnregisterDevice: unregister.status === 200 && !devices.has('fcm-token-1'),
+    noUnexpectedHandlerErrors: handlerErrors.length === 0,
   };
-  if (Object.values(checks).some((value) => value !== true)) {
-    throw new Error(`Push device synthetic test failed: ${JSON.stringify(checks)}; statuses=${JSON.stringify({ register: register.status, unknown: unknown.status, invalid: invalid.status, transfer: transfer.status, wrongOwnerUnregister: wrongOwnerUnregister.status, unregister: unregister.status })}`);
-  }
+  console.log(`Push device synthetic diagnostics: ${JSON.stringify({ checks, handlerErrors, statuses: { register: register.status, unknown: unknown.status, invalid: invalid.status, transfer: transfer.status, wrongOwnerUnregister: wrongOwnerUnregister.status, unregister: unregister.status } })}`);
   return checks;
 }
