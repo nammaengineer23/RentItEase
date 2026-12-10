@@ -23,11 +23,11 @@ function decodeBase64(value: string): Uint8Array {
 }
 
 function validateContext(accountId: string, keyVersion: string, token?: string): void {
-  if (!accountId || accountId.length > 256 || /[\\r\\n]/.test(accountId) ||
+  if (!accountId || accountId.length > 256 || /[\r\n]/.test(accountId) ||
       !keyVersion || keyVersion.length > 64 || !/^[A-Za-z0-9._-]+$/.test(keyVersion)) {
     throw new Error('A valid YouTube account and encryption key version are required.');
   }
-  if (token !== undefined && (!token || token.length > MAX_TOKEN_LENGTH || /[\\r\\n]/.test(token))) {
+  if (token !== undefined && (!token || token.length > MAX_TOKEN_LENGTH || /[\r\n]/.test(token))) {
     throw new Error('A valid YouTube refresh token is required.');
   }
 }
