@@ -26,6 +26,14 @@ export async function runYoutubeOAuthCredentialD1IntegrationTests(db: YoutubeOAu
     checks.ownerCanReadActiveEnvelope = ownerRead?.ownerId === ownerId &&
       ownerRead.keyVersion === firstEnvelope.keyVersion && ownerRead.ciphertext === firstEnvelope.ciphertext;
     checks.otherOwnerCannotReadEnvelope = await repo.findActiveForOwner({ id: credentialId, ownerId: otherOwnerId }) === null;
+    checks.refreshTimestampUsesOwnerAndEnvelopeCompareAndSet = await repo.markRefreshed({
+      id: credentialId, ownerId, expectedKeyVersion: firstEnvelope.keyVersion,
+      expectedIv: firstEnvelope.iv, expectedCiphertext: firstEnvelope.ciphertext, now: rotatedAt,
+    });
+    checks.staleRefreshCannotMarkNewEnvelope = !(await repo.markRefreshed({
+      id: credentialId, ownerId, expectedKeyVersion: firstEnvelope.keyVersion,
+      expectedIv: 'stale-iv', expectedCiphertext: firstEnvelope.ciphertext, now: revokedAt,
+    }));
     const ownerMetadata = await repo.listActiveMetadataForOwner({ ownerId, limit: 50 });
     checks.ownerCanListSafeConnectionMetadata = ownerMetadata.length === 1 &&
       ownerMetadata[0].id === credentialId &&
