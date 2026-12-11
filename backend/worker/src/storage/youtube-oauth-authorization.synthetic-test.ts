@@ -14,7 +14,7 @@ export async function runYoutubeOAuthAuthorizationSyntheticTests(): Promise<Reco
   const params = url.searchParams;
   const expectedChallenge = btoa(String.fromCharCode(...new Uint8Array(
     await crypto.subtle.digest('SHA-256', new TextEncoder().encode(request.codeVerifier)),
-  ))).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  ))).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
   const checks: Record<string, boolean> = {
     usesGoogleAuthorizationEndpoint: url.origin === 'https://accounts.google.com' && url.pathname === '/o/oauth2/v2/auth',
     requestsOnlyRequiredYoutubeScopes: params.get('scope') === [
