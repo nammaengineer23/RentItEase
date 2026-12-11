@@ -1298,6 +1298,8 @@ jobs:
           grep -q '"status":"ok"' /tmp/youtube-oauth-credential-d1-integration.json
           grep -q '"staleRotationCannotOverwriteNewEnvelope":true' /tmp/youtube-oauth-credential-d1-integration.json
           grep -q '"revokedRowHasNoEncryptedMaterial":true' /tmp/youtube-oauth-credential-d1-integration.json
+          grep -q '"refreshTimestampUsesOwnerAndEnvelopeCompareAndSet":true' /tmp/youtube-oauth-credential-d1-integration.json
+          grep -q '"staleRefreshCannotMarkNewEnvelope":true' /tmp/youtube-oauth-credential-d1-integration.json
           grep -q '"ownerCanListSafeConnectionMetadata":true' /tmp/youtube-oauth-credential-d1-integration.json
           grep -q '"otherOwnerCannotListConnectionMetadata":true' /tmp/youtube-oauth-credential-d1-integration.json
           grep -q '"revokedCredentialAbsentFromSafeMetadata":true' /tmp/youtube-oauth-credential-d1-integration.json
