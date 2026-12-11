@@ -315,3 +315,15 @@ The resolver strictly validates JSON shape, version syntax, base64 encoding and 
 `rotateStoredYoutubeOAuthCredential` accepts a credential row that was already loaded with the owner-scoped active lookup. It resolves the stored key version and configured active version, decrypts using the credential row ID as AES-GCM additional authenticated data, re-encrypts under the active version, verifies the new envelope, and persists it through the repository's compare-and-set predicate over credential ID, owner ID, old key version, IV and ciphertext. A concurrent rotation returns a conflict instead of overwriting newer data. Per-call key byte copies are zeroed in a `finally` block.
 
 The synthetic tests cover keyring parsing, unknown/malformed keys, successful re-encryption and verification, already-current credentials, and stale-write conflicts. CI also verifies the diagnostic route is 404 when prototype test mode is disabled. No real keyring secret is configured in this repository, and no production credential rows have been migrated.
+
+### Owner-scoped YouTube OAuth credential rotation orchestration
+
+`storage/youtube-oauth-credential-rotation-orchestrator.ts` now composes the D1 repository, Worker-secret keyring and compare-and-set rotation service:
+
+- The caller must supply the credential ID and canonical owner ID from trusted server-side authentication context. The orchestrator loads the record with the repository's `(credentialId, ownerId, ACTIVE)` predicate before constructing a keyring or attempting decryption.
+- Missing keyring or active-version configuration fails closed. A credential not owned by that owner is indistinguishable from a missing credential (`not_found`).
+- The keyring is always destroyed in a `finally` block, including rotation failures and CAS conflicts. The lower-level rotation service also zeroes each resolved key copy.
+- The orchestrator returns only a bounded outcome (`rotated`, `already_current`, `conflict`, `not_found`); it never returns the encrypted envelope, plaintext refresh token, key bytes, or provider tokens.
+- An isolated local-D1 integration test seeds a synthetic encrypted credential, verifies cross-owner rotation is denied, rotates under the active key, decrypts only inside the test to verify token preservation, verifies repeat rotation is a no-op, and checks missing configuration fails closed. CI also asserts its diagnostic endpoint returns 404 when prototype test mode is disabled.
+
+This remains internal orchestration plus a CI-only diagnostic. It is not exposed as an authenticated production API, does not perform Google token refresh or revocation, and does not provision secrets or rotate real account credentials. A production route must derive owner identity from verified auth middleware, add audit/rate-limit policy, and be reviewed separately before enablement.
