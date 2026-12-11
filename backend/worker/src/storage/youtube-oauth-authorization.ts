@@ -7,7 +7,7 @@ const YOUTUBE_SCOPES = [
 function base64Url(bytes: Uint8Array): string {
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  return btoa(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
 
 function validRedirectUri(value: string): boolean {
@@ -31,7 +31,7 @@ export async function createYoutubeOAuthAuthorizationRequest(input: {
   randomBytes?: (length: number) => Uint8Array;
   digest?: (data: Uint8Array) => Promise<ArrayBuffer>;
 }): Promise<{ authorizationUrl: string; state: string; codeVerifier: string }> {
-  if (!input.clientId || input.clientId.length > 512 || /[\\r\\n]/.test(input.clientId) ||
+  if (!input.clientId || input.clientId.length > 512 || /[\r\n]/.test(input.clientId) ||
       !validRedirectUri(input.redirectUri)) {
     throw new Error('Valid YouTube OAuth client and HTTPS redirect configuration are required.');
   }
