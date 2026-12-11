@@ -1,6 +1,7 @@
 import { createYoutubeOAuthCredentialD1Repository, type YoutubeOAuthCredentialD1Database } from './youtube-oauth-credential.d1-repository';
 import { rotateStoredYoutubeOAuthCredential } from './youtube-oauth-credential-rotation-service';
 import { createYoutubeOAuthKeyring } from './youtube-oauth-keyring';
+import { recordYoutubeOAuthAuditEvent } from './youtube-oauth-audit-writer';
 
 export type YoutubeOAuthCredentialRotationOutcome =
   | 'rotated' | 'already_current' | 'conflict' | 'not_found';
@@ -29,12 +30,17 @@ export async function rotateOwnerYoutubeOAuthCredential(input: {
 
   const keyring = createYoutubeOAuthKeyring(input.keyringSecret, input.activeKeyVersion);
   try {
-    return await rotateStoredYoutubeOAuthCredential({
-      credential,
-      keyring,
-      repository,
-      now: input.now,
+    const result = await rotateStoredYoutubeOAuthCredential({
+      credential, keyring, repository, now: input.now,
     });
+    if (result !== 'already_current') {
+      await recordYoutubeOAuthAuditEvent({
+        db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
+        eventType: result === 'rotated' ? 'ROTATED' : 'ROTATION_CONFLICT',
+        outcome: result === 'rotated' ? 'SUCCESS' : 'CONFLICT', createdAt: input.now,
+      });
+    }
+    return result;
   } finally {
     keyring.destroy();
   }
