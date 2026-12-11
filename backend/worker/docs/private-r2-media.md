@@ -338,3 +338,14 @@ This remains internal orchestration plus a CI-only diagnostic. It is not exposed
 - The isolated-D1 integration test verifies cross-owner denial, encrypted-material clearing, and repeat-revocation behavior. The prototype CI diagnostic is asserted to return 404 when prototype test mode is off.
 
 This is local credential revocation only. It does not call Google's remote token-revocation endpoint, and it must not be described as revoking an already-issued Google access token. A future user-facing disconnect flow should perform remote revocation with server-held credentials under an explicit user action, then apply this local tombstone even if remote revocation fails, while recording a safe audit event.
+
+### Google OAuth remote revocation client (provider primitive only)
+
+`storage/youtube-oauth-remote-revocation.ts` adds a narrowly scoped client for Google's documented OAuth revocation endpoint:
+
+- Sends the refresh token as form-encoded `token` to `https://oauth2.googleapis.com/revoke`; it never places the token in a URL or query string.
+- Treats HTTP 200 as confirmed and other HTTP statuses as rejected. Provider response bodies are never read or returned.
+- Network failures become a generic error without exposing the original fetch exception. Invalid or newline-containing tokens are rejected before network access.
+- Synthetic CI tests inject a fake fetcher; no Google endpoint is contacted and no real token is used. The diagnostic is prototype-mode-only and CI asserts 404 in normal mode.
+
+This is not yet wired to a public disconnect route or to the D1 revocation orchestrator. Do not claim that a credential has been remotely revoked merely because the local tombstone succeeds. The future disconnect flow must derive owner identity from verified auth, decrypt only the selected owner's refresh token, attempt remote revocation, then always apply the local tombstone to prevent future reuse. It should report remote confirmation separately from local disconnection, and must never return tokens or provider response bodies.
