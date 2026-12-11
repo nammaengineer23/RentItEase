@@ -1609,7 +1609,7 @@ jobs:
           grep -q '"status":"ok"' /tmp/youtube-oauth-token.json
           grep -q '"usesGoogleOAuthTokenEndpoint":true' /tmp/youtube-oauth-token.json
           grep -q '"usesServerSideRefreshGrant":true' /tmp/youtube-oauth-token.json
-          grep -q '"doesNotExposeRefreshTokenInResult":true' /tmp/youtube-oauth-token.json
+          grep -q '"providerRotatedRefreshTokenAvailableOnlyToInternalService":true' /tmp/youtube-oauth-token.json
           grep -q '"validatesBearerTokenAndExpiry":true' /tmp/youtube-oauth-token.json
           grep -q '"rejectsInvalidCredentialsAndProviderResponses":true' /tmp/youtube-oauth-token.json
           grep -q '"doesNotLeakProviderErrorBodies":true' /tmp/youtube-oauth-token.json
