@@ -327,3 +327,14 @@ The synthetic tests cover keyring parsing, unknown/malformed keys, successful re
 - An isolated local-D1 integration test seeds a synthetic encrypted credential, verifies cross-owner rotation is denied, rotates under the active key, decrypts only inside the test to verify token preservation, verifies repeat rotation is a no-op, and checks missing configuration fails closed. CI also asserts its diagnostic endpoint returns 404 when prototype test mode is disabled.
 
 This remains internal orchestration plus a CI-only diagnostic. It is not exposed as an authenticated production API, does not perform Google token refresh or revocation, and does not provision secrets or rotate real account credentials. A production route must derive owner identity from verified auth middleware, add audit/rate-limit policy, and be reviewed separately before enablement.
+
+### Owner-scoped YouTube OAuth credential revocation
+
+`storage/youtube-oauth-credential-revocation-orchestrator.ts` provides the local credential disconnect primitive:
+
+- It first loads an ACTIVE credential by both credential ID and owner ID; a different owner's record returns `not_found`.
+- It performs the repository's conditional D1 update against the current key version, IV, and ciphertext, setting status to `REVOKED` and clearing IV/ciphertext atomically.
+- Repeated revocation is non-disclosing (`not_found`); a concurrent update returns `conflict` rather than silently overwriting it.
+- The isolated-D1 integration test verifies cross-owner denial, encrypted-material clearing, and repeat-revocation behavior. The prototype CI diagnostic is asserted to return 404 when prototype test mode is off.
+
+This is local credential revocation only. It does not call Google's remote token-revocation endpoint, and it must not be described as revoking an already-issued Google access token. A future user-facing disconnect flow should perform remote revocation with server-held credentials under an explicit user action, then apply this local tombstone even if remote revocation fails, while recording a safe audit event.
