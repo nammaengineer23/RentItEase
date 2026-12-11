@@ -1,4 +1,8 @@
 import { refreshYoutubeAccessToken } from './youtube-oauth-token';
+import { encryptYoutubeRefreshToken, decryptYoutubeRefreshToken } from './youtube-oauth-credential-vault';
+import { createYoutubeOAuthKeyring } from './youtube-oauth-keyring';
+import { refreshStoredYoutubeOAuthCredential } from './youtube-oauth-credential-refresh-service';
+import type { StoredYoutubeOAuthCredential } from './youtube-oauth-credential.d1-repository';
 
 export async function runYoutubeOAuthTokenSyntheticTests(): Promise<Record<string, boolean>> {
   let requestedUrl = '';
@@ -46,12 +50,79 @@ export async function runYoutubeOAuthTokenSyntheticTests(): Promise<Record<strin
     if (!rejected) throw new Error('YouTube OAuth refresh accepted invalid credentials or provider data.');
   }
 
+  const oldKey = crypto.getRandomValues(new Uint8Array(32));
+  const newKey = crypto.getRandomValues(new Uint8Array(32));
+  const encode = (bytes: Uint8Array) => {
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary);
+  };
+  const keyringSecret = JSON.stringify({ old: encode(oldKey), active: encode(newKey) });
+  const keyring = createYoutubeOAuthKeyring(keyringSecret, 'active');
+  const credentialId = 'synthetic-refresh-credential';
+  const now = new Date().toISOString();
+  const envelope = await encryptYoutubeRefreshToken({
+    accountId: credentialId, keyVersion: 'old', rawKey: oldKey,
+    refreshToken: 'synthetic-original-refresh-token',
+  });
+  const credential: StoredYoutubeOAuthCredential = {
+    id: credentialId, ownerId: 'synthetic-owner', youtubeChannelId: 'UC-synthetic',
+    channelTitle: 'Synthetic', envelopeVersion: 1, keyVersion: envelope.keyVersion,
+    iv: envelope.iv, ciphertext: envelope.ciphertext, status: 'ACTIVE',
+    connectedAt: now, lastRefreshedAt: null, revokedAt: null, updatedAt: now,
+  };
+  let markInput: Record<string, unknown> | undefined;
+  let replaceInput: Record<string, unknown> | undefined;
+  const repository = {
+    markRefreshed: async (input: Record<string, unknown>) => { markInput = input; return true; },
+    replaceEnvelope: async (input: Record<string, unknown>) => { replaceInput = input; return true; },
+  };
+  const noRotation = await refreshStoredYoutubeOAuthCredential({
+    credential, keyring, repository,
+    clientId: 'server-client', clientSecret: 'server-secret', now,
+    refresh: async ({ refreshToken }) => {
+      if (refreshToken !== 'synthetic-original-refresh-token') throw new Error('Wrong stored refresh token.');
+      return { accessToken: 'synthetic-access-token', expiresIn: 3600, tokenType: 'Bearer' };
+    },
+  });
+  const refreshWithoutRotationIsRecorded = noRotation.status === 'refreshed' &&
+    noRotation.accessToken === 'synthetic-access-token' && noRotation.expiresIn === 3600 &&
+    markInput?.expectedIv === envelope.iv && markInput?.expectedCiphertext === envelope.ciphertext &&
+    replaceInput === undefined && !('refreshToken' in noRotation);
+  const rotated = await refreshStoredYoutubeOAuthCredential({
+    credential, keyring, repository,
+    clientId: 'server-client', clientSecret: 'server-secret', now,
+    refresh: async () => ({
+      accessToken: 'synthetic-access-token-2', expiresIn: 3600,
+      tokenType: 'Bearer', rotatedRefreshToken: 'synthetic-rotated-refresh-token',
+    }),
+  });
+  const persistedEnvelope = replaceInput?.nextEnvelope as typeof envelope | undefined;
+  const verifyKey = keyring.resolve('active');
+  let rotatedTokenPreserved = false;
+  if (persistedEnvelope) {
+    rotatedTokenPreserved = await decryptYoutubeRefreshToken({
+      accountId: credentialId, rawKey: verifyKey, envelope: persistedEnvelope,
+    }) === 'synthetic-rotated-refresh-token';
+  }
+  verifyKey.fill(0);
+  const rotatedRefreshTokenIsEncryptedBeforeSuccess = rotated.status === 'refreshed' &&
+    replaceInput?.expectedCiphertext === envelope.ciphertext &&
+    persistedEnvelope?.keyVersion === 'active' && rotatedTokenPreserved &&
+    !('rotatedRefreshToken' in rotated);
+  keyring.destroy();
+  oldKey.fill(0);
+  newKey.fill(0);
+  if (!refreshWithoutRotationIsRecorded || !rotatedRefreshTokenIsEncryptedBeforeSuccess) {
+    throw new Error('Owner-scoped YouTube refresh persistence checks failed.');
+  }
+
   return {
     usesGoogleOAuthTokenEndpoint: true,
     usesServerSideRefreshGrant: true,
     doesNotExposeRefreshTokenInResult: true,
     validatesBearerTokenAndExpiry: true,
     rejectsInvalidCredentialsAndProviderResponses: true,
-    doesNotLeakProviderErrorBodies: true,
+    doesNotLeakProviderErrorBodies: true,\n    refreshWithoutRotationIsRecorded,\n    rotatedRefreshTokenIsEncryptedBeforeSuccess,
   };
 }
