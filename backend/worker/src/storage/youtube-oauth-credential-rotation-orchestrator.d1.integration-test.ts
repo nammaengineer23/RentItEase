@@ -75,6 +75,11 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
     }
     checks.missingKeyringFailsClosed = missingConfigurationRejected;
 
+    const auditRows = await db.prepare('SELECT "eventType","outcome" FROM "YouTubeOAuthAuditEvent" WHERE "ownerId"=?')
+      .bind(ownerId).all<{eventType:string;outcome:string}>();
+    checks.successfulRotationIsAudited = (auditRows.results ?? []).filter((row) =>
+      row.eventType === 'ROTATED' && row.outcome === 'SUCCESS').length === 1;
+
     if (Object.values(checks).some((value) => value !== true)) {
       throw new Error(`YouTube credential rotation orchestration checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => key).join(', ')}`);
     }
