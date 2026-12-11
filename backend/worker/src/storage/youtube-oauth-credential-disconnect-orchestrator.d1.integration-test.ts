@@ -1,0 +1,84 @@
+import { encryptYoutubeRefreshToken } from './youtube-oauth-credential-vault';
+import { disconnectOwnerYoutubeOAuthCredential } from './youtube-oauth-credential-disconnect-orchestrator';
+import type { YoutubeOAuthCredentialD1Database } from './youtube-oauth-credential.d1-repository';
+
+function encodeBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+export async function runYoutubeOAuthCredentialDisconnectD1Tests(
+  db: YoutubeOAuthCredentialD1Database,
+): Promise<Record<string, boolean>> {
+  const suffix = crypto.randomUUID();
+  const ownerId = `yt-disconnect-owner-${suffix}`;
+  const otherOwnerId = `yt-disconnect-other-${suffix}`;
+  const confirmedId = `yt-disconnect-confirmed-${suffix}`;
+  const unavailableId = `yt-disconnect-unavailable-${suffix}`;
+  const now = new Date().toISOString();
+  const rawKey = crypto.getRandomValues(new Uint8Array(32));
+  const keyringSecret = JSON.stringify({ 'test-key': encodeBase64(rawKey) });
+  const checks: Record<string, boolean> = {};
+  try {
+    for (const [id, label] of [[ownerId, 'Disconnect owner'], [otherOwnerId, 'Disconnect other owner']] as const) {
+      const inserted = await db.prepare('INSERT INTO "User" ("id","fullName","email","updatedAt","passwordHash") VALUES (?,?,?,?,?)')
+        .bind(id, label, `${id}@example.invalid`, now, 'synthetic-only').run();
+      if (!inserted.success || inserted.meta?.changes !== 1) throw new Error('Could not create synthetic disconnect owner.');
+    }
+    for (const [id, channel] of [[confirmedId, 'confirmed'], [unavailableId, 'unavailable']] as const) {
+      const envelope = await encryptYoutubeRefreshToken({
+        accountId: id, keyVersion: 'test-key', rawKey, refreshToken: `synthetic-${channel}-refresh-token`,
+      });
+      const inserted = await db.prepare(`INSERT INTO "YouTubeOAuthCredential"
+        ("id","ownerId","youtubeChannelId","channelTitle","envelopeVersion","keyVersion","iv","ciphertext","status","connectedAt","revokedAt","createdAt","updatedAt")
+        VALUES (?,?,?,?,?,?,?,?, 'ACTIVE', ?, NULL, ?, ?)`)
+        .bind(id, ownerId, `UC-${suffix}-${channel}`, 'Synthetic', envelope.envelopeVersion,
+          envelope.keyVersion, envelope.iv, envelope.ciphertext, now, now, now).run();
+      if (!inserted.success || inserted.meta?.changes !== 1) throw new Error('Could not seed synthetic disconnect credential.');
+    }
+
+    let wrongOwnerRemoteCalls = 0;
+    const wrongOwner = await disconnectOwnerYoutubeOAuthCredential({
+      db, credentialId: confirmedId, ownerId: otherOwnerId, keyringSecret,
+      activeKeyVersion: 'test-key', now,
+      remoteRevoker: async () => { wrongOwnerRemoteCalls += 1; return 'confirmed'; },
+    });
+    checks.otherOwnerCannotDisconnectOrRevokeRemotely =
+      wrongOwner.local === 'not_found' && wrongOwner.remote === 'not_attempted' && wrongOwnerRemoteCalls === 0;
+
+    let receivedToken = '';
+    const confirmed = await disconnectOwnerYoutubeOAuthCredential({
+      db, credentialId: confirmedId, ownerId, keyringSecret,
+      activeKeyVersion: 'test-key', now,
+      remoteRevoker: async (token) => { receivedToken = token; return 'confirmed'; },
+    });
+    const confirmedRow = await db.prepare('SELECT "status","iv","ciphertext","revokedAt" FROM "YouTubeOAuthCredential" WHERE "id"=?')
+      .bind(confirmedId).first<{status:string;iv:string|null;ciphertext:string|null;revokedAt:string|null}>();
+    checks.remoteRevocationReceivesDecryptedTokenOnlyInternally =
+      receivedToken === 'synthetic-confirmed-refresh-token';
+    checks.confirmedRemoteRevocationTombstonesLocally =
+      confirmed.local === 'revoked' && confirmed.remote === 'confirmed' &&
+      confirmedRow?.status === 'REVOKED' && confirmedRow.iv === null &&
+      confirmedRow.ciphertext === null && typeof confirmedRow.revokedAt === 'string';
+
+    const unavailable = await disconnectOwnerYoutubeOAuthCredential({
+      db, credentialId: unavailableId, ownerId, keyringSecret,
+      activeKeyVersion: 'test-key', now,
+      remoteRevoker: async () => { throw new Error('synthetic provider/network failure'); },
+    });
+    const unavailableRow = await db.prepare('SELECT "status","iv","ciphertext" FROM "YouTubeOAuthCredential" WHERE "id"=?')
+      .bind(unavailableId).first<{status:string;iv:string|null;ciphertext:string|null}>();
+    checks.remoteFailureStillTombstonesLocally =
+      unavailable.local === 'revoked' && unavailable.remote === 'unavailable' &&
+      unavailableRow?.status === 'REVOKED' && unavailableRow.iv === null && unavailableRow.ciphertext === null;
+
+    if (Object.values(checks).some((value) => value !== true)) {
+      throw new Error(`YouTube credential disconnect checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => key).join(', ')}`);
+    }
+    return checks;
+  } finally {
+    rawKey.fill(0);
+    await db.prepare('DELETE FROM "User" WHERE "id" IN (?,?)').bind(ownerId, otherOwnerId).run().catch(() => undefined);
+  }
+}
