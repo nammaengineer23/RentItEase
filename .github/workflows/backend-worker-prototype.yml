@@ -1310,6 +1310,15 @@ jobs:
           grep -q '"status":"ok"' /tmp/youtube-oauth-credential-rotation-orchestration.json
           grep -q '"otherOwnerCannotRotate":true' /tmp/youtube-oauth-credential-rotation-orchestration.json
           grep -q '"refreshTokenSurvivesRotation":true' /tmp/youtube-oauth-credential-rotation-orchestration.json
+          youtube_credential_refresh_status=$(curl --silent --show-error --output /tmp/youtube-oauth-credential-refresh-orchestration.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-credential-refresh-orchestration-test)
+          cat /tmp/youtube-oauth-credential-refresh-orchestration.json
+          test "$youtube_credential_refresh_status" = "200"
+          grep -q '"status":"ok"' /tmp/youtube-oauth-credential-refresh-orchestration.json
+          grep -q '"otherOwnerCannotRefreshOrCallProvider":true' /tmp/youtube-oauth-credential-refresh-orchestration.json
+          grep -q '"ownerRefreshPersistsTimestampAndReturnsAccessToken":true' /tmp/youtube-oauth-credential-refresh-orchestration.json
+          grep -q '"googleRotatedRefreshTokenPersistedEncrypted":true' /tmp/youtube-oauth-credential-refresh-orchestration.json
+          grep -q '"concurrentEnvelopeChangeDiscardsAccessToken":true' /tmp/youtube-oauth-credential-refresh-orchestration.json
+          grep -q '"concurrentEnvelopeRemainsStored":true' /tmp/youtube-oauth-credential-refresh-orchestration.json
           youtube_credential_revocation_status=$(curl --silent --show-error --output /tmp/youtube-oauth-credential-revocation.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-credential-revocation-test)
           cat /tmp/youtube-oauth-credential-revocation.json
           test "$youtube_credential_revocation_status" = "200"
@@ -1508,6 +1517,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-d1-repository-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-d1-integration-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-rotation-orchestration-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-refresh-orchestration-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-revocation-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-remote-revocation-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-disconnect-test)" = "404"
