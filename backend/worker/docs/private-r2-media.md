@@ -246,6 +246,31 @@ controlled test channel. No OAuth secrets, callback URLs, publishing route,
 or live YouTube account have been configured by this change.
 
 
+### Owner-scoped YouTube OAuth refresh orchestration
+
+The internal refresh service and orchestrator now combine owner-scoped D1
+credential lookup, envelope decryption, Google token exchange, and conditional
+persistence. The owner identifier must come from verified application auth
+context. A missing or cross-owner credential is reported as not found before
+the keyring is constructed or a provider call is made.
+
+If Google returns a rotated refresh token, the Worker encrypts it under the
+active key version and commits it using a compare-and-set against the previous
+key version, IV, and ciphertext. If Google does not rotate the token, the
+Worker updates `lastRefreshedAt` with the same envelope CAS. A short-lived
+access token is returned to the internal caller only after persistence succeeds;
+a CAS conflict discards it. Per-call key copies are zeroed and the keyring is
+destroyed after the operation.
+
+The prototype-only D1 integration probe
+`POST /db/youtube-oauth-credential-refresh-orchestration-test` uses synthetic
+users, encrypted tokens, and an injected mock refresh function. It covers
+cross-owner denial without a provider call, timestamp persistence, encrypted
+rotated-token persistence, and concurrent-envelope conflict handling. CI
+asserts this diagnostic is 404 when prototype test mode is disabled. There is
+still no public refresh route, OAuth consent/callback flow, live account
+connection, production secret, or production D1 migration.
+
 ### Encrypted YouTube OAuth refresh-token envelope
 
 A standalone credential-vault primitive now lives in `src/storage/youtube-oauth-credential-vault.ts`:
