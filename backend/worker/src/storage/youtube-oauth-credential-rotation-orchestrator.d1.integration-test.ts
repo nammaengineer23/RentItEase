@@ -1,0 +1,87 @@
+import { encryptYoutubeRefreshToken, decryptYoutubeRefreshToken } from './youtube-oauth-credential-vault';
+import { rotateOwnerYoutubeOAuthCredential } from './youtube-oauth-credential-rotation-orchestrator';
+import type { YoutubeOAuthCredentialD1Database } from './youtube-oauth-credential.d1-repository';
+
+function encode(bytes: Uint8Array): string {
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
+  db: YoutubeOAuthCredentialD1Database,
+): Promise<Record<string, boolean>> {
+  const suffix = crypto.randomUUID();
+  const ownerId = `yt-rotation-owner-${suffix}`;
+  const otherOwnerId = `yt-rotation-other-${suffix}`;
+  const credentialId = `yt-rotation-credential-${suffix}`;
+  const now = new Date().toISOString();
+  const oldKey = crypto.getRandomValues(new Uint8Array(32));
+  const activeKey = crypto.getRandomValues(new Uint8Array(32));
+  const keyringSecret = JSON.stringify({ old: encode(oldKey), active: encode(activeKey) });
+  const refreshToken = 'synthetic-refresh-token-never-live';
+  const checks: Record<string, boolean> = {};
+  try {
+    for (const [id, label] of [[ownerId, 'Rotation owner'], [otherOwnerId, 'Rotation other owner']] as const) {
+      const inserted = await db.prepare('INSERT INTO "User" ("id","fullName","email","updatedAt","passwordHash") VALUES (?,?,?,?,?)')
+        .bind(id, label, `${id}@example.invalid`, now, 'synthetic-only').run();
+      if (!inserted.success || inserted.meta?.changes !== 1) throw new Error('Could not create synthetic rotation owner.');
+    }
+    const envelope = await encryptYoutubeRefreshToken({
+      accountId: credentialId, keyVersion: 'old', rawKey: oldKey, refreshToken,
+    });
+    const inserted = await db.prepare(`INSERT INTO "YouTubeOAuthCredential"
+      ("id","ownerId","youtubeChannelId","channelTitle","envelopeVersion","keyVersion","iv","ciphertext","status","connectedAt","revokedAt","createdAt","updatedAt")
+      VALUES (?,?,?,?,?,?,?,?, 'ACTIVE', ?, NULL, ?, ?)`)
+      .bind(credentialId, ownerId, `UC-${suffix}`, 'Synthetic', envelope.envelopeVersion,
+        envelope.keyVersion, envelope.iv, envelope.ciphertext, now, now, now).run();
+    checks.encryptedCredentialSeeded = inserted.success && inserted.meta?.changes === 1;
+
+    const wrongOwner = await rotateOwnerYoutubeOAuthCredential({
+      db, credentialId, ownerId: otherOwnerId, keyringSecret, activeKeyVersion: 'active', now,
+    });
+    checks.otherOwnerCannotRotate = wrongOwner === 'not_found';
+
+    const rotated = await rotateOwnerYoutubeOAuthCredential({
+      db, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active', now,
+    });
+    checks.ownerRotationSucceeded = rotated === 'rotated';
+
+    const stored = await db.prepare('SELECT "keyVersion","iv","ciphertext","status" FROM "YouTubeOAuthCredential" WHERE "id"=?')
+      .bind(credentialId).first<{keyVersion:string;iv:string|null;ciphertext:string|null;status:string}>();
+    checks.activeKeyVersionPersisted = stored?.keyVersion === 'active' && stored.status === 'ACTIVE' &&
+      typeof stored.iv === 'string' && typeof stored.ciphertext === 'string';
+    if (stored?.iv && stored.ciphertext) {
+      const recovered = await decryptYoutubeRefreshToken({
+        accountId: credentialId, rawKey: activeKey,
+        envelope: { envelopeVersion: 1, keyVersion: 'active', iv: stored.iv, ciphertext: stored.ciphertext },
+      });
+      checks.refreshTokenSurvivesRotation = recovered === refreshToken;
+    } else checks.refreshTokenSurvivesRotation = false;
+
+    const second = await rotateOwnerYoutubeOAuthCredential({
+      db, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active', now,
+    });
+    checks.repeatRotationIsNoOp = second === 'already_current';
+
+    let missingConfigurationRejected = false;
+    try {
+      await rotateOwnerYoutubeOAuthCredential({
+        db, credentialId, ownerId, activeKeyVersion: 'active', now,
+      });
+    } catch (error) {
+      missingConfigurationRejected = error instanceof Error &&
+        error.message === 'YouTube credential rotation is not configured.';
+    }
+    checks.missingKeyringFailsClosed = missingConfigurationRejected;
+
+    if (Object.values(checks).some((value) => value !== true)) {
+      throw new Error(`YouTube credential rotation orchestration checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => key).join(', ')}`);
+    }
+    return checks;
+  } finally {
+    oldKey.fill(0);
+    activeKey.fill(0);
+    await db.prepare('DELETE FROM "User" WHERE "id" IN (?,?)').bind(ownerId, otherOwnerId).run().catch(() => undefined);
+  }
+}
