@@ -406,3 +406,18 @@ Migration `0032_create_youtube_oauth_audit_events.sql` adds a durable, owner-sco
 The repository deliberately has no arbitrary metadata field. It cannot accept provider response bodies, request payloads, access tokens, refresh tokens, encrypted envelopes, IVs, or key material. Owner history is selected with an explicit field list and is capped at 100 events (25 by default). Owner deletion cascades the history; credential deletion nulls the optional credential reference while retaining the owner event.
 
 The prototype-only `POST /db/youtube-oauth-audit-test` runs synthetic tests for allowlisted event recording, identifier/timestamp validation, safe-field-only reads, bounded history, and absence of arbitrary metadata. `POST /db/youtube-oauth-audit-d1-integration-test` exercises real isolated local D1 persistence, owner isolation, safe result shape, and history limits using synthetic users. CI asserts both diagnostics return 404 outside prototype mode. The owner-scoped refresh, key-rotation, and disconnect orchestrators now write allowlisted audit events after their credential-state operation. Refresh success/conflict/provider failure, key rotation/conflict, remote disconnect confirmation/rejection/unavailability, and local revocation/conflict are recorded without token or provider data. Audit-write failure is surfaced rather than silently reported as success; because D1 credential mutation and audit insert are currently separate statements, this is not yet an atomic transaction and requires a reconciliation policy before public account-management routes. No public audit-history route is registered. No production D1 migration has been applied.
+
+
+### YouTube OAuth authorization request and PKCE foundation
+
+`storage/youtube-oauth-authorization.ts` now builds a Google authorization URL using a cryptographically random 256-bit state value and PKCE S256 challenge:
+
+- Requests only the YouTube upload and read-only scopes needed for channel verification and publishing.
+- Requests offline access and explicit consent so a refresh token can be issued by Google.
+- Requires an HTTPS redirect URI and validates the client identifier before constructing the URL.
+- Generates a separate 256-bit code verifier and returns it only to the trusted server-side caller; the verifier is never placed in the authorization URL.
+- The caller must persist the state and verifier in a short-lived, one-time server-side session before redirecting the user, compare state on callback, consume the session exactly once, and exchange the code with the matching verifier. Do not put the verifier in browser storage, mobile responses, logs, or query strings.
+
+Synthetic tests verify endpoint, scopes, offline consent, state binding, PKCE S256, verifier non-disclosure, HTTPS redirect enforcement, and minimum randomness. The prototype diagnostic is available only in local CI mode and is asserted to return 404 when prototype mode is disabled.
+
+This is only an authorization-request primitive. No connect route, callback route, state-session D1 schema, token exchange by authorization code, channel ownership verification, live OAuth client, redirect registration, or production secret is configured. Do not enable account linking until the one-time state/verifier store and callback protections are implemented and reviewed.
