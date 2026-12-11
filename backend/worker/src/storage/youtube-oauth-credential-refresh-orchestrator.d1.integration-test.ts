@@ -21,12 +21,14 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
   const keyringSecret = JSON.stringify({ active: encode(key) });
   const checks: Record<string, boolean> = {};
   let providerCalls = 0;
+  let stage = 'seed synthetic owners';
   try {
     for (const [id, label] of [[ownerId, 'Refresh owner'], [otherOwnerId, 'Refresh other owner']] as const) {
       const inserted = await db.prepare('INSERT INTO "User" ("id","fullName","email","updatedAt","passwordHash") VALUES (?,?,?,?,?)')
         .bind(id, label, `${id}@example.invalid`, now, 'synthetic-only').run();
       if (!inserted.success || inserted.meta?.changes !== 1) throw new Error('Could not create synthetic refresh owner.');
     }
+    stage = 'encrypt and seed credential';
     const original = await encryptYoutubeRefreshToken({
       accountId: credentialId, keyVersion: 'active', rawKey: key, refreshToken: 'synthetic-original-refresh-token',
     });
@@ -37,17 +39,20 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
         original.keyVersion, original.iv, original.ciphertext, now, now, now).run();
     checks.encryptedCredentialSeeded = inserted.success && inserted.meta?.changes === 1;
 
+    stage = 'define mocked provider';
     const refresh = async ({ refreshToken }: {clientId:string;clientSecret:string;refreshToken:string}) => {
       providerCalls++;
       if (refreshToken !== 'synthetic-original-refresh-token') throw new Error('Unexpected decrypted refresh token.');
       return { accessToken: 'synthetic-short-lived-access-token', expiresIn: 3600, tokenType: 'Bearer' as const };
     };
+    stage = 'verify cross-owner denial';
     const denied = await refreshOwnerYoutubeOAuthCredential({
       db, credentialId, ownerId: otherOwnerId, keyringSecret, activeKeyVersion: 'active',
       clientId: 'synthetic-client', clientSecret: 'synthetic-secret', now, refresh,
     });
     checks.otherOwnerCannotRefreshOrCallProvider = denied.status === 'not_found' && providerCalls === 0;
 
+    stage = 'perform owner refresh';
     const refreshed = await refreshOwnerYoutubeOAuthCredential({
       db, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active',
       clientId: 'synthetic-client', clientSecret: 'synthetic-secret', now: later, refresh,
@@ -58,7 +63,9 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
       refreshed.accessToken === 'synthetic-short-lived-access-token' &&
       afterRefresh?.lastRefreshedAt === later && afterRefresh.keyVersion === 'active';
 
+    stage = 'verify timestamp and access token';
     const rotatedToken = 'synthetic-google-rotated-refresh-token';
+    stage = 'persist Google rotated refresh token';
     const rotated = await refreshOwnerYoutubeOAuthCredential({
       db, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active',
       clientId: 'synthetic-client', clientSecret: 'synthetic-secret', now: later,
@@ -80,9 +87,11 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
     checks.googleRotatedRefreshTokenPersistedEncrypted = rotated.status === 'refreshed' &&
       rotated.accessToken === 'synthetic-rotated-access-token' && rotatedTokenRecovered;
 
+    stage = 'prepare concurrent envelope';
     const conflictEnvelope = await encryptYoutubeRefreshToken({
       accountId: credentialId, keyVersion: 'active', rawKey: key, refreshToken: 'synthetic-concurrent-refresh-token',
     });
+    stage = 'verify concurrent envelope conflict';
     const conflict = await refreshOwnerYoutubeOAuthCredential({
       db, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active',
       clientId: 'synthetic-client', clientSecret: 'synthetic-secret', now: later,
@@ -96,6 +105,7 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
     checks.concurrentEnvelopeChangeDiscardsAccessToken = conflict.status === 'conflict' &&
       !('accessToken' in conflict);
 
+    stage = 'verify concurrent envelope remains stored';
     const finalRow = await db.prepare('SELECT "status","iv","ciphertext" FROM "YouTubeOAuthCredential" WHERE "id"=?')
       .bind(credentialId).first<{status:string;iv:string|null;ciphertext:string|null}>();
     checks.concurrentEnvelopeRemainsStored = finalRow?.status === 'ACTIVE' &&
@@ -104,6 +114,8 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
       throw new Error(`YouTube OAuth refresh orchestration checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([name]) => name).join(', ')}`);
     }
     return checks;
+  } catch (error) {
+    throw new Error(`YouTube OAuth refresh orchestration failed during ${stage}: ${error instanceof Error ? error.message : String(error)}`);
   } finally {
     key.fill(0);
     await db.prepare('DELETE FROM "User" WHERE "id" IN (?,?)').bind(ownerId, otherOwnerId).run().catch(() => undefined);
