@@ -1613,6 +1613,8 @@ jobs:
           grep -q '"validatesBearerTokenAndExpiry":true' /tmp/youtube-oauth-token.json
           grep -q '"rejectsInvalidCredentialsAndProviderResponses":true' /tmp/youtube-oauth-token.json
           grep -q '"doesNotLeakProviderErrorBodies":true' /tmp/youtube-oauth-token.json
+          grep -q '"refreshWithoutRotationIsRecorded":true' /tmp/youtube-oauth-token.json
+          grep -q '"rotatedRefreshTokenIsEncryptedBeforeSuccess":true' /tmp/youtube-oauth-token.json
 
           youtube_oauth_vault_status=$(curl --silent --show-error --output /tmp/youtube-oauth-vault.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-credential-vault-test)
           cat /tmp/youtube-oauth-vault.json
