@@ -52,6 +52,17 @@ export async function runYoutubeOAuthCredentialD1RepositorySyntheticTests(): Pro
     throw new Error('Envelope rotation must compare-and-set the old encrypted envelope and owner.');
   }
 
+  const sameKeyEnvelope: EncryptedYoutubeRefreshToken = {
+    envelopeVersion: 1, keyVersion: 'k2', iv: 'CCCCCCCCCCCCCCCC', ciphertext: 'C'.repeat(32),
+  };
+  if (!(await repo.replaceEnvelope({
+    id: 'cred-1', ownerId: 'owner-1', expectedKeyVersion: 'k2', expectedIv: nextEnvelope.iv,
+    expectedCiphertext: nextEnvelope.ciphertext, nextEnvelope: sameKeyEnvelope, now,
+  }))) throw new Error('A Google refresh-token rotation under the current key version should succeed.');
+  if (values[7] !== 'k2' || values[9] !== nextEnvelope.ciphertext) {
+    throw new Error('Same-key refresh rotation must retain the old-envelope compare-and-set.');
+  }
+
   changes = 0;
   if (await repo.replaceEnvelope({
     id: 'cred-1', ownerId: 'owner-1', expectedKeyVersion: 'k1', expectedIv: envelope.iv,
@@ -59,8 +70,8 @@ export async function runYoutubeOAuthCredentialD1RepositorySyntheticTests(): Pro
   })) throw new Error('Concurrent rotation conflict must fail.');
   changes = 1;
   if (!(await repo.revoke({
-    id: 'cred-1', ownerId: 'owner-1', expectedKeyVersion: 'k2', expectedIv: nextEnvelope.iv,
-    expectedCiphertext: nextEnvelope.ciphertext, now,
+    id: 'cred-1', ownerId: 'owner-1', expectedKeyVersion: 'k2', expectedIv: sameKeyEnvelope.iv,
+    expectedCiphertext: sameKeyEnvelope.ciphertext, now,
   }))) throw new Error('A single-row revocation should succeed.');
   if (!sql.includes('"iv"=NULL') || !sql.includes('"ciphertext"=NULL') ||
       !sql.includes('"status"=\'REVOKED\'')) {
@@ -68,8 +79,8 @@ export async function runYoutubeOAuthCredentialD1RepositorySyntheticTests(): Pro
   }
   changes = 0;
   if (await repo.revoke({
-    id: 'cred-1', ownerId: 'owner-1', expectedKeyVersion: 'k2', expectedIv: nextEnvelope.iv,
-    expectedCiphertext: nextEnvelope.ciphertext, now,
+    id: 'cred-1', ownerId: 'owner-1', expectedKeyVersion: 'k2', expectedIv: sameKeyEnvelope.iv,
+    expectedCiphertext: sameKeyEnvelope.ciphertext, now,
   })) throw new Error('Repeated revocation must fail its compare-and-set.');
 
   if (await repo.insertActive({ id: 'bad', ownerId: 'owner', youtubeChannelId: 'UC', envelope: { ...envelope, ciphertext: '' }, now })) {
@@ -79,6 +90,7 @@ export async function runYoutubeOAuthCredentialD1RepositorySyntheticTests(): Pro
     encryptedEnvelopeOnlyInsert: true,
     activeReadIsOwnerScoped: true,
     rotationUsesOldEnvelopeCompareAndSet: true,
+    sameKeyRefreshRotationUsesCompareAndSet: true,
     concurrentRotationConflictRejected: true,
     revocationClearsIvAndCiphertextAtomically: true,
     repeatedRevocationConflictRejected: true,
