@@ -33,11 +33,11 @@ export async function disconnectOwnerYoutubeOAuthCredential(input: {
   if (!credential) return { local: 'not_found', remote: 'not_attempted' };
 
   let remote: YoutubeOAuthDisconnectResult['remote'] = 'unavailable';
-  if (input.keyringSecret && input.activeKeyVersion) {
-    const keyring = createYoutubeOAuthKeyring(input.keyringSecret, input.activeKeyVersion);
-    let rawKey: Uint8Array | undefined;
-    let refreshToken: string | undefined;
-    try {
+  let keyring: ReturnType<typeof createYoutubeOAuthKeyring> | undefined;
+  let rawKey: Uint8Array | undefined;
+  try {
+    if (input.keyringSecret && input.activeKeyVersion) {
+      keyring = createYoutubeOAuthKeyring(input.keyringSecret, input.activeKeyVersion);
       const envelope: EncryptedYoutubeRefreshToken = {
         envelopeVersion: credential.envelopeVersion,
         keyVersion: credential.keyVersion,
@@ -45,22 +45,21 @@ export async function disconnectOwnerYoutubeOAuthCredential(input: {
         ciphertext: credential.ciphertext,
       };
       rawKey = keyring.resolveEnvelope(envelope);
-      refreshToken = await decryptYoutubeRefreshToken({
+      const refreshToken = await decryptYoutubeRefreshToken({
         accountId: credential.id,
         rawKey,
         envelope,
       });
-      try {
-        remote = await (input.remoteRevoker ?? ((token) =>
-          revokeYoutubeOAuthRefreshToken({ refreshToken: token })))(refreshToken);
-      } catch {
-        remote = 'unavailable';
-      }
-    } finally {
-      if (rawKey) rawKey.fill(0);
-      refreshToken = undefined;
-      keyring.destroy();
+      remote = await (input.remoteRevoker ?? ((token) =>
+        revokeYoutubeOAuthRefreshToken({ refreshToken: token })))(refreshToken);
     }
+  } catch {
+    // Missing/malformed key material, decryption failures and provider outages
+    // must not prevent the local credential from being tombstoned.
+    remote = 'unavailable';
+  } finally {
+    if (rawKey) rawKey.fill(0);
+    keyring?.destroy();
   }
 
   // Local disconnect is mandatory even when Google is unavailable/rejects.
