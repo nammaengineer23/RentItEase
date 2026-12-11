@@ -16,6 +16,7 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
   const otherOwnerId = `yt-disconnect-other-${suffix}`;
   const confirmedId = `yt-disconnect-confirmed-${suffix}`;
   const unavailableId = `yt-disconnect-unavailable-${suffix}`;
+  const misconfiguredId = `yt-disconnect-misconfigured-${suffix}`;
   const now = new Date().toISOString();
   const rawKey = crypto.getRandomValues(new Uint8Array(32));
   const keyringSecret = JSON.stringify({ 'test-key': encodeBase64(rawKey) });
@@ -26,7 +27,7 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
         .bind(id, label, `${id}@example.invalid`, now, 'synthetic-only').run();
       if (!inserted.success || inserted.meta?.changes !== 1) throw new Error('Could not create synthetic disconnect owner.');
     }
-    for (const [id, channel] of [[confirmedId, 'confirmed'], [unavailableId, 'unavailable']] as const) {
+    for (const [id, channel] of [[confirmedId, 'confirmed'], [unavailableId, 'unavailable'], [misconfiguredId, 'misconfigured']] as const) {
       const envelope = await encryptYoutubeRefreshToken({
         accountId: id, keyVersion: 'test-key', rawKey, refreshToken: `synthetic-${channel}-refresh-token`,
       });
@@ -72,6 +73,16 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
     checks.remoteFailureStillTombstonesLocally =
       unavailable.local === 'revoked' && unavailable.remote === 'unavailable' &&
       unavailableRow?.status === 'REVOKED' && unavailableRow.iv === null && unavailableRow.ciphertext === null;
+
+    const misconfigured = await disconnectOwnerYoutubeOAuthCredential({
+      db, credentialId: misconfiguredId, ownerId, keyringSecret: '{malformed',
+      activeKeyVersion: 'test-key', now,
+    });
+    const misconfiguredRow = await db.prepare('SELECT "status","iv","ciphertext" FROM "YouTubeOAuthCredential" WHERE "id"=?')
+      .bind(misconfiguredId).first<{status:string;iv:string|null;ciphertext:string|null}>();
+    checks.malformedKeyringStillTombstonesLocally =
+      misconfigured.local === 'revoked' && misconfigured.remote === 'unavailable' &&
+      misconfiguredRow?.status === 'REVOKED' && misconfiguredRow.iv === null && misconfiguredRow.ciphertext === null;
 
     if (Object.values(checks).some((value) => value !== true)) {
       throw new Error(`YouTube credential disconnect checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => key).join(', ')}`);
