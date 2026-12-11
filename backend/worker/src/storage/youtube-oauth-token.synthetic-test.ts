@@ -134,6 +134,7 @@ export async function runYoutubeOAuthTokenSyntheticTests(): Promise<Record<strin
     providerRotatedRefreshTokenAvailableOnlyToInternalService: result.rotatedRefreshToken === 'server-rotated-refresh-token',
     validatesBearerTokenAndExpiry: true,
     rejectsInvalidCredentialsAndProviderResponses: true,
-    doesNotLeakProviderErrorBodies: true,\n    refreshWithoutRotationIsRecorded,\n    rotatedRefreshTokenIsEncryptedBeforeSuccess,\n    compareAndSetConflictDiscardsAccessToken,
+    doesNotLeakProviderErrorBodies: true,
+    refreshWithoutRotationIsRecorded,\n    rotatedRefreshTokenIsEncryptedBeforeSuccess,\n    compareAndSetConflictDiscardsAccessToken,
   };
 }
