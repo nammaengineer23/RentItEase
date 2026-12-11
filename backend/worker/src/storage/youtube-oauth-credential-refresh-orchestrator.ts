@@ -37,28 +37,31 @@ export async function refreshOwnerYoutubeOAuthCredential(input: {
 
   const keyring = createYoutubeOAuthKeyring(input.keyringSecret, input.activeKeyVersion);
   try {
-    const result = await refreshStoredYoutubeOAuthCredential({
-      credential,
-      keyring,
-      repository,
-      clientId: input.clientId,
-      clientSecret: input.clientSecret,
-      now: input.now,
-      refresh: input.refresh ?? (({ clientId, clientSecret, refreshToken }) =>
-        refreshYoutubeAccessToken({ clientId, clientSecret, refreshToken })),
-    });
+    let result;
+    try {
+      result = await refreshStoredYoutubeOAuthCredential({
+        credential,
+        keyring,
+        repository,
+        clientId: input.clientId,
+        clientSecret: input.clientSecret,
+        now: input.now,
+        refresh: input.refresh ?? (({ clientId, clientSecret, refreshToken }) =>
+          refreshYoutubeAccessToken({ clientId, clientSecret, refreshToken })),
+      });
+    } catch (error) {
+      await recordYoutubeOAuthAuditEvent({
+        db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
+        eventType: 'REFRESH_UNAVAILABLE', outcome: 'UNAVAILABLE', createdAt: input.now,
+      });
+      throw error;
+    }
     await recordYoutubeOAuthAuditEvent({
       db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
       eventType: result.status === 'refreshed' ? 'REFRESHED' : 'REFRESH_CONFLICT',
       outcome: result.status === 'refreshed' ? 'SUCCESS' : 'CONFLICT', createdAt: input.now,
     });
     return result;
-  } catch (error) {
-    await recordYoutubeOAuthAuditEvent({
-      db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
-      eventType: 'REFRESH_UNAVAILABLE', outcome: 'UNAVAILABLE', createdAt: input.now,
-    });
-    throw error;
   } finally {
     keyring.destroy();
   }
