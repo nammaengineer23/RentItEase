@@ -49,29 +49,52 @@ for (const table of propertyTables) {
 
 const graph = [];
 for (const table of propertyTables) {
-  const columns = jsonRows(
-    `SELECT json_group_array(json_object('cid', cid, 'name', name, 'type', type, 'notnull', "notnull", 'dflt_value', dflt_value, 'pk', pk)) AS rows FROM pragma_table_info('${table}')`,
-    "rows"
-  );
-  const foreignKeys = jsonRows(
-    `SELECT json_group_array(json_object('id', id, 'seq', seq, 'table', "table", 'from', "from", 'to', "to", 'on_update', on_update, 'on_delete', on_delete, 'match', "match")) AS rows FROM pragma_foreign_key_list('${table}')`,
-    "rows"
-  );
-  const indexes = jsonRows(
-    `SELECT json_group_array(json_object('seq', seq, 'name', name, 'unique', "unique", 'origin', origin, 'partial', partial)) AS rows FROM pragma_index_list('${table}')`,
-    "rows"
-  );
-  const indexColumns = {};
-  for (const index of indexes) {
-    const details = jsonRows(
-      `SELECT json_group_array(json_object('seqno', seqno, 'cid', cid, 'name', name)) AS rows FROM pragma_index_info('${index.name}')`,
-      "rows"
-    ).sort((a, b) => a.seqno - b.seqno);
-    indexColumns[index.name] = details.map((column) => column.name);
+  // Read a table's columns, foreign keys, indexes, and index columns in one
+  // SQLite statement. This avoids spawning Wrangler once per individual index.
+  const sql = `SELECT json_object(
+    'columns', (
+      SELECT json_group_array(json_object(
+        'cid', cid, 'name', name, 'type', type,
+        'notnull', "notnull", 'dflt_value', dflt_value, 'pk', pk
+      )) FROM pragma_table_info('${table}')
+    ),
+    'foreignKeys', (
+      SELECT json_group_array(json_object(
+        'id', id, 'seq', seq, 'table', "table", 'from', "from",
+        'to', "to", 'on_update', on_update, 'on_delete', on_delete, 'match', "match"
+      )) FROM pragma_foreign_key_list('${table}')
+    ),
+    'indexes', (
+      SELECT json_group_array(json_object(
+        'seq', ix.seq, 'name', ix.name, 'unique', ix."unique",
+        'origin', ix.origin, 'partial', ix.partial,
+        'columns', (
+          SELECT json_group_array(index_column.name)
+          FROM (
+            SELECT name FROM pragma_index_info(ix.name) ORDER BY seqno
+          ) AS index_column
+        )
+      ))
+      FROM pragma_index_list('${table}') AS ix
+    )
+  ) AS graph`;
+  const result = query(sql);
+  const encoded = result.find((row) => typeof row.graph === "string")?.graph;
+  if (typeof encoded !== "string") {
+    throw new Error(`Wrangler returned no catalog graph for ${table}`);
   }
-  graph.push({ table, columns, foreignKeys, indexes, indexColumns });
+  const inspected = JSON.parse(encoded);
+  const indexColumns = Object.fromEntries(
+    inspected.indexes.map((index) => [index.name, index.columns ?? []])
+  );
+  graph.push({
+    table,
+    columns: inspected.columns ?? [],
+    foreignKeys: inspected.foreignKeys ?? [],
+    indexes: inspected.indexes ?? [],
+    indexColumns
+  });
 }
-
 for (const item of graph) {
   const expected = manifest.currentD1PropertyGraph.catalogExpectations?.[item.table];
   assert.ok(expected, `Missing catalog expectations for ${item.table}`);
