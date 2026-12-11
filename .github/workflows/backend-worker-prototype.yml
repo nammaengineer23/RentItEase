@@ -1514,6 +1514,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-publication-confirmation-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-publication-d1-store-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-status-client-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-authorization-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-token-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-audit-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-audit-d1-integration-test)" = "404"
@@ -1640,6 +1641,16 @@ jobs:
           grep -q '"boundsOwnerHistoryLimit":true' /tmp/youtube-oauth-audit.json
           grep -q '"doesNotAcceptArbitraryMetadata":true' /tmp/youtube-oauth-audit.json
 
+          youtube_oauth_authorization_status=$(curl --silent --show-error --output /tmp/youtube-oauth-authorization.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-authorization-test)
+          cat /tmp/youtube-oauth-authorization.json
+          grep -q '"status":"ok"' /tmp/youtube-oauth-authorization.json
+          grep -q '"usesGoogleAuthorizationEndpoint":true' /tmp/youtube-oauth-authorization.json
+          grep -q '"requestsOnlyRequiredYoutubeScopes":true' /tmp/youtube-oauth-authorization.json
+          grep -q '"requestsOfflineConsent":true' /tmp/youtube-oauth-authorization.json
+          grep -q '"bindsStateAndPkceS256":true' /tmp/youtube-oauth-authorization.json
+          grep -q '"keepsVerifierServerSide":true' /tmp/youtube-oauth-authorization.json
+          grep -q '"rejectsInsecureRedirectUri":true' /tmp/youtube-oauth-authorization.json
+          grep -q '"rejectsInsufficientRandomness":true' /tmp/youtube-oauth-authorization.json
           youtube_oauth_token_status=$(curl --silent --show-error --output /tmp/youtube-oauth-token.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-token-test)
           cat /tmp/youtube-oauth-token.json
           test "$youtube_oauth_token_status" = "200"
