@@ -92,8 +92,7 @@ export function createYoutubeOAuthCredentialD1Repository(db: YoutubeOAuthCredent
       expectedCiphertext: string; nextEnvelope: EncryptedYoutubeRefreshToken; now: string;
     }): Promise<boolean> {
       if (!validId(input.id) || !validId(input.ownerId) || !input.expectedKeyVersion ||
-          !input.expectedIv || !input.expectedCiphertext || !validEnvelope(input.nextEnvelope) ||
-          input.nextEnvelope.keyVersion === input.expectedKeyVersion || !Number.isFinite(Date.parse(input.now))) return false;
+          !input.expectedIv || !input.expectedCiphertext || !validEnvelope(input.nextEnvelope) || !Number.isFinite(Date.parse(input.now))) return false;
       const result = await db.prepare(`UPDATE "YouTubeOAuthCredential"
         SET "envelopeVersion"=?, "keyVersion"=?, "iv"=?, "ciphertext"=?, "updatedAt"=?
         WHERE "id"=? AND "ownerId"=? AND "status"='ACTIVE' AND "revokedAt" IS NULL
