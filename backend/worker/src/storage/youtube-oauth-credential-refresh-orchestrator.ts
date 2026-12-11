@@ -1,7 +1,7 @@
 import { createYoutubeOAuthCredentialD1Repository, type YoutubeOAuthCredentialD1Database } from './youtube-oauth-credential.d1-repository';
 import { refreshStoredYoutubeOAuthCredential } from './youtube-oauth-credential-refresh-service';
 import { createYoutubeOAuthKeyring } from './youtube-oauth-keyring';
-import { refreshYoutubeAccessToken } from './youtube-oauth-token';
+import { refreshYoutubeAccessToken, type YoutubeAccessToken } from './youtube-oauth-token';
 
 export type YoutubeOAuthCredentialRefreshOutcome =
   | { status: 'not_found' | 'conflict' }
@@ -20,6 +20,8 @@ export async function refreshOwnerYoutubeOAuthCredential(input: {
   clientId?: string;
   clientSecret?: string;
   now: string;
+  /** Test seam; production callers omit this and use Google's token endpoint. */
+  refresh?: (args: { clientId: string; clientSecret: string; refreshToken: string }) => Promise<YoutubeAccessToken>;
 }): Promise<YoutubeOAuthCredentialRefreshOutcome> {
   if (!Number.isFinite(Date.parse(input.now))) throw new Error('A valid refresh timestamp is required.');
   const repository = createYoutubeOAuthCredentialD1Repository(input.db);
@@ -41,8 +43,8 @@ export async function refreshOwnerYoutubeOAuthCredential(input: {
       clientId: input.clientId,
       clientSecret: input.clientSecret,
       now: input.now,
-      refresh: ({ clientId, clientSecret, refreshToken }) =>
-        refreshYoutubeAccessToken({ clientId, clientSecret, refreshToken }),
+      refresh: input.refresh ?? (({ clientId, clientSecret, refreshToken }) =>
+        refreshYoutubeAccessToken({ clientId, clientSecret, refreshToken })),
     });
   } finally {
     keyring.destroy();
