@@ -17,6 +17,7 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
   const confirmedId = `yt-disconnect-confirmed-${suffix}`;
   const unavailableId = `yt-disconnect-unavailable-${suffix}`;
   const misconfiguredId = `yt-disconnect-misconfigured-${suffix}`;
+  const corruptedId = `yt-disconnect-corrupted-${suffix}`;
   const now = new Date().toISOString();
   const rawKey = crypto.getRandomValues(new Uint8Array(32));
   const keyringSecret = JSON.stringify({ 'test-key': encodeBase64(rawKey) });
@@ -27,7 +28,7 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
         .bind(id, label, `${id}@example.invalid`, now, 'synthetic-only').run();
       if (!inserted.success || inserted.meta?.changes !== 1) throw new Error('Could not create synthetic disconnect owner.');
     }
-    for (const [id, channel] of [[confirmedId, 'confirmed'], [unavailableId, 'unavailable'], [misconfiguredId, 'misconfigured']] as const) {
+    for (const [id, channel] of [[confirmedId, 'confirmed'], [unavailableId, 'unavailable'], [misconfiguredId, 'misconfigured'], [corruptedId, 'corrupted']] as const) {
       const envelope = await encryptYoutubeRefreshToken({
         accountId: id, keyVersion: 'test-key', rawKey, refreshToken: `synthetic-${channel}-refresh-token`,
       });
@@ -83,6 +84,20 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
     checks.malformedKeyringStillTombstonesLocally =
       misconfigured.local === 'revoked' && misconfigured.remote === 'unavailable' &&
       misconfiguredRow?.status === 'REVOKED' && misconfiguredRow.iv === null && misconfiguredRow.ciphertext === null;
+
+    await db.prepare('UPDATE "YouTubeOAuthCredential" SET "ciphertext"=? WHERE "id"=?')
+      .bind('not-a-valid-authenticated-ciphertext', corruptedId).run();
+    let corruptedRemoteCalls = 0;
+    const corrupted = await disconnectOwnerYoutubeOAuthCredential({
+      db, credentialId: corruptedId, ownerId, keyringSecret,
+      activeKeyVersion: 'test-key', now,
+      remoteRevoker: async () => { corruptedRemoteCalls += 1; return 'confirmed'; },
+    });
+    const corruptedRow = await db.prepare('SELECT "status","iv","ciphertext" FROM "YouTubeOAuthCredential" WHERE "id"=?')
+      .bind(corruptedId).first<{status:string;iv:string|null;ciphertext:string|null}>();
+    checks.decryptFailureStillTombstonesLocallyWithoutProviderCall =
+      corrupted.local === 'revoked' && corrupted.remote === 'unavailable' && corruptedRemoteCalls === 0 &&
+      corruptedRow?.status === 'REVOKED' && corruptedRow.iv === null && corruptedRow.ciphertext === null;
 
     if (Object.values(checks).some((value) => value !== true)) {
       throw new Error(`YouTube credential disconnect checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => key).join(', ')}`);
