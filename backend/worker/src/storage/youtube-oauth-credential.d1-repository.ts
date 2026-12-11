@@ -10,6 +10,15 @@ export type YoutubeOAuthCredentialD1Database = {
   prepare(sql: string): D1Statement;
 };
 
+export type YoutubeOAuthCredentialSafeMetadata = {
+  id: string;
+  youtubeChannelId: string;
+  channelTitle: string | null;
+  connectedAt: string;
+  lastRefreshedAt: string | null;
+  updatedAt: string;
+};
+
 export type StoredYoutubeOAuthCredential = {
   id: string;
   ownerId: string;
@@ -55,6 +64,18 @@ export function createYoutubeOAuthCredentialD1Repository(db: YoutubeOAuthCredent
           input.envelope.envelopeVersion, input.envelope.keyVersion, input.envelope.iv, input.envelope.ciphertext,
           input.now, input.now, input.now).run();
       return oneChange(result);
+    },
+
+    /** Lists owner-scoped connection metadata without selecting encrypted token columns. */
+    async listActiveMetadataForOwner(input: { ownerId: string; limit?: number }): Promise<YoutubeOAuthCredentialSafeMetadata[]> {
+      if (!validId(input.ownerId)) return [];
+      const limit = Number.isInteger(input.limit) ? Math.min(20, Math.max(1, input.limit!)) : 10;
+      const result = await db.prepare(`SELECT "id","youtubeChannelId","channelTitle","connectedAt","lastRefreshedAt","updatedAt"
+        FROM "YouTubeOAuthCredential" WHERE "ownerId"=? AND "status"='ACTIVE'
+          AND "iv" IS NOT NULL AND "ciphertext" IS NOT NULL AND "revokedAt" IS NULL
+        ORDER BY "updatedAt" DESC LIMIT ?`)
+        .bind(input.ownerId, limit).all<YoutubeOAuthCredentialSafeMetadata>();
+      return result.success === true && Array.isArray(result.results) ? result.results : [];
     },
 
     async findActiveForOwner(input: { id: string; ownerId: string }): Promise<StoredYoutubeOAuthCredential | null> {
