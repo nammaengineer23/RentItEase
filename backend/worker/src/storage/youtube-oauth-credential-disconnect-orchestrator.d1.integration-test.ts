@@ -120,6 +120,15 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
       corrupted.local === 'revoked' && corrupted.remote === 'unavailable' && corruptedRemoteCalls === 0 &&
       corruptedRow?.status === 'REVOKED' && corruptedRow.iv === null && corruptedRow.ciphertext === null;
 
+    const auditRows = await db.prepare('SELECT "eventType","outcome" FROM "YouTubeOAuthAuditEvent" WHERE "ownerId"=?')
+      .bind(ownerId).all<{eventType:string;outcome:string}>();
+    const auditTypes = (auditRows.results ?? []).map((row) => row.eventType);
+    checks.remoteOutcomesAndLocalRevocationsAreAudited = auditTypes.filter((type) =>
+      type === 'DISCONNECT_REMOTE_CONFIRMED').length === 1 &&
+      auditTypes.filter((type) => type === 'DISCONNECT_REMOTE_REJECTED').length === 1 &&
+      auditTypes.filter((type) => type === 'DISCONNECT_REMOTE_UNAVAILABLE').length === 3 &&
+      auditTypes.filter((type) => type === 'LOCAL_REVOKED').length === 5;
+
     if (Object.values(checks).some((value) => value !== true)) {
       throw new Error(`YouTube credential disconnect checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => key).join(', ')}`);
     }
