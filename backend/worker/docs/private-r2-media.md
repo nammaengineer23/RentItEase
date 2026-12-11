@@ -397,3 +397,12 @@ The Worker also contains an internal refresh-token exchange and owner-scoped D1 
 - Synthetic tests cover provider response validation, ordinary token values, rotated and non-rotated refresh tokens, same-key refresh-token rotation, owner isolation, timestamp persistence, and stale-envelope conflict behavior. The D1 integration uses synthetic credentials and an injected provider fixture; it does not contact Google.
 
 This is not an OAuth connect/callback implementation. No OAuth client secrets, encryption keyring, Google account, production credential, public route, or scheduled refresh job is configured. A production endpoint requires verified-auth integration, rate limiting, safe audit events, access-token lifecycle policy, and explicit review before enablement.
+
+
+### YouTube OAuth lifecycle audit events
+
+Migration `0032_create_youtube_oauth_audit_events.sql` adds a durable, owner-scoped D1 audit ledger for YouTube connection lifecycle events. The matching Prisma model uses an allowlisted event type and outcome. Events store only an opaque event ID, owner ID, optional credential ID, event type, outcome, and timestamp.
+
+The repository deliberately has no arbitrary metadata field. It cannot accept provider response bodies, request payloads, access tokens, refresh tokens, encrypted envelopes, IVs, or key material. Owner history is selected with an explicit field list and is capped at 100 events (25 by default). Owner deletion cascades the history; credential deletion nulls the optional credential reference while retaining the owner event.
+
+The prototype-only `POST /db/youtube-oauth-audit-test` runs synthetic tests for allowlisted event recording, identifier/timestamp validation, safe-field-only reads, bounded history, and absence of arbitrary metadata. CI asserts the diagnostic returns 404 outside prototype mode. This is currently an audit-storage primitive: refresh, rotation, and disconnect orchestrators do not yet write audit events transactionally, and there is no public audit-history route. Wire each lifecycle operation to this repository with explicit failure policy and transaction boundaries before exposing account management. No production D1 migration has been applied.
