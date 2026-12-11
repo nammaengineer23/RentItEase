@@ -1316,6 +1316,13 @@ jobs:
           test "$youtube_remote_revocation_status" = "200"
           grep -q '"status":"ok"' /tmp/youtube-oauth-remote-revocation.json
           grep -q '"sanitizesNetworkErrors":true' /tmp/youtube-oauth-remote-revocation.json
+          youtube_disconnect_status=$(curl --silent --show-error --output /tmp/youtube-oauth-disconnect.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-credential-disconnect-test)
+          cat /tmp/youtube-oauth-disconnect.json
+          test "$youtube_disconnect_status" = "200"
+          grep -q '"status":"ok"' /tmp/youtube-oauth-disconnect.json
+          grep -q '"otherOwnerCannotDisconnectOrRevokeRemotely":true' /tmp/youtube-oauth-disconnect.json
+          grep -q '"confirmedRemoteRevocationTombstonesLocally":true' /tmp/youtube-oauth-disconnect.json
+          grep -q '"remoteFailureStillTombstonesLocally":true' /tmp/youtube-oauth-disconnect.json
           youtube_publication_d1_status=$(curl --silent --show-error --output /tmp/youtube-publication-d1-store.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-publication-d1-store-test)
           cat /tmp/youtube-publication-d1-store.json
           test "$youtube_publication_d1_status" = "200"
@@ -1494,6 +1501,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-rotation-orchestration-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-revocation-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-remote-revocation-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-disconnect-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/nearby-properties-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/record-property-view-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/property-visit-lifecycle-route-test)" = "404"
