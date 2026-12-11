@@ -15,12 +15,9 @@ type CredentialRepository = {
   }): Promise<boolean>;
 };
 
-export type YoutubeOAuthRefreshResult = {
-  status: 'refreshed' | 'conflict';
-  accessToken: string;
-  expiresIn: number;
-  tokenType: 'Bearer';
-};
+export type YoutubeOAuthRefreshResult =
+  | { status: 'refreshed'; accessToken: string; expiresIn: number; tokenType: 'Bearer' }
+  | { status: 'conflict' };
 
 /**
  * Refreshes one already owner-scoped credential. The refresh token is decrypted
@@ -98,8 +95,9 @@ export async function refreshStoredYoutubeOAuthCredential(input: {
         now: input.now,
       });
     }
+    if (!persisted) return { status: 'conflict' };
     return {
-      status: persisted ? 'refreshed' : 'conflict',
+      status: 'refreshed',
       accessToken: token.accessToken,
       expiresIn: token.expiresIn,
       tokenType: 'Bearer',
