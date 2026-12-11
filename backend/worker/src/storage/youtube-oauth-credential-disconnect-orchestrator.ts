@@ -74,16 +74,18 @@ export async function disconnectOwnerYoutubeOAuthCredential(input: {
   });
   const remoteEvent = remote === 'confirmed' ? 'DISCONNECT_REMOTE_CONFIRMED'
     : remote === 'rejected' ? 'DISCONNECT_REMOTE_REJECTED' : 'DISCONNECT_REMOTE_UNAVAILABLE';
-  await recordYoutubeOAuthAuditEvent({
-    db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
-    eventType: remoteEvent,
-    outcome: remote === 'confirmed' ? 'SUCCESS' : remote === 'rejected' ? 'REJECTED' : 'UNAVAILABLE',
-    createdAt: input.now,
-  });
-  await recordYoutubeOAuthAuditEvent({
-    db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
-    eventType: revoked ? 'LOCAL_REVOKED' : 'LOCAL_REVOKE_CONFLICT',
-    outcome: revoked ? 'SUCCESS' : 'CONFLICT', createdAt: input.now,
-  });
+  await Promise.all([
+    recordYoutubeOAuthAuditEvent({
+      db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
+      eventType: remoteEvent,
+      outcome: remote === 'confirmed' ? 'SUCCESS' : remote === 'rejected' ? 'REJECTED' : 'UNAVAILABLE',
+      createdAt: input.now,
+    }),
+    recordYoutubeOAuthAuditEvent({
+      db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
+      eventType: revoked ? 'LOCAL_REVOKED' : 'LOCAL_REVOKE_CONFLICT',
+      outcome: revoked ? 'SUCCESS' : 'CONFLICT', createdAt: input.now,
+    }),
+  ]);
   return { local: revoked ? 'revoked' : 'conflict', remote };
 }
