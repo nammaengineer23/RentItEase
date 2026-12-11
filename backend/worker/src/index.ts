@@ -37,6 +37,7 @@ import { runYoutubeOAuthCredentialD1IntegrationTests } from './storage/youtube-o
 import { runYoutubeOAuthKeyringSyntheticTests } from './storage/youtube-oauth-keyring.synthetic-test';
 import { runYoutubeOAuthCredentialRotationOrchestrationD1Tests } from './storage/youtube-oauth-credential-rotation-orchestrator.d1.integration-test';
 import { runYoutubeOAuthCredentialRevocationD1Tests } from './storage/youtube-oauth-credential-revocation-orchestrator.d1.integration-test';
+import { runYoutubeOAuthRemoteRevocationSyntheticTests } from './storage/youtube-oauth-remote-revocation.synthetic-test';
 import { runPrivateOriginalVideoSyntheticTests } from './storage/private-original-video-route.synthetic-test';
 import { runPrivatePropertyMediaSyntheticTests } from './storage/private-property-media-route.synthetic-test';
 import { runPublicPropertyMediaSyntheticTests } from './storage/public-property-media-route.synthetic-test';
@@ -653,6 +654,18 @@ app.post('/db/youtube-oauth-credential-revocation-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-oauth-credential-revocation', ...checks }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'failed', test: 'youtube-oauth-credential-revocation', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
+  }
+});
+
+
+app.post('/db/youtube-oauth-remote-revocation-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runYoutubeOAuthRemoteRevocationSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-oauth-remote-revocation', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'youtube-oauth-remote-revocation', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
   }
 });
 
