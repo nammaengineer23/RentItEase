@@ -121,14 +121,17 @@ export function createYoutubeOAuthCredentialD1Repository(db: YoutubeOAuthCredent
     },
 
     async markRefreshed(input: {
-      id: string; ownerId: string; expectedKeyVersion: string; now: string;
+      id: string; ownerId: string; expectedKeyVersion: string; expectedIv: string;
+      expectedCiphertext: string; now: string;
     }): Promise<boolean> {
       if (!validId(input.id) || !validId(input.ownerId) || !input.expectedKeyVersion ||
-          !Number.isFinite(Date.parse(input.now))) return false;
+          !input.expectedIv || !input.expectedCiphertext || !Number.isFinite(Date.parse(input.now))) return false;
       const result = await db.prepare(`UPDATE "YouTubeOAuthCredential"
         SET "lastRefreshedAt"=?, "updatedAt"=?
-        WHERE "id"=? AND "ownerId"=? AND "status"='ACTIVE' AND "keyVersion"=? AND "iv" IS NOT NULL AND "ciphertext" IS NOT NULL`)
-        .bind(input.now, input.now, input.id, input.ownerId, input.expectedKeyVersion).run();
+        WHERE "id"=? AND "ownerId"=? AND "status"='ACTIVE' AND "keyVersion"=?
+          AND "iv"=? AND "ciphertext"=? AND "revokedAt" IS NULL`)
+        .bind(input.now, input.now, input.id, input.ownerId, input.expectedKeyVersion,
+          input.expectedIv, input.expectedCiphertext).run();
       return oneChange(result);
     },
   };
