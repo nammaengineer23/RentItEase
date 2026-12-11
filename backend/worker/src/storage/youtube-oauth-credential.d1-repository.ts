@@ -4,6 +4,7 @@ type D1Result = { success: boolean; meta?: { changes?: number } };
 type D1Statement = {
   bind(...values: unknown[]): D1Statement;
   first<T>(): Promise<T | null>;
+  all<T>(): Promise<{ success: boolean; results?: T[] }>;
   run(): Promise<D1Result>;
 };
 export type YoutubeOAuthCredentialD1Database = {
