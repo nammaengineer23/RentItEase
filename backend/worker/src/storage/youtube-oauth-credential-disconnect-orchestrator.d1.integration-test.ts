@@ -18,6 +18,7 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
   const unavailableId = `yt-disconnect-unavailable-${suffix}`;
   const misconfiguredId = `yt-disconnect-misconfigured-${suffix}`;
   const corruptedId = `yt-disconnect-corrupted-${suffix}`;
+  const rejectedId = `yt-disconnect-rejected-${suffix}`;
   const now = new Date().toISOString();
   const rawKey = crypto.getRandomValues(new Uint8Array(32));
   const keyringSecret = JSON.stringify({ 'test-key': encodeBase64(rawKey) });
@@ -28,7 +29,7 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
         .bind(id, label, `${id}@example.invalid`, now, 'synthetic-only').run();
       if (!inserted.success || inserted.meta?.changes !== 1) throw new Error('Could not create synthetic disconnect owner.');
     }
-    for (const [id, channel] of [[confirmedId, 'confirmed'], [unavailableId, 'unavailable'], [misconfiguredId, 'misconfigured'], [corruptedId, 'corrupted']] as const) {
+    for (const [id, channel] of [[confirmedId, 'confirmed'], [unavailableId, 'unavailable'], [misconfiguredId, 'misconfigured'], [corruptedId, 'corrupted'], [rejectedId, 'rejected']] as const) {
       const envelope = await encryptYoutubeRefreshToken({
         accountId: id, keyVersion: 'test-key', rawKey, refreshToken: `synthetic-${channel}-refresh-token`,
       });
@@ -63,6 +64,26 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
       confirmed.local === 'revoked' && confirmed.remote === 'confirmed' &&
       confirmedRow?.status === 'REVOKED' && confirmedRow.iv === null &&
       confirmedRow.ciphertext === null && typeof confirmedRow.revokedAt === 'string';
+
+    let repeatedRemoteCalls = 0;
+    const repeated = await disconnectOwnerYoutubeOAuthCredential({
+      db, credentialId: confirmedId, ownerId, keyringSecret,
+      activeKeyVersion: 'test-key', now,
+      remoteRevoker: async () => { repeatedRemoteCalls += 1; return 'confirmed'; },
+    });
+    checks.alreadyRevokedCredentialCannotBeRemotelyRevokedAgain =
+      repeated.local === 'not_found' && repeated.remote === 'not_attempted' && repeatedRemoteCalls === 0;
+
+    const rejected = await disconnectOwnerYoutubeOAuthCredential({
+      db, credentialId: rejectedId, ownerId, keyringSecret,
+      activeKeyVersion: 'test-key', now,
+      remoteRevoker: async () => 'rejected',
+    });
+    const rejectedRow = await db.prepare('SELECT "status","iv","ciphertext" FROM "YouTubeOAuthCredential" WHERE "id"=?')
+      .bind(rejectedId).first<{status:string;iv:string|null;ciphertext:string|null}>();
+    checks.remoteRejectionStillTombstonesLocally =
+      rejected.local === 'revoked' && rejected.remote === 'rejected' &&
+      rejectedRow?.status === 'REVOKED' && rejectedRow.iv === null && rejectedRow.ciphertext === null;
 
     const unavailable = await disconnectOwnerYoutubeOAuthCredential({
       db, credentialId: unavailableId, ownerId, keyringSecret,
