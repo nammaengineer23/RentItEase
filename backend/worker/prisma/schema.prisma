@@ -133,6 +133,7 @@ model User {
   generatedReelUploadIntents PropertyGeneratedReelUploadIntent[]
   socialMarketingConsents SocialMarketingConsent[] @relation("UserSocialMarketingConsents")
   youtubeOAuthCredentials YouTubeOAuthCredential[]
+  youtubeOAuthAuditEvents YouTubeOAuthAuditEvent[]
 
 }
 
@@ -907,7 +908,41 @@ model YouTubeOAuthCredential {
   createdAt        DateTime                     @default(now())
   updatedAt        DateTime                     @updatedAt
   owner            User                         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  auditEvents      YouTubeOAuthAuditEvent[]
 
   @@index([ownerId, status, updatedAt])
   @@index([status, updatedAt])
+}
+
+
+enum YouTubeOAuthAuditEventType {
+  CONNECTED
+  REFRESHED
+  REFRESH_CONFLICT
+  ROTATED
+  DISCONNECT_REMOTE_CONFIRMED
+  DISCONNECT_REMOTE_REJECTED
+  DISCONNECT_REMOTE_UNAVAILABLE
+  LOCAL_REVOKED
+}
+
+enum YouTubeOAuthAuditOutcome {
+  SUCCESS
+  CONFLICT
+  REJECTED
+  UNAVAILABLE
+}
+
+model YouTubeOAuthAuditEvent {
+  id           String                    @id
+  ownerId      String
+  credentialId String?
+  eventType    YouTubeOAuthAuditEventType
+  outcome      YouTubeOAuthAuditOutcome
+  createdAt    DateTime                  @default(now())
+  owner        User                      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  credential   YouTubeOAuthCredential?   @relation(fields: [credentialId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId, createdAt])
+  @@index([credentialId, createdAt])
 }
