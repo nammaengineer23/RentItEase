@@ -128,7 +128,7 @@ for (const item of graph) {
 }
 
 function normalizeAction(value) {
-  return String(value ?? "").toUpperCase().replace(/\\s+/g, " ");
+  return String(value ?? "").toUpperCase().replace(/\s+/g, " ");
 }
 for (const [parent, expected] of [
   [manifest.currentD1PropertyGraph.parent.table, manifest.currentD1PropertyGraph.parent.references],
