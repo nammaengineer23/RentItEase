@@ -26,6 +26,13 @@ export async function runYoutubeOAuthCredentialD1IntegrationTests(db: YoutubeOAu
     checks.ownerCanReadActiveEnvelope = ownerRead?.ownerId === ownerId &&
       ownerRead.keyVersion === firstEnvelope.keyVersion && ownerRead.ciphertext === firstEnvelope.ciphertext;
     checks.otherOwnerCannotReadEnvelope = await repo.findActiveForOwner({ id: credentialId, ownerId: otherOwnerId }) === null;
+    const ownerMetadata = await repo.listActiveMetadataForOwner({ ownerId, limit: 50 });
+    checks.ownerCanListSafeConnectionMetadata = ownerMetadata.length === 1 &&
+      ownerMetadata[0].id === credentialId &&
+      ownerMetadata[0].youtubeChannelId === channelId &&
+      !('ciphertext' in ownerMetadata[0]) && !('iv' in ownerMetadata[0]) && !('keyVersion' in ownerMetadata[0]);
+    checks.otherOwnerCannotListConnectionMetadata =
+      (await repo.listActiveMetadataForOwner({ ownerId: otherOwnerId })).length === 0;
     checks.rotationCompareAndSetSucceeded = await repo.replaceEnvelope({
       id: credentialId, ownerId, expectedKeyVersion: firstEnvelope.keyVersion,
       expectedIv: firstEnvelope.iv, expectedCiphertext: firstEnvelope.ciphertext, nextEnvelope: secondEnvelope, now: rotatedAt,
@@ -51,6 +58,8 @@ export async function runYoutubeOAuthCredentialD1IntegrationTests(db: YoutubeOAu
     checks.revokedRowHasNoEncryptedMaterial = revoked?.status === 'REVOKED' &&
       revoked.iv === null && revoked.ciphertext === null && revoked.revokedAt === revokedAt;
     checks.revokedCredentialCannotBeRead = await repo.findActiveForOwner({ id: credentialId, ownerId }) === null;
+    checks.revokedCredentialAbsentFromSafeMetadata =
+      (await repo.listActiveMetadataForOwner({ ownerId })).length === 0;
     if (Object.values(checks).some((value) => value !== true)) {
       throw new Error(`YouTube OAuth credential D1 integration checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => key).join(', ')}`);
     }
