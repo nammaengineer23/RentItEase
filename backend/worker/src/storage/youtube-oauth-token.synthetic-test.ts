@@ -20,7 +20,7 @@ export async function runYoutubeOAuthTokenSyntheticTests(): Promise<Record<strin
         access_token: 'short-lived-access-token',
         expires_in: 3600,
         token_type: 'Bearer',
-        scope: 'https://www.googleapis.com/auth/youtube.upload',
+        scope: 'https://www.googleapis.com/auth/youtube.upload',\n        refresh_token: 'server-rotated-refresh-token',
       }), { status: 200 });
     },
   });
@@ -32,7 +32,7 @@ export async function runYoutubeOAuthTokenSyntheticTests(): Promise<Record<strin
       contentType !== 'application/x-www-form-urlencoded' ||
       result.accessToken !== 'short-lived-access-token' ||
       result.expiresIn !== 3600 ||
-      result.tokenType !== 'Bearer') {
+      result.tokenType !== 'Bearer' ||\n      result.rotatedRefreshToken !== 'server-rotated-refresh-token') {
     throw new Error('YouTube OAuth refresh did not use the expected server-side token exchange.');
   }
 
@@ -120,7 +120,7 @@ export async function runYoutubeOAuthTokenSyntheticTests(): Promise<Record<strin
   return {
     usesGoogleOAuthTokenEndpoint: true,
     usesServerSideRefreshGrant: true,
-    doesNotExposeRefreshTokenInResult: true,
+    providerRotatedRefreshTokenAvailableOnlyToInternalService: result.rotatedRefreshToken === 'server-rotated-refresh-token',
     validatesBearerTokenAndExpiry: true,
     rejectsInvalidCredentialsAndProviderResponses: true,
     doesNotLeakProviderErrorBodies: true,\n    refreshWithoutRotationIsRecorded,\n    rotatedRefreshTokenIsEncryptedBeforeSuccess,
