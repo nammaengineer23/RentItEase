@@ -285,7 +285,7 @@ Migration `0031_create_youtube_oauth_credentials.sql` and the matching Prisma mo
 
 ### YouTube OAuth D1 repository lifecycle
 
-The internal `youtube-oauth-credential.d1-repository.ts` repository stores only versioned AES-GCM envelopes. It does not perform OAuth, resolve encryption keys, decrypt tokens, or expose credentials through owner-facing routes.
+The internal `youtube-oauth-credential.d1-repository.ts` repository stores only versioned AES-GCM envelopes. It does not perform OAuth, resolve encryption keys, decrypt tokens, or expose credentials through owner-facing routes. The internal refresh service decrypts only within a single owner-scoped operation, exchanges the token server-side, and persists an optional Google-rotated refresh token as a new AES-GCM envelope before reporting success. Refresh timestamps and envelope replacement use compare-and-set predicates over the current envelope. Access tokens are returned only to the internal caller; refresh tokens and encrypted envelope fields are never returned. No refresh route is registered.
 
 - Insert requires a valid owner, channel ID and encrypted envelope. The database's unique channel constraint prevents duplicate channel ownership.
 - Active reads require both credential ID and owner ID and exclude revoked or incomplete records.
