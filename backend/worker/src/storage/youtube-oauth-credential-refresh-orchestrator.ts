@@ -4,8 +4,8 @@ import { createYoutubeOAuthKeyring } from './youtube-oauth-keyring';
 import { refreshYoutubeAccessToken } from './youtube-oauth-token';
 
 export type YoutubeOAuthCredentialRefreshOutcome =
-  | { status: 'not_found' }
-  | { status: 'refreshed' | 'conflict'; accessToken: string; expiresIn: number; tokenType: 'Bearer' };
+  | { status: 'not_found' | 'conflict' }
+  | { status: 'refreshed'; accessToken: string; expiresIn: number; tokenType: 'Bearer' };
 
 /**
  * Owner-scoped refresh orchestration. The owner ID must come from verified
