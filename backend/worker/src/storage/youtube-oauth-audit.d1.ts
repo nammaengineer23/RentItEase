@@ -1,7 +1,7 @@
 export type YoutubeOAuthAuditEventType =
   | 'CONNECTED' | 'REFRESHED' | 'REFRESH_CONFLICT' | 'ROTATED'
   | 'DISCONNECT_REMOTE_CONFIRMED' | 'DISCONNECT_REMOTE_REJECTED'
-  | 'DISCONNECT_REMOTE_UNAVAILABLE' | 'LOCAL_REVOKED';
+  | 'DISCONNECT_REMOTE_UNAVAILABLE' | 'LOCAL_REVOKED' | 'REFRESH_UNAVAILABLE' | 'ROTATION_CONFLICT' | 'LOCAL_REVOKE_CONFLICT';
 export type YoutubeOAuthAuditOutcome = 'SUCCESS' | 'CONFLICT' | 'REJECTED' | 'UNAVAILABLE';
 export type YoutubeOAuthAuditEvent = {
   id: string;
@@ -21,7 +21,7 @@ export type YoutubeOAuthAuditD1Database = { prepare(sql: string): Statement };
 const EVENT_TYPES = new Set<YoutubeOAuthAuditEventType>([
   'CONNECTED', 'REFRESHED', 'REFRESH_CONFLICT', 'ROTATED',
   'DISCONNECT_REMOTE_CONFIRMED', 'DISCONNECT_REMOTE_REJECTED',
-  'DISCONNECT_REMOTE_UNAVAILABLE', 'LOCAL_REVOKED',
+  'DISCONNECT_REMOTE_UNAVAILABLE', 'LOCAL_REVOKED', 'REFRESH_UNAVAILABLE', 'ROTATION_CONFLICT', 'LOCAL_REVOKE_CONFLICT',
 ]);
 const OUTCOMES = new Set<YoutubeOAuthAuditOutcome>(['SUCCESS', 'CONFLICT', 'REJECTED', 'UNAVAILABLE']);
 const validId = (value: string) => typeof value === 'string' && value.length > 0 && value.length <= 256 && !/[\r\n]/.test(value);
