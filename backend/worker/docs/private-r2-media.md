@@ -348,4 +348,12 @@ This is local credential revocation only. It does not call Google's remote token
 - Network failures become a generic error without exposing the original fetch exception. Invalid or newline-containing tokens are rejected before network access.
 - Synthetic CI tests inject a fake fetcher; no Google endpoint is contacted and no real token is used. The diagnostic is prototype-mode-only and CI asserts 404 in normal mode.
 
-This is not yet wired to a public disconnect route or to the D1 revocation orchestrator. Do not claim that a credential has been remotely revoked merely because the local tombstone succeeds. The future disconnect flow must derive owner identity from verified auth, decrypt only the selected owner's refresh token, attempt remote revocation, then always apply the local tombstone to prevent future reuse. It should report remote confirmation separately from local disconnection, and must never return tokens or provider response bodies.
+`storage/youtube-oauth-credential-disconnect-orchestrator.ts` now composes the owner-scoped D1 lookup, versioned keyring, AES-GCM decryption, Google revocation client, and local tombstone:
+
+- The owner ID is an explicit trusted input; the D1 lookup binds credential ID, owner ID, and ACTIVE status before keyring creation or decryption. A different owner's credential is indistinguishable from missing and causes no provider call.
+- The selected refresh token is decrypted only in the orchestration call and passed directly to the provider adapter; no token is returned. Per-call key bytes and the keyring are cleared in `finally` blocks.
+- Google confirmation, rejection, and unavailability are reported separately from local status. Regardless of provider rejection or network failure, local revocation is attempted and encrypted IV/ciphertext are cleared through the existing D1 compare-and-set tombstone.
+- A local CAS conflict is surfaced rather than reported as disconnected. The caller must safely reconcile/retry; do not claim local disconnection on conflict.
+- Isolated-D1 tests cover cross-owner denial/no provider call, confirmed remote revocation plus local tombstone, and remote failure with local tombstone. CI asserts the diagnostic is 404 outside prototype mode.
+
+This remains internal orchestration plus a CI-only diagnostic, not a user-facing API. No verified-auth route, audit log, rate limit, live keyring, or Google account is configured. A production disconnect endpoint still requires explicit user action, canonical owner identity from verified auth middleware, safe audit events, rate limiting, and review of CAS-conflict handling before enablement.
