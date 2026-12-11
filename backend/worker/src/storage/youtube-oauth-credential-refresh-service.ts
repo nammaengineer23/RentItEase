@@ -60,10 +60,10 @@ export async function refreshStoredYoutubeOAuthCredential(input: {
       refreshToken,
     });
     if (!token || token.tokenType !== 'Bearer' || !token.accessToken ||
-        token.accessToken.length > 8192 || /[\\r\\n]/.test(token.accessToken) ||
+        token.accessToken.length > 8192 || /[\r\n]/.test(token.accessToken) ||
         !Number.isFinite(token.expiresIn) || token.expiresIn < 60 || token.expiresIn > 86400 ||
         (token.rotatedRefreshToken !== undefined &&
-          (!token.rotatedRefreshToken || token.rotatedRefreshToken.length > 16_384 || /[\\r\\n]/.test(token.rotatedRefreshToken)))) {
+          (!token.rotatedRefreshToken || token.rotatedRefreshToken.length > 16_384 || /[\r\n]/.test(token.rotatedRefreshToken)))) {
       throw new Error('The YouTube OAuth refresh result is invalid.');
     }
 
