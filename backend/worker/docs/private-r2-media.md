@@ -289,11 +289,12 @@ The internal `youtube-oauth-credential.d1-repository.ts` repository stores only 
 
 - Insert requires a valid owner, channel ID and encrypted envelope. The database's unique channel constraint prevents duplicate channel ownership.
 - Active reads require both credential ID and owner ID and exclude revoked or incomplete records.
+- Owner-scoped connection metadata listing selects only channel identity/title and lifecycle timestamps; it never selects IV, ciphertext, or key-version columns. The result is bounded to at most 20 active rows and omits revoked/incomplete credentials.
 - Rotation is a compare-and-set update over credential ID, owner ID, current key version, IV and ciphertext. A stale worker cannot overwrite a newer envelope.
 - Revocation uses the same compare-and-set predicates and atomically sets REVOKED while clearing IV and ciphertext. It preserves the key version and revocation timestamp as non-secret audit metadata.
 - Refresh timestamp updates are owner- and key-version-scoped.
 - Synthetic tests cover SQL predicates and conflict handling; isolated local D1 integration tests cover real inserts, owner isolation, rotation races and revocation cleanup.
-- The repository is not wired to public routes or scheduled publishing. External Google token revocation is not implemented; local revocation must not be represented as provider-side revocation.
+- The repository is not wired to public routes or scheduled publishing. A separate disconnect orchestrator attempts Google remote token revocation and always performs local tombstoning; it reports provider confirmation/rejection/unavailability separately from local state. Local tombstoning alone must not be represented as provider-side revocation.
 
 
 ## YouTube OAuth encryption keyring and D1 rotation
