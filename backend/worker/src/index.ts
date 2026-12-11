@@ -31,6 +31,7 @@ import { runYoutubePublicationConfirmationSyntheticTests } from './storage/youtu
 import { runYoutubePublicationD1StoreSyntheticTests } from './storage/youtube-publication-d1-store.synthetic-test';
 import { runYoutubeStatusClientSyntheticTests } from './storage/youtube-status-client.synthetic-test';
 import { runYoutubeOAuthTokenSyntheticTests } from './storage/youtube-oauth-token.synthetic-test';
+import { runYoutubeOAuthAuthorizationSyntheticTests } from './storage/youtube-oauth-authorization.synthetic-test';
 import { runYoutubeOAuthCredentialVaultSyntheticTests } from './storage/youtube-oauth-credential-vault.synthetic-test';
 import { runYoutubeOAuthCredentialD1RepositorySyntheticTests } from './storage/youtube-oauth-credential.d1-repository.synthetic-test';
 import { runYoutubeOAuthCredentialD1IntegrationTests } from './storage/youtube-oauth-credential.d1.integration-test';
@@ -580,6 +581,16 @@ app.post('/db/youtube-status-client-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-status-client', ...checks }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'failed', test: 'youtube-status-client', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
+  }
+});
+
+app.post('/db/youtube-oauth-authorization-test', async (context) => {
+  try {
+    const checks = await runYoutubeOAuthAuthorizationSyntheticTests();
+    const passed = Object.values(checks).every(Boolean);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-oauth-authorization', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'youtube-oauth-authorization', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
   }
 });
 
