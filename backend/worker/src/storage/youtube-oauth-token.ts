@@ -5,6 +5,7 @@ export type YoutubeAccessToken = {
   expiresIn: number;
   tokenType: 'Bearer';
   scope?: string;
+  rotatedRefreshToken?: string;
 };
 
 /**
@@ -76,10 +77,15 @@ export async function refreshYoutubeAccessToken(input: {
       token.expires_in > 86400) {
     throw new Error('Google returned an incomplete OAuth token response.');
   }
+  const rotatedRefreshToken = token.refresh_token;
+  if (rotatedRefreshToken !== undefined && (typeof rotatedRefreshToken !== 'string' || !rotatedRefreshToken || rotatedRefreshToken.length > 16_384 || /[\r\n]/.test(rotatedRefreshToken))) {
+    throw new Error('Google returned an invalid OAuth refresh token.');
+  }
   return {
     accessToken: token.access_token,
     expiresIn: token.expires_in,
     tokenType: 'Bearer',
     scope: typeof token.scope === 'string' ? token.scope : undefined,
+    rotatedRefreshToken: typeof rotatedRefreshToken === 'string' ? rotatedRefreshToken : undefined,
   };
 }
