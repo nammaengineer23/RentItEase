@@ -2,6 +2,7 @@ import { decryptYoutubeRefreshToken, type EncryptedYoutubeRefreshToken } from '.
 import { createYoutubeOAuthCredentialD1Repository, type YoutubeOAuthCredentialD1Database } from './youtube-oauth-credential.d1-repository';
 import { createYoutubeOAuthKeyring } from './youtube-oauth-keyring';
 import { revokeYoutubeOAuthRefreshToken } from './youtube-oauth-remote-revocation';
+import { recordYoutubeOAuthAuditEvent } from './youtube-oauth-audit-writer';
 
 export type YoutubeOAuthDisconnectResult = {
   local: 'revoked' | 'conflict' | 'not_found';
@@ -70,6 +71,19 @@ export async function disconnectOwnerYoutubeOAuthCredential(input: {
     expectedIv: credential.iv,
     expectedCiphertext: credential.ciphertext,
     now: input.now,
+  });
+  const remoteEvent = remote === 'confirmed' ? 'DISCONNECT_REMOTE_CONFIRMED'
+    : remote === 'rejected' ? 'DISCONNECT_REMOTE_REJECTED' : 'DISCONNECT_REMOTE_UNAVAILABLE';
+  await recordYoutubeOAuthAuditEvent({
+    db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
+    eventType: remoteEvent,
+    outcome: remote === 'confirmed' ? 'SUCCESS' : remote === 'rejected' ? 'REJECTED' : 'UNAVAILABLE',
+    createdAt: input.now,
+  });
+  await recordYoutubeOAuthAuditEvent({
+    db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
+    eventType: revoked ? 'LOCAL_REVOKED' : 'LOCAL_REVOKE_CONFLICT',
+    outcome: revoked ? 'SUCCESS' : 'CONFLICT', createdAt: input.now,
   });
   return { local: revoked ? 'revoked' : 'conflict', remote };
 }
