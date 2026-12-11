@@ -78,7 +78,7 @@ export async function runYoutubeOAuthTokenSyntheticTests(): Promise<Record<strin
     replaceEnvelope: async (input: Record<string, unknown>) => { replaceInput = input; return true; },
   };
   const noRotation = await refreshStoredYoutubeOAuthCredential({
-    credential, keyring, repository,
+    credential, keyring, repository: repository as never,
     clientId: 'server-client', clientSecret: 'server-secret', now,
     refresh: async ({ refreshToken }) => {
       if (refreshToken !== 'synthetic-original-refresh-token') throw new Error('Wrong stored refresh token.');
