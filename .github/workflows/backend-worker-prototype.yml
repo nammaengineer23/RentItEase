@@ -1512,6 +1512,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-publication-d1-store-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-status-client-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-token-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-audit-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-vault-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-keyring-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-d1-repository-test)" = "404"
@@ -1615,6 +1616,16 @@ jobs:
           grep -q '"rejectsMissingOrMismatchedVideo":true' /tmp/youtube-status-client.json
           grep -q '"rejectsMalformedProviderJson":true' /tmp/youtube-status-client.json
           
+          youtube_oauth_audit_status=$(curl --silent --show-error --output /tmp/youtube-oauth-audit.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-audit-test)
+          cat /tmp/youtube-oauth-audit.json
+          test "$youtube_oauth_audit_status" = "200"
+          grep -q '"status":"ok"' /tmp/youtube-oauth-audit.json
+          grep -q '"recordsAllowlistedLifecycleEvent":true' /tmp/youtube-oauth-audit.json
+          grep -q '"rejectsInvalidIdentifiersAndTimestamps":true' /tmp/youtube-oauth-audit.json
+          grep -q '"listsOnlySafeAuditFields":true' /tmp/youtube-oauth-audit.json
+          grep -q '"boundsOwnerHistoryLimit":true' /tmp/youtube-oauth-audit.json
+          grep -q '"doesNotAcceptArbitraryMetadata":true' /tmp/youtube-oauth-audit.json
+
           youtube_oauth_token_status=$(curl --silent --show-error --output /tmp/youtube-oauth-token.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-token-test)
           cat /tmp/youtube-oauth-token.json
           test "$youtube_oauth_token_status" = "200"
