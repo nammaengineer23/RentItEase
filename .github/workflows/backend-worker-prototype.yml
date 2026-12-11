@@ -1513,6 +1513,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-status-client-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-token-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-audit-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-audit-d1-integration-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-vault-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-keyring-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-d1-repository-test)" = "404"
@@ -1616,6 +1617,16 @@ jobs:
           grep -q '"rejectsMissingOrMismatchedVideo":true' /tmp/youtube-status-client.json
           grep -q '"rejectsMalformedProviderJson":true' /tmp/youtube-status-client.json
           
+          youtube_oauth_audit_d1_status=$(curl --silent --show-error --output /tmp/youtube-oauth-audit-d1.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-audit-d1-integration-test)
+          cat /tmp/youtube-oauth-audit-d1.json
+          test "$youtube_oauth_audit_d1_status" = "200"
+          grep -q '"status":"ok"' /tmp/youtube-oauth-audit-d1.json
+          grep -q '"ownerEventPersisted":true' /tmp/youtube-oauth-audit-d1.json
+          grep -q '"ownerCanReadOwnAuditEvent":true' /tmp/youtube-oauth-audit-d1.json
+          grep -q '"otherOwnerCannotReadAuditEvent":true' /tmp/youtube-oauth-audit-d1.json
+          grep -q '"auditRowContainsOnlySafeFields":true' /tmp/youtube-oauth-audit-d1.json
+          grep -q '"ownerHistoryLimitApplied":true' /tmp/youtube-oauth-audit-d1.json
+
           youtube_oauth_audit_status=$(curl --silent --show-error --output /tmp/youtube-oauth-audit.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-audit-test)
           cat /tmp/youtube-oauth-audit.json
           test "$youtube_oauth_audit_status" = "200"
