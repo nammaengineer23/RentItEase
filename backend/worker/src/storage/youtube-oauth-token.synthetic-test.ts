@@ -73,9 +73,10 @@ export async function runYoutubeOAuthTokenSyntheticTests(): Promise<Record<strin
   };
   let markInput: Record<string, unknown> | undefined;
   let replaceInput: Record<string, unknown> | undefined;
+  let persistRefresh = true;
   const repository = {
-    markRefreshed: async (input: Record<string, unknown>) => { markInput = input; return true; },
-    replaceEnvelope: async (input: Record<string, unknown>) => { replaceInput = input; return true; },
+    markRefreshed: async (input: Record<string, unknown>) => { markInput = input; return persistRefresh; },
+    replaceEnvelope: async (input: Record<string, unknown>) => { replaceInput = input; return persistRefresh; },
   };
   const noRotation = await refreshStoredYoutubeOAuthCredential({
     credential, keyring, repository: repository as never,
@@ -89,6 +90,16 @@ export async function runYoutubeOAuthTokenSyntheticTests(): Promise<Record<strin
     noRotation.accessToken === 'synthetic-access-token' && noRotation.expiresIn === 3600 &&
     markInput?.expectedIv === envelope.iv && markInput?.expectedCiphertext === envelope.ciphertext &&
     replaceInput === undefined && !('refreshToken' in noRotation);
+  persistRefresh = false;
+  const conflictResult = await refreshStoredYoutubeOAuthCredential({
+    credential, keyring, repository: repository as never,
+    clientId: 'server-client', clientSecret: 'server-secret', now,
+    refresh: async () => ({ accessToken: 'must-not-escape', expiresIn: 3600, tokenType: 'Bearer' }),
+  });
+  const compareAndSetConflictDiscardsAccessToken =
+    conflictResult.status === 'conflict' && !('accessToken' in conflictResult);
+  persistRefresh = true;
+
   const rotated = await refreshStoredYoutubeOAuthCredential({
     credential, keyring, repository,
     clientId: 'server-client', clientSecret: 'server-secret', now,
@@ -113,7 +124,7 @@ export async function runYoutubeOAuthTokenSyntheticTests(): Promise<Record<strin
   keyring.destroy();
   oldKey.fill(0);
   newKey.fill(0);
-  if (!refreshWithoutRotationIsRecorded || !rotatedRefreshTokenIsEncryptedBeforeSuccess) {
+  if (!refreshWithoutRotationIsRecorded || !rotatedRefreshTokenIsEncryptedBeforeSuccess || !compareAndSetConflictDiscardsAccessToken) {
     throw new Error('Owner-scoped YouTube refresh persistence checks failed.');
   }
 
@@ -123,6 +134,6 @@ export async function runYoutubeOAuthTokenSyntheticTests(): Promise<Record<strin
     providerRotatedRefreshTokenAvailableOnlyToInternalService: result.rotatedRefreshToken === 'server-rotated-refresh-token',
     validatesBearerTokenAndExpiry: true,
     rejectsInvalidCredentialsAndProviderResponses: true,
-    doesNotLeakProviderErrorBodies: true,\n    refreshWithoutRotationIsRecorded,\n    rotatedRefreshTokenIsEncryptedBeforeSuccess,
+    doesNotLeakProviderErrorBodies: true,\n    refreshWithoutRotationIsRecorded,\n    rotatedRefreshTokenIsEncryptedBeforeSuccess,\n    compareAndSetConflictDiscardsAccessToken,
   };
 }
