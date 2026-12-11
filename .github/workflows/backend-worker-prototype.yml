@@ -1323,6 +1323,7 @@ jobs:
           grep -q '"otherOwnerCannotDisconnectOrRevokeRemotely":true' /tmp/youtube-oauth-disconnect.json
           grep -q '"confirmedRemoteRevocationTombstonesLocally":true' /tmp/youtube-oauth-disconnect.json
           grep -q '"remoteFailureStillTombstonesLocally":true' /tmp/youtube-oauth-disconnect.json
+          grep -q '"malformedKeyringStillTombstonesLocally":true' /tmp/youtube-oauth-disconnect.json
           youtube_publication_d1_status=$(curl --silent --show-error --output /tmp/youtube-publication-d1-store.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-publication-d1-store-test)
           cat /tmp/youtube-publication-d1-store.json
           test "$youtube_publication_d1_status" = "200"
