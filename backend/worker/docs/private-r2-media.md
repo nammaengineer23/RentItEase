@@ -383,3 +383,17 @@ This is local credential revocation only. It does not call Google's remote token
 - Isolated-D1 tests cover cross-owner denial/no provider call, confirmed remote revocation plus local tombstone, remote rejection, remote failure, malformed keyring configuration, corrupted ciphertext/decryption failure with local tombstone, and repeat disconnect after revocation (no second provider call). The corrupted-ciphertext test also verifies no provider call occurs. CI asserts the diagnostic is 404 outside prototype mode.
 
 This remains internal orchestration plus a CI-only diagnostic, not a user-facing API. No verified-auth route, audit log, rate limit, live keyring, or Google account is configured. A production disconnect endpoint still requires explicit user action, canonical owner identity from verified auth middleware, safe audit events, rate limiting, and review of CAS-conflict handling before enablement.
+
+
+### Owner-scoped YouTube OAuth token refresh foundation
+
+The Worker also contains an internal refresh-token exchange and owner-scoped D1 orchestration:
+
+- The YouTube OAuth token client exchanges a server-held refresh token with Google's token endpoint. OAuth client ID, client secret, and refresh token must come from server-side secrets/storage; provider response bodies and credential values are never forwarded in errors.
+- The refresh orchestrator performs the owner-scoped ACTIVE-row lookup before constructing the keyring or decrypting the refresh token. The owner ID must come from trusted server authentication context.
+- If Google returns a rotated refresh token, the service encrypts it with the configured active key and persists the new envelope through a compare-and-set on owner, credential ID, old key version, IV, and ciphertext. A token rotation may use the same key version; key-version changes are not required for Google refresh-token rotation.
+- If Google does not rotate the refresh token, the last-refreshed timestamp is updated using the same old-envelope compare-and-set. If persistence loses a race, the access token is discarded and the caller receives conflict.
+- Access tokens are returned only after the corresponding D1 persistence step succeeds. Key copies and the keyring are cleared in finally blocks. The orchestrator does not cache access tokens or provide a public refresh endpoint.
+- Synthetic tests cover provider response validation, ordinary token values, rotated and non-rotated refresh tokens, same-key refresh-token rotation, owner isolation, timestamp persistence, and stale-envelope conflict behavior. The D1 integration uses synthetic credentials and an injected provider fixture; it does not contact Google.
+
+This is not an OAuth connect/callback implementation. No OAuth client secrets, encryption keyring, Google account, production credential, public route, or scheduled refresh job is configured. A production endpoint requires verified-auth integration, rate limiting, safe audit events, access-token lifecycle policy, and explicit review before enablement.
