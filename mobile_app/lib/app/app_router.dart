@@ -42,6 +42,7 @@ import '../features/owner/presentation/pages/my_properties_page.dart';
 import '../features/owner/presentation/pages/owner_analytics_page.dart';
 import '../features/owner/presentation/pages/owner_activity_page.dart';
 import '../features/owner/presentation/pages/owner_dashboard_page.dart';
+import '../features/owner/presentation/pages/owner_youtube_connection_page.dart';
 import '../features/owner/presentation/pages/owner_visits_page.dart';
 import '../features/owner/presentation/pages/owner_property_enquiries_page.dart';
 import '../features/owner/presentation/pages/property_details_page.dart';
@@ -499,6 +500,12 @@ class AppRouter {
             path: '/owner/dashboard',
             name: 'owner-dashboard',
             builder: (context, state) => const OwnerDashboardPage(),
+          ),
+
+          GoRoute(
+            path: '/owner/social-media/youtube',
+            name: 'owner-youtube-connection',
+            builder: (context, state) => const OwnerYoutubeConnectionPage(),
           ),
 
           GoRoute(
