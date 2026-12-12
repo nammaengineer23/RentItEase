@@ -43,6 +43,13 @@ export async function runYoutubeOAuthAuthorizationSessionD1SyntheticTests(): Pro
       !sql.includes('"consumedAt" IS NULL') || !sql.includes('"expiresAt">?') || !sql.includes('RETURNING')) {
     throw new Error('Consume must be owner-bound, unexpired, and atomic one-time UPDATE RETURNING.');
   }
+  returned = { id: 'session-1', ownerId: 'owner-1', envelopeVersion: 1, keyVersion: 'k1',
+    iv: envelope.iv, ciphertext: envelope.ciphertext, expiresAt, consumedAt: createdAt };
+  const callbackConsumed = await repo.consumeForCallback({ stateHash, now: createdAt });
+  if (callbackConsumed?.ownerId !== 'owner-1' || sql.includes('"ownerId"=?') ||
+      !sql.includes('"consumedAt" IS NULL') || !sql.includes('"expiresAt">?') || !sql.includes('RETURNING')) {
+    throw new Error('Callback consume must atomically recover the session-bound owner without trusting browser owner input.');
+  }
   returned = null;
   if (await repo.consume({ stateHash, ownerId: 'owner-1', now: createdAt })) throw new Error('Replay must fail.');
   if (await repo.consume({ stateHash, ownerId: 'owner-2', now: createdAt })) throw new Error('Cross-owner consume must fail.');
@@ -56,7 +63,7 @@ export async function runYoutubeOAuthAuthorizationSessionD1SyntheticTests(): Pro
     storesHashedStateOnly: true,
     storesEncryptedVerifierOnly: true,
     enforcesTenMinuteMaximumTtl: true,
-    consumeIsOwnerBoundAndAtomic: true,
+    consumeIsOwnerBoundAndAtomic: true,\n    callbackConsumeRecoversStoredOwnerAtomically: true,
     replayRejected: true,
     crossOwnerRejected: true,
     invalidTimestampRejected: true,
