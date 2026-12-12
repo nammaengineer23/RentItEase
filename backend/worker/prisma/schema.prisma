@@ -134,6 +134,7 @@ model User {
   socialMarketingConsents SocialMarketingConsent[] @relation("UserSocialMarketingConsents")
   youtubeOAuthCredentials YouTubeOAuthCredential[]
   youtubeOAuthAuditEvents YouTubeOAuthAuditEvent[]
+  youtubeOAuthAuthorizationSessions YouTubeOAuthAuthorizationSession[]
 
 }
 
@@ -948,4 +949,23 @@ model YouTubeOAuthAuditEvent {
 
   @@index([ownerId, createdAt])
   @@index([credentialId, createdAt])
+}
+
+// Short-lived, one-time YouTube OAuth state. State is SHA-256 hashed and the
+// PKCE verifier is AES-GCM encrypted before it reaches D1.
+model YouTubeOAuthAuthorizationSession {
+  id              String   @id
+  ownerId         String
+  stateHash       String   @unique
+  envelopeVersion Int      @default(1)
+  keyVersion      String
+  iv              String
+  ciphertext      String
+  expiresAt       DateTime
+  consumedAt      DateTime?
+  createdAt       DateTime @default(now())
+  owner           User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, expiresAt])
+  @@index([expiresAt])
 }
