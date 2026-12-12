@@ -89,8 +89,10 @@ void main() {
   });
 
   testWidgets('disconnects only after explicit confirmation', (tester) async {
+    var disconnected = false;
     final adapter = _YoutubeApiAdapter((options) {
       if (options.method.toUpperCase() == 'DELETE') {
+        disconnected = true;
         return ResponseBody.fromString(
           '{"success":true}',
           200,
@@ -98,7 +100,9 @@ void main() {
         );
       }
       return ResponseBody.fromString(
-        '{"connections":[{"id":"credential-1","channel":{"id":"channel-1","title":"RentItEase Channel"}}]}',
+        disconnected
+            ? '{"connections":[]}'
+            : '{"connections":[{"id":"credential-1","channel":{"id":"channel-1","title":"RentItEase Channel"}}]}',
         200,
         headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
       );
@@ -121,6 +125,8 @@ void main() {
 
     expect(adapter.deleteCount, 1);
     expect(adapter.lastDeletePath, '/social-media/youtube/connection/credential-1');
+    expect(find.text('No YouTube channel connected'), findsOneWidget);
+    expect(find.text('RentItEase Channel'), findsNothing);
   });
 
   testWidgets('cancel keeps the YouTube connection untouched', (tester) async {
