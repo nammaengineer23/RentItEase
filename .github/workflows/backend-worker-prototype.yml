@@ -1348,13 +1348,13 @@ jobs:
           cat /tmp/youtube-oauth-connection-route-contract.json
           test "$youtube_connection_route_contract_status" = "200"
           grep -q '"status":"ok"' /tmp/youtube-oauth-connection-route-contract.json
-          grep -q '"ownerCanManageConnection":true' /tmp/youtube-oauth-connection-route-contract.json
-          grep -q '"adminCanManageConnection":true' /tmp/youtube-oauth-connection-route-contract.json
-          grep -q '"nonOwnerCannotManageConnection":true' /tmp/youtube-oauth-connection-route-contract.json
-          grep -q '"connectionMetadataIsAllowlisted":true' /tmp/youtube-oauth-connection-route-contract.json
-          grep -q '"disconnectNotFoundMapsTo404":true' /tmp/youtube-oauth-connection-route-contract.json
-          grep -q '"disconnectConflictMapsTo409":true' /tmp/youtube-oauth-connection-route-contract.json
-          grep -q '"remoteRevocationFailureIsNotReportedAsConfirmed":true' /tmp/youtube-oauth-connection-route-contract.json
+          grep -q '"onlyOwnerAndAdminCanManage":true' /tmp/youtube-oauth-connection-route-contract.json
+          grep -q '"statusResponseContainsOnlyAllowlistedMetadata":true' /tmp/youtube-oauth-connection-route-contract.json
+          grep -q '"emptyStatusIsExplicitlyDisconnected":true' /tmp/youtube-oauth-connection-route-contract.json
+          grep -q '"notFoundDoesNotClaimDisconnect":true' /tmp/youtube-oauth-connection-route-contract.json
+          grep -q '"concurrentChangeReturnsConflict":true' /tmp/youtube-oauth-connection-route-contract.json
+          grep -q '"confirmedRemoteRevocationIsReported":true' /tmp/youtube-oauth-connection-route-contract.json
+          grep -q '"remoteFailureDoesNotClaimGoogleRevocation":true' /tmp/youtube-oauth-connection-route-contract.json
           youtube_publication_d1_status=$(curl --silent --show-error --output /tmp/youtube-publication-d1-store.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-publication-d1-store-test)
           cat /tmp/youtube-publication-d1-store.json
           test "$youtube_publication_d1_status" = "200"
