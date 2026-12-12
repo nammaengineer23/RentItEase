@@ -30,10 +30,10 @@ export async function exchangeYoutubeOAuthAuthorizationCode(input: {
   codeVerifier: string;
   fetcher?: YoutubeOAuthCodeExchangeFetcher;
 }): Promise<YoutubeOAuthCodeExchangeResult> {
-  if (!input.clientId || input.clientId.length > 512 || /[\\r\\n]/.test(input.clientId) ||
-      !input.clientSecret || input.clientSecret.length > 8192 || /[\\r\\n]/.test(input.clientSecret) ||
+  if (!input.clientId || input.clientId.length > 512 || /[\r\n]/.test(input.clientId) ||
+      !input.clientSecret || input.clientSecret.length > 8192 || /[\r\n]/.test(input.clientSecret) ||
       !validHttpsRedirectUri(input.redirectUri) ||
-      !input.code || input.code.length > 8192 || /[\\r\\n]/.test(input.code) ||
+      !input.code || input.code.length > 8192 || /[\r\n]/.test(input.code) ||
       !/^[A-Za-z0-9_-]{43,128}$/.test(input.codeVerifier)) {
     throw new Error('Valid server-side YouTube OAuth authorization details are required.');
   }
@@ -63,14 +63,14 @@ export async function exchangeYoutubeOAuthAuthorizationCode(input: {
   if (!payload || typeof payload !== 'object') throw new Error('Google returned an incomplete OAuth token response.');
   const token = payload as Record<string, unknown>;
   if (typeof token.access_token !== 'string' || !token.access_token || token.access_token.length > 8192 ||
-      /[\\r\\n]/.test(token.access_token) || token.token_type !== 'Bearer' ||
+      /[\r\n]/.test(token.access_token) || token.token_type !== 'Bearer' ||
       typeof token.expires_in !== 'number' || !Number.isFinite(token.expires_in) ||
       token.expires_in < 60 || token.expires_in > 86400) {
     throw new Error('Google returned an incomplete OAuth token response.');
   }
   if (token.refresh_token !== undefined &&
       (typeof token.refresh_token !== 'string' || !token.refresh_token ||
-       token.refresh_token.length > 16384 || /[\\r\\n]/.test(token.refresh_token))) {
+       token.refresh_token.length > 16384 || /[\r\n]/.test(token.refresh_token))) {
     throw new Error('Google returned an invalid OAuth refresh token.');
   }
   return {
