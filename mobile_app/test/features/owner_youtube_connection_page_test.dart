@@ -548,6 +548,12 @@ void main() {
 
     await tester.tap(find.text('Connect YouTube'));
     await tester.pump();
+    // Let Dio's asynchronous adapter dispatch the pending POST without
+    // waiting for the deliberately unresolved response.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await tester.pump();
     expect(adapter.postCount, 1);
 
     await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
