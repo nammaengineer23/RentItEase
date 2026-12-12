@@ -473,6 +473,49 @@ void main() {
     expect(adapter.getCount, 2);
   });
 
+
+  testWidgets('invalid OAuth URL never arms the app-resume refresh', (tester) async {
+    final adapter = _YoutubeApiAdapter((options) {
+      if (options.method.toUpperCase() == 'POST') {
+        return ResponseBody.fromString(
+          '{"authorizationUrl":"https://attacker.example/authorize"}',
+          200,
+          headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+        );
+      }
+      return ResponseBody.fromString(
+        '{"connections":[]}',
+        200,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      );
+    });
+    final dio = Dio(BaseOptions(baseUrl: 'https://worker.example'))
+      ..httpClientAdapter = adapter;
+    var launcherCalled = false;
+
+    await tester.pumpWidget(MaterialApp(
+      home: OwnerYoutubeConnectionPage(
+        dio: dio,
+        authorizationLauncher: (_) async {
+          launcherCalled = true;
+          return true;
+        },
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(adapter.getCount, 1);
+
+    await tester.tap(find.text('Connect YouTube'));
+    await tester.pumpAndSettle();
+    expect(launcherCalled, isFalse);
+    expect(adapter.getCount, 1);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(adapter.getCount, 1);
+  });
+
 }
 
 class _YoutubeApiAdapter implements HttpClientAdapter {
