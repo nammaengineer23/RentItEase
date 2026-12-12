@@ -88,6 +88,46 @@ void main() {
     );
   });
 
+  testWidgets('reports browser launch failure and keeps the screen usable', (tester) async {
+    final adapter = _YoutubeApiAdapter((options) {
+      if (options.method.toUpperCase() == 'POST') {
+        return ResponseBody.fromString(
+          '{"authorizationUrl":"https://accounts.google.com/o/oauth2/v2/auth"}',
+          200,
+          headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+        );
+      }
+      return ResponseBody.fromString(
+        '{"connections":[]}',
+        200,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      );
+    });
+    final dio = Dio(BaseOptions(baseUrl: 'https://worker.example'))
+      ..httpClientAdapter = adapter;
+    var launchCount = 0;
+
+    await tester.pumpWidget(MaterialApp(
+      home: OwnerYoutubeConnectionPage(
+        dio: dio,
+        authorizationLauncher: (_) async {
+          launchCount++;
+          return false;
+        },
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Connect YouTube'));
+    await tester.pumpAndSettle();
+
+    expect(launchCount, 1);
+    expect(
+      find.text('Could not open Google authorization. Please try again.'),
+      findsOneWidget,
+    );
+    expect(find.text('Connect YouTube'), findsOneWidget);
+  });
+
   testWidgets('shows a safe permission message for a forbidden response', (tester) async {
     final adapter = _YoutubeApiAdapter(
       (_) => ResponseBody.fromString(
