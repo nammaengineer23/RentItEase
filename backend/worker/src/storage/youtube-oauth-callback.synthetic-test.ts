@@ -8,7 +8,7 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
   type Row = { id: string; ownerId: string; stateHash: string; envelopeVersion: 1; keyVersion: string; iv: string; ciphertext: string; expiresAt: string; consumedAt: string | null };
   const rows = new Map<string, Row>();
   const sessions = {
-    async create(input: { id: string; ownerId: string; stateHash: string; verifierEnvelope: { envelopeVersion: 1; keyVersion: string; iv: string; ciphertext: string }; expiresAt: string }) {
+    async create(input: { id: string; ownerId: string; stateHash: string; verifierEnvelope: { envelopeVersion: 1; keyVersion: string; iv: string; ciphertext: string }; createdAt: string; expiresAt: string }) {
       rows.set(input.stateHash, { id: input.id, ownerId: input.ownerId, stateHash: input.stateHash,
         ...input.verifierEnvelope, expiresAt: input.expiresAt, consumedAt: null });
       return true;
