@@ -361,6 +361,14 @@ app.post('/auth/refresh', async (context) => {
   }
 });
 
+const youtubeOAuthAuthorizationAuth = createApplicationJwtMiddleware<WorkerEnv>({
+  resolveUser: async (userId, env) => {
+    const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+    try { return await resolveCanonicalApplicationUser(prisma, userId); }
+    finally { await prisma.$disconnect(); }
+  },
+});
+
 // Start YouTube OAuth only for an authenticated, active OWNER or ADMIN account.
 app.use('/social-media/youtube/oauth/start', createAuthRateLimitMiddleware(
   (context) => context.env.DB as never,
@@ -1411,13 +1419,6 @@ app.get('/properties/:id/media/original-video/private',
 );
 
 // Owner-controlled social marketing consent. Consent is scoped to the canonical property owner.
-const youtubeOAuthAuthorizationAuth = createApplicationJwtMiddleware<WorkerEnv>({
-  resolveUser: async (userId, env) => {
-    const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
-    try { return await resolveCanonicalApplicationUser(prisma, userId); }
-    finally { await prisma.$disconnect(); }
-  },
-});
 const ownerSocialConsentAuth = createApplicationJwtMiddleware<WorkerEnv>({
   resolveUser: async (userId, env) => {
     const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
