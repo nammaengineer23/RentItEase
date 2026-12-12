@@ -88,6 +88,65 @@ void main() {
     );
   });
 
+  testWidgets('disconnects only after explicit confirmation', (tester) async {
+    final adapter = _YoutubeApiAdapter((options) {
+      if (options.method.toUpperCase() == 'DELETE') {
+        return ResponseBody.fromString(
+          '{"success":true}',
+          200,
+          headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+        );
+      }
+      return ResponseBody.fromString(
+        '{"connections":[{"id":"credential-1","channel":{"id":"channel-1","title":"RentItEase Channel"}}]}',
+        200,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      );
+    });
+    final dio = Dio(BaseOptions(baseUrl: 'https://worker.example'))
+      ..httpClientAdapter = adapter;
+
+    await tester.pumpWidget(MaterialApp(
+      home: OwnerYoutubeConnectionPage(dio: dio),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Disconnect channel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Disconnect YouTube?'), findsOneWidget);
+    expect(adapter.deleteCount, 0);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Disconnect'));
+    await tester.pumpAndSettle();
+
+    expect(adapter.deleteCount, 1);
+    expect(adapter.lastDeletePath, '/social-media/youtube/connection/credential-1');
+  });
+
+  testWidgets('cancel keeps the YouTube connection untouched', (tester) async {
+    final adapter = _YoutubeApiAdapter(
+      (_) => ResponseBody.fromString(
+        '{"connections":[{"id":"credential-1","channel":{"id":"channel-1","title":"RentItEase Channel"}}]}',
+        200,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      ),
+    );
+    final dio = Dio(BaseOptions(baseUrl: 'https://worker.example'))
+      ..httpClientAdapter = adapter;
+
+    await tester.pumpWidget(MaterialApp(
+      home: OwnerYoutubeConnectionPage(dio: dio),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Disconnect channel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(adapter.deleteCount, 0);
+    expect(find.text('RentItEase Channel'), findsOneWidget);
+  });
+
   testWidgets('reports browser launch failure and keeps the screen usable', (tester) async {
     final adapter = _YoutubeApiAdapter((options) {
       if (options.method.toUpperCase() == 'POST') {
@@ -181,6 +240,8 @@ class _YoutubeApiAdapter implements HttpClientAdapter {
 
   final ResponseBody Function(RequestOptions options) respond;
   int getCount = 0;
+  int deleteCount = 0;
+  String? lastDeletePath;
 
   @override
   Future<ResponseBody> fetch(
@@ -189,6 +250,10 @@ class _YoutubeApiAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     if (options.method.toUpperCase() == 'GET') getCount++;
+    if (options.method.toUpperCase() == 'DELETE') {
+      deleteCount++;
+      lastDeletePath = options.path;
+    }
     return respond(options);
   }
 
