@@ -351,6 +351,52 @@ void main() {
     expect(adapter.getCount, 2);
   });
 
+
+  testWidgets('does not refresh on resume without a launched OAuth flow', (tester) async {
+    final adapter = _YoutubeApiAdapter((options) {
+      if (options.method.toUpperCase() == 'POST') {
+        return ResponseBody.fromString(
+          '{"authorizationUrl":"https://accounts.google.com/o/oauth2/v2/auth"}',
+          200,
+          headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+        );
+      }
+      return ResponseBody.fromString(
+        '{"connections":[]}',
+        200,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      );
+    });
+    final dio = Dio(BaseOptions(baseUrl: 'https://worker.example'))
+      ..httpClientAdapter = adapter;
+
+    await tester.pumpWidget(MaterialApp(
+      home: OwnerYoutubeConnectionPage(
+        dio: dio,
+        authorizationLauncher: (_) async => false,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(adapter.getCount, 1);
+
+    // A lifecycle return without starting OAuth must not trigger a fetch.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(adapter.getCount, 1);
+
+    // A failed external launch cancels the pending return refresh.
+    await tester.tap(find.text('Connect YouTube'));
+    await tester.pumpAndSettle();
+    expect(adapter.getCount, 1);
+    expect(find.text('Could not open Google authorization. Please try again.'), findsOneWidget);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(adapter.getCount, 1);
+  });
+
 }
 
 class _YoutubeApiAdapter implements HttpClientAdapter {
