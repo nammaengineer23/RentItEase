@@ -73,6 +73,17 @@ export function createYoutubeOAuthAuthorizationSessionD1Repository(db: YoutubeOA
         .first<ConsumedYoutubeOAuthAuthorizationSession>();
     },
 
+    /** Public OAuth callback consumes an unguessable state once and recovers its bound owner. */
+    async consumeForCallback(input: { stateHash: string; now: string }): Promise<ConsumedYoutubeOAuthAuthorizationSession | null> {
+      if (!validStateHash(input.stateHash) || !Number.isFinite(Date.parse(input.now))) return null;
+      return db.prepare(`UPDATE "YouTubeOAuthAuthorizationSession"
+        SET "consumedAt"=?
+        WHERE "stateHash"=? AND "consumedAt" IS NULL AND "expiresAt">?
+        RETURNING "id","ownerId","envelopeVersion","keyVersion","iv","ciphertext","expiresAt","consumedAt"`)
+        .bind(input.now, input.stateHash, input.now)
+        .first<ConsumedYoutubeOAuthAuthorizationSession>();
+    },
+
     /** Removes only expired rows; active unexpired sessions are never swept. */
     async deleteExpired(input: { now: string }): Promise<number> {
       if (!Number.isFinite(Date.parse(input.now))) return 0;
