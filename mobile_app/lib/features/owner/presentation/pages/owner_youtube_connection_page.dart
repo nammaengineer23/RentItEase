@@ -90,6 +90,9 @@ class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage>
         throw const FormatException('Could not open Google authorization. Please try again.');
       }
     } catch (error) {
+      // Any failed start/launch must disarm the resume refresh gate. This also
+      // covers platform exceptions thrown by the external URL launcher.
+      _resumeRefreshGate.cancel();
       if (mounted) setState(() { _error = _safeMessage(error); });
     } finally {
       if (mounted) setState(() { _connecting = false; });
