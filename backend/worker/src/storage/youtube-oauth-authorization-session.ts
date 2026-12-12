@@ -6,6 +6,7 @@ type Keyring = ReturnType<typeof createYoutubeOAuthKeyring>;
 type SessionRepository = {
   create(input: { id: string; ownerId: string; stateHash: string; verifierEnvelope: EncryptedYoutubeOAuthPkceVerifier; createdAt: string; expiresAt: string }): Promise<boolean>;
   consume(input: { stateHash: string; ownerId: string; now: string }): Promise<ConsumedYoutubeOAuthAuthorizationSession | null>;
+  consumeForCallback(input: { stateHash: string; now: string }): Promise<ConsumedYoutubeOAuthAuthorizationSession | null>;
 };
 
 function base64Url(bytes: Uint8Array): string {
@@ -98,6 +99,28 @@ export async function consumeYoutubeOAuthAuthorization(input: {
   try {
     key = input.keyring.resolve(session.keyVersion);
     return { codeVerifier: await decryptVerifier({ envelope: session, rawKey: key }) };
+  } finally {
+    key?.fill(0);
+  }
+}
+
+/** Public Google redirect callback: state is a short-lived, one-time capability.
+ * The owner is recovered from the stored session, never accepted from the browser.
+ */
+export async function consumeYoutubeOAuthCallbackState(input: {
+  state: string; keyring: Keyring; repository: SessionRepository; now?: string;
+}): Promise<{ ownerId: string; codeVerifier: string } | null> {
+  if (typeof input.state !== 'string' || input.state.length !== 43 ||
+      !/^[A-Za-z0-9_-]{43}$/.test(input.state)) return null;
+  const now = input.now ?? new Date().toISOString();
+  if (!Number.isFinite(Date.parse(now))) return null;
+  const stateHash = await hashState(input.state);
+  const session = await input.repository.consumeForCallback({ stateHash, now });
+  if (!session) return null;
+  let key: Uint8Array | undefined;
+  try {
+    key = input.keyring.resolve(session.keyVersion);
+    return { ownerId: session.ownerId, codeVerifier: await decryptVerifier({ envelope: session, rawKey: key }) };
   } finally {
     key?.fill(0);
   }
