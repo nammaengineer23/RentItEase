@@ -611,7 +611,7 @@ void main() {
 class _YoutubeApiAdapter implements HttpClientAdapter {
   _YoutubeApiAdapter(this.respond);
 
-  final ResponseBody Function(RequestOptions options) respond;
+  final FutureOr<ResponseBody> Function(RequestOptions options) respond;
   int getCount = 0;
   int deleteCount = 0;
   int postCount = 0;
@@ -629,7 +629,7 @@ class _YoutubeApiAdapter implements HttpClientAdapter {
       deleteCount++;
       lastDeletePath = options.path;
     }
-    return respond(options);
+    return await respond(options);
   }
 
   @override
