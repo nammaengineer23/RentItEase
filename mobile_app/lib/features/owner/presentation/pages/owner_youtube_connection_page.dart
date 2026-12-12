@@ -76,6 +76,9 @@ class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage>
       final response = await _dio.post<dynamic>(
         '/social-media/youtube/oauth/start',
       );
+      // The user may have navigated away while the Worker request was pending.
+      // Do not launch an external browser for a page that no longer exists.
+      if (!mounted) return;
       final data = _unwrap(response.data);
       final url = data is Map ? data['authorizationUrl']?.toString() : null;
       final uri = url == null ? null : Uri.tryParse(url);
