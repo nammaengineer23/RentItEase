@@ -1344,6 +1344,17 @@ jobs:
           grep -q '"alreadyRevokedCredentialCannotBeRemotelyRevokedAgain":true' /tmp/youtube-oauth-disconnect.json
           grep -q '"remoteRejectionStillTombstonesLocally":true' /tmp/youtube-oauth-disconnect.json
           grep -q '"remoteOutcomesAndLocalRevocationsAreAudited":true' /tmp/youtube-oauth-disconnect.json
+          youtube_connection_route_contract_status=$(curl --silent --show-error --output /tmp/youtube-oauth-connection-route-contract.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-connection-route-contract-test)
+          cat /tmp/youtube-oauth-connection-route-contract.json
+          test "$youtube_connection_route_contract_status" = "200"
+          grep -q '"status":"ok"' /tmp/youtube-oauth-connection-route-contract.json
+          grep -q '"ownerCanManageConnection":true' /tmp/youtube-oauth-connection-route-contract.json
+          grep -q '"adminCanManageConnection":true' /tmp/youtube-oauth-connection-route-contract.json
+          grep -q '"nonOwnerCannotManageConnection":true' /tmp/youtube-oauth-connection-route-contract.json
+          grep -q '"connectionMetadataIsAllowlisted":true' /tmp/youtube-oauth-connection-route-contract.json
+          grep -q '"disconnectNotFoundMapsTo404":true' /tmp/youtube-oauth-connection-route-contract.json
+          grep -q '"disconnectConflictMapsTo409":true' /tmp/youtube-oauth-connection-route-contract.json
+          grep -q '"remoteRevocationFailureIsNotReportedAsConfirmed":true' /tmp/youtube-oauth-connection-route-contract.json
           youtube_publication_d1_status=$(curl --silent --show-error --output /tmp/youtube-publication-d1-store.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-publication-d1-store-test)
           cat /tmp/youtube-publication-d1-store.json
           test "$youtube_publication_d1_status" = "200"
@@ -1527,6 +1538,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-revocation-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-remote-revocation-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-disconnect-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-connection-route-contract-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/nearby-properties-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/record-property-view-route-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/property-visit-lifecycle-route-test)" = "404"
