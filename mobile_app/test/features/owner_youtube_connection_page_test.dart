@@ -397,6 +397,32 @@ void main() {
     expect(adapter.getCount, 1);
   });
 
+
+  testWidgets('removes lifecycle observer when the connection page is disposed', (tester) async {
+    final adapter = _YoutubeApiAdapter(
+      (_) => ResponseBody.fromString(
+        '{"connections":[]}',
+        200,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      ),
+    );
+    final dio = Dio(BaseOptions(baseUrl: 'https://worker.example'))
+      ..httpClientAdapter = adapter;
+
+    await tester.pumpWidget(MaterialApp(
+      home: OwnerYoutubeConnectionPage(dio: dio),
+    ));
+    await tester.pumpAndSettle();
+    expect(adapter.getCount, 1);
+
+    await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(adapter.getCount, 1);
+  });
+
 }
 
 class _YoutubeApiAdapter implements HttpClientAdapter {
