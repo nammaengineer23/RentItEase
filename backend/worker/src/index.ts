@@ -37,6 +37,8 @@ import { startYoutubeOAuthAuthorization } from './storage/youtube-oauth-authoriz
 import { createYoutubeOAuthKeyring } from './storage/youtube-oauth-keyring';
 import { createYoutubeOAuthAuthorizationSessionD1Repository } from './storage/youtube-oauth-authorization-session.d1-repository';
 import { createYoutubeOAuthCredentialD1Repository } from './storage/youtube-oauth-credential.d1-repository';
+import { runYoutubeOAuthConnectionRouteContractSyntheticTests } from './storage/youtube-oauth-connection-route-contract.synthetic-test';
+import { canManageYoutubeOAuthConnection, createYoutubeOAuthConnectionStatusBody, createYoutubeOAuthDisconnectHttpResult } from './storage/youtube-oauth-connection-route-contract';
 import { disconnectOwnerYoutubeOAuthCredential } from './storage/youtube-oauth-credential-disconnect-orchestrator';
 import { runYoutubeOAuthCallbackSyntheticTests } from './storage/youtube-oauth-callback.synthetic-test';
 import { runYoutubeOAuthAuthorizationSyntheticTests } from './storage/youtube-oauth-authorization.synthetic-test';
@@ -377,7 +379,7 @@ app.use('/social-media/youtube/oauth/start', createAuthRateLimitMiddleware(
 ));
 app.post('/social-media/youtube/oauth/start', youtubeOAuthAuthorizationAuth, async (context) => {
   const user = context.get('applicationUser');
-  if (user.role !== 'OWNER' && user.role !== 'ADMIN') {
+  if (!canManageYoutubeOAuthConnection(user.role)) {
     return context.json({ status: 'forbidden', error: 'An owner account is required to connect YouTube.' }, 403);
   }
   const clientId = context.env.YOUTUBE_OAUTH_CLIENT_ID;
@@ -419,17 +421,7 @@ app.get('/social-media/youtube/connection', youtubeOAuthAuthorizationAuth, async
     ).listActiveMetadataForOwner({ ownerId: user.id, limit: 10 });
     context.header('Cache-Control', 'no-store');
     context.header('Pragma', 'no-cache');
-    return context.json({
-      status: 'ok',
-      connected: connections.length > 0,
-      connections: connections.map((connection) => ({
-        id: connection.id,
-        channel: { id: connection.youtubeChannelId, title: connection.channelTitle },
-        connectedAt: connection.connectedAt,
-        lastRefreshedAt: connection.lastRefreshedAt,
-        updatedAt: connection.updatedAt,
-      })),
-    });
+    return context.json(createYoutubeOAuthConnectionStatusBody(connections));
   } catch {
     return context.json({ status: 'unavailable', error: 'YouTube connection status is unavailable.' }, 503);
   }
@@ -458,21 +450,12 @@ app.delete('/social-media/youtube/connection/:credentialId', youtubeOAuthAuthori
       activeKeyVersion: context.env.YOUTUBE_OAUTH_ACTIVE_KEY_VERSION,
       now: new Date().toISOString(),
     });
-    if (result.local === 'not_found') {
-      return context.json({ status: 'not_found' }, 404);
+    const httpResult = createYoutubeOAuthDisconnectHttpResult(result);
+    if (httpResult.statusCode === 200) {
+      context.header('Cache-Control', 'no-store');
+      context.header('Pragma', 'no-cache');
     }
-    if (result.local === 'conflict') {
-      return context.json({ status: 'conflict', error: 'Connection state changed; refresh and retry.' }, 409);
-    }
-    context.header('Cache-Control', 'no-store');
-    return context.json({
-      status: 'disconnected',
-      local: 'revoked',
-      remote: result.remote,
-      message: result.remote === 'confirmed'
-        ? 'YouTube access was revoked and the local connection was removed.'
-        : 'The local connection was removed, but Google could not confirm remote token revocation. Review Google Account access if needed.',
-    });
+    return context.json(httpResult.body, httpResult.statusCode);
   } catch {
     return context.json({ status: 'failed', error: 'YouTube connection could not be disconnected safely.' }, 503);
   }
@@ -877,6 +860,17 @@ app.post('/db/youtube-oauth-remote-revocation-test', async (context) => {
   }
 });
 
+
+app.post('/db/youtube-oauth-connection-route-contract-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runYoutubeOAuthConnectionRouteContractSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-oauth-connection-route-contract', ...checks }, passed ? 200 : 500);
+  } catch {
+    return context.json({ status: 'failed', test: 'youtube-oauth-connection-route-contract' }, 500);
+  }
+});
 
 app.post('/db/youtube-oauth-credential-disconnect-test', async (context) => {
   if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
