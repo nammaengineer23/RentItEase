@@ -412,7 +412,7 @@ app.post('/social-media/youtube/oauth/start', youtubeOAuthAuthorizationAuth, asy
 // Read and disconnect only the authenticated owner's YouTube connections.
 app.get('/social-media/youtube/connection', youtubeOAuthAuthorizationAuth, async (context) => {
   const user = context.get('applicationUser');
-  if (user.role !== 'OWNER' && user.role !== 'ADMIN') {
+  if (!canManageYoutubeOAuthConnection(user.role)) {
     return context.json({ status: 'forbidden' }, 403);
   }
   try {
