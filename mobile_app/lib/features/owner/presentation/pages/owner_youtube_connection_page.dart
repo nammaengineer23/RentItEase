@@ -6,7 +6,10 @@ import '../../../../core/network/api_client.dart';
 import 'youtube_oauth_resume_refresh_gate.dart';
 
 class OwnerYoutubeConnectionPage extends StatefulWidget {
-  const OwnerYoutubeConnectionPage({super.key});
+  const OwnerYoutubeConnectionPage({super.key, this.dio});
+
+  /// Optional client for deterministic widget tests; production uses ApiClient.
+  final Dio? dio;
 
   @override
   State<OwnerYoutubeConnectionPage> createState() => _OwnerYoutubeConnectionPageState();
@@ -14,6 +17,8 @@ class OwnerYoutubeConnectionPage extends StatefulWidget {
 
 class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage>
     with WidgetsBindingObserver {
+  Dio get _dio => widget.dio ?? ApiClient.shared.dio;
+
   bool _loading = true;
   bool _connecting = false;
   final YoutubeOAuthResumeRefreshGate _resumeRefreshGate =
@@ -45,7 +50,7 @@ class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage>
   Future<void> _loadConnections() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final response = await ApiClient.shared.dio.get<dynamic>(
+      final response = await _dio.get<dynamic>(
         '/social-media/youtube/connection',
         options: Options(headers: const {'Cache-Control': 'no-cache'}),
       );
@@ -65,7 +70,7 @@ class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage>
   Future<void> _connect() async {
     setState(() { _connecting = true; _error = null; });
     try {
-      final response = await ApiClient.shared.dio.post<dynamic>(
+      final response = await _dio.post<dynamic>(
         '/social-media/youtube/oauth/start',
       );
       final data = _unwrap(response.data);
@@ -102,7 +107,7 @@ class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage>
     if (confirmed != true || !mounted) return;
     setState(() { _loading = true; _error = null; });
     try {
-      await ApiClient.shared.dio.delete<dynamic>(
+      await _dio.delete<dynamic>(
         '/social-media/youtube/connection/$credentialId',
       );
       await _loadConnections();
