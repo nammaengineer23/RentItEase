@@ -31,6 +31,7 @@ import { runYoutubePublicationConfirmationSyntheticTests } from './storage/youtu
 import { runYoutubePublicationD1StoreSyntheticTests } from './storage/youtube-publication-d1-store.synthetic-test';
 import { runYoutubeStatusClientSyntheticTests } from './storage/youtube-status-client.synthetic-test';
 import { runYoutubeOAuthTokenSyntheticTests } from './storage/youtube-oauth-token.synthetic-test';
+import { runYoutubeOAuthCodeExchangeSyntheticTests } from './storage/youtube-oauth-code-exchange.synthetic-test';
 import { runYoutubeOAuthAuthorizationSyntheticTests } from './storage/youtube-oauth-authorization.synthetic-test';
 import { runYoutubeOAuthAuthorizationSessionSyntheticTests } from './storage/youtube-oauth-authorization-session.synthetic-test';
 import { runYoutubeOAuthCredentialVaultSyntheticTests } from './storage/youtube-oauth-credential-vault.synthetic-test';
@@ -7189,6 +7190,18 @@ app.post('/db/property-graph-shadow-rebuild-test', async (context) => {
     for (const index of [...indexNames, ...shadowIndexNames]) {
       await db.prepare(`DROP INDEX IF EXISTS "${index}"`).run().catch(() => undefined);
     }
+  }
+});
+
+// Synthetic authorization-code exchange test; never performs a live Google request.
+app.post('/db/youtube-oauth-code-exchange-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runYoutubeOAuthCodeExchangeSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-oauth-code-exchange', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'youtube-oauth-code-exchange', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
   }
 });
 
