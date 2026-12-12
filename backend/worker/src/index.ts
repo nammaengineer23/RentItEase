@@ -33,6 +33,7 @@ import { runYoutubeStatusClientSyntheticTests } from './storage/youtube-status-c
 import { runYoutubeOAuthTokenSyntheticTests } from './storage/youtube-oauth-token.synthetic-test';
 import { runYoutubeOAuthCodeExchangeSyntheticTests } from './storage/youtube-oauth-code-exchange.synthetic-test';
 import { completeYoutubeOAuthCallback } from './storage/youtube-oauth-callback';
+import { startYoutubeOAuthAuthorization } from './storage/youtube-oauth-authorization-session';
 import { createYoutubeOAuthKeyring } from './storage/youtube-oauth-keyring';
 import { createYoutubeOAuthAuthorizationSessionD1Repository } from './storage/youtube-oauth-authorization-session.d1-repository';
 import { createYoutubeOAuthCredentialD1Repository } from './storage/youtube-oauth-credential.d1-repository';
@@ -356,6 +357,44 @@ app.post('/auth/refresh', async (context) => {
     return await handler(context);
   } finally {
     await prisma.$disconnect();
+  }
+});
+
+// Start YouTube OAuth only for an authenticated, active OWNER or ADMIN account.
+app.use('/social-media/youtube/oauth/start', createAuthRateLimitMiddleware(
+  (context) => context.env.DB as never,
+  '/social-media/youtube/oauth/start',
+  5,
+));
+app.post('/social-media/youtube/oauth/start', youtubeOAuthAuthorizationAuth, async (context) => {
+  const user = context.get('applicationUser');
+  if (user.role !== 'OWNER' && user.role !== 'ADMIN') {
+    return context.json({ status: 'forbidden', error: 'An owner account is required to connect YouTube.' }, 403);
+  }
+  const clientId = context.env.YOUTUBE_OAUTH_CLIENT_ID;
+  const redirectUri = context.env.YOUTUBE_OAUTH_REDIRECT_URI;
+  const keyringJson = context.env.YOUTUBE_OAUTH_ENCRYPTION_KEYRING;
+  const activeVersion = context.env.YOUTUBE_OAUTH_ACTIVE_KEY_VERSION;
+  if (!clientId || !redirectUri || !keyringJson || !activeVersion) {
+    return context.json({ status: 'unavailable', error: 'YouTube connection is not configured.' }, 503);
+  }
+  let keyring: ReturnType<typeof createYoutubeOAuthKeyring> | undefined;
+  try {
+    keyring = createYoutubeOAuthKeyring(keyringJson, activeVersion);
+    const result = await startYoutubeOAuthAuthorization({
+      ownerId: user.id,
+      clientId,
+      redirectUri,
+      keyring,
+      repository: createYoutubeOAuthAuthorizationSessionD1Repository(context.env.DB as never),
+    });
+    context.header('Cache-Control', 'no-store');
+    context.header('Pragma', 'no-cache');
+    return context.json({ status: 'authorization_required', authorizationUrl: result.authorizationUrl, expiresAt: result.expiresAt });
+  } catch {
+    return context.json({ status: 'failed', error: 'YouTube authorization could not be started. Please retry.' }, 503);
+  } finally {
+    keyring?.destroy();
   }
 });
 
@@ -1300,6 +1339,13 @@ app.get('/properties/:id/media/original-video/private',
 );
 
 // Owner-controlled social marketing consent. Consent is scoped to the canonical property owner.
+const youtubeOAuthAuthorizationAuth = createApplicationJwtMiddleware<WorkerEnv>({
+  resolveUser: async (userId, env) => {
+    const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+    try { return await resolveCanonicalApplicationUser(prisma, userId); }
+    finally { await prisma.$disconnect(); }
+  },
+});
 const ownerSocialConsentAuth = createApplicationJwtMiddleware<WorkerEnv>({
   resolveUser: async (userId, env) => {
     const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
