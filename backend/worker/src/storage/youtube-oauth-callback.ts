@@ -18,7 +18,7 @@ export async function fetchYoutubeChannelIdentity(input: {
   accessToken: string;
   fetcher?: typeof fetch;
 }): Promise<YoutubeChannelIdentity> {
-  if (!input.accessToken || input.accessToken.length > 8192 || /[\\r\\n]/.test(input.accessToken)) {
+  if (!input.accessToken || input.accessToken.length > 8192 || /[\r\n]/.test(input.accessToken)) {
     throw new Error('A valid YouTube access token is required.');
   }
   const response = await (input.fetcher ?? fetch)(
