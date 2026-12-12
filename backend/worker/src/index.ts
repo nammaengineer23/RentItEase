@@ -37,6 +37,7 @@ import { startYoutubeOAuthAuthorization } from './storage/youtube-oauth-authoriz
 import { createYoutubeOAuthKeyring } from './storage/youtube-oauth-keyring';
 import { createYoutubeOAuthAuthorizationSessionD1Repository } from './storage/youtube-oauth-authorization-session.d1-repository';
 import { createYoutubeOAuthCredentialD1Repository } from './storage/youtube-oauth-credential.d1-repository';
+import { disconnectOwnerYoutubeOAuthCredential } from './storage/youtube-oauth-credential-disconnect-orchestrator';
 import { runYoutubeOAuthCallbackSyntheticTests } from './storage/youtube-oauth-callback.synthetic-test';
 import { runYoutubeOAuthAuthorizationSyntheticTests } from './storage/youtube-oauth-authorization.synthetic-test';
 import { runYoutubeOAuthAuthorizationSessionSyntheticTests } from './storage/youtube-oauth-authorization-session.synthetic-test';
@@ -395,6 +396,77 @@ app.post('/social-media/youtube/oauth/start', youtubeOAuthAuthorizationAuth, asy
     return context.json({ status: 'failed', error: 'YouTube authorization could not be started. Please retry.' }, 503);
   } finally {
     keyring?.destroy();
+  }
+});
+
+// Read and disconnect only the authenticated owner's YouTube connections.
+app.get('/social-media/youtube/connection', youtubeOAuthAuthorizationAuth, async (context) => {
+  const user = context.get('applicationUser');
+  if (user.role !== 'OWNER' && user.role !== 'ADMIN') {
+    return context.json({ status: 'forbidden' }, 403);
+  }
+  try {
+    const connections = await createYoutubeOAuthCredentialD1Repository(
+      context.env.DB as never,
+    ).listActiveMetadataForOwner({ ownerId: user.id, limit: 10 });
+    context.header('Cache-Control', 'no-store');
+    context.header('Pragma', 'no-cache');
+    return context.json({
+      status: 'ok',
+      connected: connections.length > 0,
+      connections: connections.map((connection) => ({
+        id: connection.id,
+        channel: { id: connection.youtubeChannelId, title: connection.channelTitle },
+        connectedAt: connection.connectedAt,
+        lastRefreshedAt: connection.lastRefreshedAt,
+        updatedAt: connection.updatedAt,
+      })),
+    });
+  } catch {
+    return context.json({ status: 'unavailable', error: 'YouTube connection status is unavailable.' }, 503);
+  }
+});
+
+app.use('/social-media/youtube/connection/*', createAuthRateLimitMiddleware(
+  (context) => context.env.DB as never,
+  '/social-media/youtube/connection/disconnect',
+  5,
+));
+app.delete('/social-media/youtube/connection/:credentialId', youtubeOAuthAuthorizationAuth, async (context) => {
+  const user = context.get('applicationUser');
+  if (user.role !== 'OWNER' && user.role !== 'ADMIN') {
+    return context.json({ status: 'forbidden' }, 403);
+  }
+  const credentialId = context.req.param('credentialId');
+  if (!credentialId || credentialId.length > 128 || !/^[A-Za-z0-9_-]+$/.test(credentialId)) {
+    return context.json({ status: 'invalid_request', error: 'A valid connection ID is required.' }, 400);
+  }
+  try {
+    const result = await disconnectOwnerYoutubeOAuthCredential({
+      db: context.env.DB as never,
+      credentialId,
+      ownerId: user.id,
+      keyringSecret: context.env.YOUTUBE_OAUTH_ENCRYPTION_KEYRING,
+      activeKeyVersion: context.env.YOUTUBE_OAUTH_ACTIVE_KEY_VERSION,
+      now: new Date().toISOString(),
+    });
+    if (result.local === 'not_found') {
+      return context.json({ status: 'not_found' }, 404);
+    }
+    if (result.local === 'conflict') {
+      return context.json({ status: 'conflict', error: 'Connection state changed; refresh and retry.' }, 409);
+    }
+    context.header('Cache-Control', 'no-store');
+    return context.json({
+      status: 'disconnected',
+      local: 'revoked',
+      remote: result.remote,
+      message: result.remote === 'confirmed'
+        ? 'YouTube access was revoked and the local connection was removed.'
+        : 'The local connection was removed, but Google could not confirm remote token revocation. Review Google Account access if needed.',
+    });
+  } catch {
+    return context.json({ status: 'failed', error: 'YouTube connection could not be disconnected safely.' }, 503);
   }
 });
 
