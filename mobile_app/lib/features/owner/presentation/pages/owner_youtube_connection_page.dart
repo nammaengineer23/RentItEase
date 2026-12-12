@@ -5,11 +5,14 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/network/api_client.dart';
 import 'youtube_oauth_resume_refresh_gate.dart';
 
+typedef YoutubeAuthorizationLauncher = Future<bool> Function(Uri uri);
+
 class OwnerYoutubeConnectionPage extends StatefulWidget {
-  const OwnerYoutubeConnectionPage({super.key, this.dio});
+  const OwnerYoutubeConnectionPage({super.key, this.dio, this.authorizationLauncher});
 
   /// Optional client for deterministic widget tests; production uses ApiClient.
   final Dio? dio;
+  final YoutubeAuthorizationLauncher? authorizationLauncher;
 
   @override
   State<OwnerYoutubeConnectionPage> createState() => _OwnerYoutubeConnectionPageState();
@@ -80,7 +83,8 @@ class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage>
         throw const FormatException('The server returned an invalid Google authorization URL.');
       }
       _resumeRefreshGate.markAwaitingReturn();
-      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      final launched = await (widget.authorizationLauncher?.call(uri) ??
+          launchUrl(uri, mode: LaunchMode.externalApplication));
       if (!launched) {
         _resumeRefreshGate.cancel();
         throw const FormatException('Could not open Google authorization. Please try again.');
