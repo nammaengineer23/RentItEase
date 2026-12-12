@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/network/api_client.dart';
+import 'youtube_oauth_resume_refresh_gate.dart';
 
 class OwnerYoutubeConnectionPage extends StatefulWidget {
   const OwnerYoutubeConnectionPage({super.key});
@@ -15,7 +16,8 @@ class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage>
     with WidgetsBindingObserver {
   bool _loading = true;
   bool _connecting = false;
-  bool _awaitingOAuthReturn = false;
+  final YoutubeOAuthResumeRefreshGate _resumeRefreshGate =
+      YoutubeOAuthResumeRefreshGate();
   String? _error;
   List<Map<String, dynamic>> _connections = const [];
 
@@ -34,8 +36,8 @@ class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _awaitingOAuthReturn) {
-      _awaitingOAuthReturn = false;
+    if (state == AppLifecycleState.resumed &&
+        _resumeRefreshGate.onAppResumed()) {
       _loadConnections();
     }
   }
@@ -72,10 +74,10 @@ class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage>
       if (uri == null || uri.scheme != 'https' || uri.host != 'accounts.google.com') {
         throw const FormatException('The server returned an invalid Google authorization URL.');
       }
-      _awaitingOAuthReturn = true;
+      _resumeRefreshGate.markAwaitingReturn();
       final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!launched) {
-        _awaitingOAuthReturn = false;
+        _resumeRefreshGate.cancel();
         throw const FormatException('Could not open Google authorization. Please try again.');
       }
     } catch (error) {
