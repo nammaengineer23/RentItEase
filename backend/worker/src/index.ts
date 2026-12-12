@@ -32,6 +32,11 @@ import { runYoutubePublicationD1StoreSyntheticTests } from './storage/youtube-pu
 import { runYoutubeStatusClientSyntheticTests } from './storage/youtube-status-client.synthetic-test';
 import { runYoutubeOAuthTokenSyntheticTests } from './storage/youtube-oauth-token.synthetic-test';
 import { runYoutubeOAuthCodeExchangeSyntheticTests } from './storage/youtube-oauth-code-exchange.synthetic-test';
+import { completeYoutubeOAuthCallback } from './storage/youtube-oauth-callback';
+import { createYoutubeOAuthKeyring } from './storage/youtube-oauth-keyring';
+import { createYoutubeOAuthAuthorizationSessionD1Repository } from './storage/youtube-oauth-authorization-session.d1-repository';
+import { createYoutubeOAuthCredentialD1Repository } from './storage/youtube-oauth-credential.d1-repository';
+import { runYoutubeOAuthCallbackSyntheticTests } from './storage/youtube-oauth-callback.synthetic-test';
 import { runYoutubeOAuthAuthorizationSyntheticTests } from './storage/youtube-oauth-authorization.synthetic-test';
 import { runYoutubeOAuthAuthorizationSessionSyntheticTests } from './storage/youtube-oauth-authorization-session.synthetic-test';
 import { runYoutubeOAuthCredentialVaultSyntheticTests } from './storage/youtube-oauth-credential-vault.synthetic-test';
@@ -212,6 +217,9 @@ interface WorkerEnv {
   // Versioned AES-256 keyring JSON is a Worker secret; active version is a non-secret variable.
   YOUTUBE_OAUTH_ENCRYPTION_KEYRING?: string;
   YOUTUBE_OAUTH_ACTIVE_KEY_VERSION?: string;
+  YOUTUBE_OAUTH_CLIENT_ID?: string;
+  YOUTUBE_OAUTH_CLIENT_SECRET?: string;
+  YOUTUBE_OAUTH_REDIRECT_URI?: string;
   R2_MEDIA_BUCKET?: { head(key: string): Promise<{ size: number; httpMetadata?: { contentType?: string } } | null> };
   // Diagnostic and synthetic routes are disabled unless explicitly enabled for local CI.
   PROTOTYPE_TEST_MODE?: string;
@@ -348,6 +356,42 @@ app.post('/auth/refresh', async (context) => {
     return await handler(context);
   } finally {
     await prisma.$disconnect();
+  }
+});
+
+// Public Google redirect: the one-time state capability recovers its stored owner.
+app.get('/oauth/youtube/callback', async (context) => {
+  const state = context.req.query('state') ?? '';
+  const code = context.req.query('code') ?? '';
+  const clientId = context.env.YOUTUBE_OAUTH_CLIENT_ID;
+  const clientSecret = context.env.YOUTUBE_OAUTH_CLIENT_SECRET;
+  const redirectUri = context.env.YOUTUBE_OAUTH_REDIRECT_URI;
+  const keyringJson = context.env.YOUTUBE_OAUTH_ENCRYPTION_KEYRING;
+  const activeVersion = context.env.YOUTUBE_OAUTH_ACTIVE_KEY_VERSION;
+  if (!clientId || !clientSecret || !redirectUri || !keyringJson || !activeVersion) {
+    return context.json({ status: 'unavailable', error: 'YouTube connection is not configured.' }, 503);
+  }
+  if (!state || !code || state.length > 128 || code.length > 8192) {
+    return context.json({ status: 'invalid_request', error: 'OAuth callback parameters are invalid.' }, 400);
+  }
+  let keyring: ReturnType<typeof createYoutubeOAuthKeyring> | undefined;
+  try {
+    keyring = createYoutubeOAuthKeyring(keyringJson, activeVersion);
+    const result = await completeYoutubeOAuthCallback({
+      state, code, clientId, clientSecret, redirectUri, keyring,
+      sessionRepository: createYoutubeOAuthAuthorizationSessionD1Repository(context.env.DB as never),
+      credentialRepository: createYoutubeOAuthCredentialD1Repository(context.env.DB as never),
+    });
+    if (result.status === 'invalid_state') {
+      return context.json({ status: 'invalid_state', error: 'OAuth session is invalid or expired.' }, 400);
+    }
+    return context.json({ status: 'connected', channel: {
+      id: result.channelId, title: result.channelTitle,
+    } });
+  } catch {
+    return context.json({ status: 'failed', error: 'YouTube connection could not be completed. Start a new connection attempt.' }, 400);
+  } finally {
+    keyring?.destroy();
   }
 });
 
@@ -7202,6 +7246,17 @@ app.post('/db/youtube-oauth-code-exchange-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-oauth-code-exchange', ...checks }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'failed', test: 'youtube-oauth-code-exchange', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
+  }
+});
+
+app.post('/db/youtube-oauth-callback-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runYoutubeOAuthCallbackSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-oauth-callback', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'youtube-oauth-callback', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
   }
 });
 
