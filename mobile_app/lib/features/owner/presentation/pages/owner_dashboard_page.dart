@@ -44,6 +44,11 @@ class _OwnerDashboardPageState extends ConsumerState<OwnerDashboardPage> {
             icon: const Icon(Icons.mark_email_unread_outlined),
           ),
           IconButton(
+            tooltip: 'YouTube connection',
+            onPressed: () => context.push('/owner/social-media/youtube'),
+            icon: const Icon(Icons.play_circle_outline),
+          ),
+          IconButton(
             tooltip: 'Add sale or lease listing',
             onPressed: () async {
               final created =
