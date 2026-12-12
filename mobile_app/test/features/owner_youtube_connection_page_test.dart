@@ -423,6 +423,56 @@ void main() {
     expect(adapter.getCount, 1);
   });
 
+
+  testWidgets('a successful retry can refresh after an earlier browser launch failure', (tester) async {
+    final adapter = _YoutubeApiAdapter((options) {
+      if (options.method.toUpperCase() == 'POST') {
+        return ResponseBody.fromString(
+          '{"authorizationUrl":"https://accounts.google.com/o/oauth2/v2/auth"}',
+          200,
+          headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+        );
+      }
+      return ResponseBody.fromString(
+        '{"connections":[]}',
+        200,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      );
+    });
+    final dio = Dio(BaseOptions(baseUrl: 'https://worker.example'))
+      ..httpClientAdapter = adapter;
+    var launchCount = 0;
+
+    await tester.pumpWidget(MaterialApp(
+      home: OwnerYoutubeConnectionPage(
+        dio: dio,
+        authorizationLauncher: (_) async => ++launchCount > 1,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(adapter.getCount, 1);
+
+    await tester.tap(find.text('Connect YouTube'));
+    await tester.pumpAndSettle();
+    expect(launchCount, 1);
+    expect(adapter.getCount, 1);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(adapter.getCount, 1);
+
+    await tester.tap(find.text('Connect YouTube'));
+    await tester.pumpAndSettle();
+    expect(launchCount, 2);
+    expect(adapter.getCount, 1);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(adapter.getCount, 2);
+  });
+
 }
 
 class _YoutubeApiAdapter implements HttpClientAdapter {
