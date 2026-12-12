@@ -360,6 +360,12 @@ app.post('/auth/refresh', async (context) => {
 });
 
 // Public Google redirect: the one-time state capability recovers its stored owner.
+app.use('/oauth/youtube/callback', createAuthRateLimitMiddleware(
+  (context) => context.env.DB as never,
+  '/oauth/youtube/callback',
+  10,
+));
+
 app.get('/oauth/youtube/callback', async (context) => {
   const state = context.req.query('state') ?? '';
   const code = context.req.query('code') ?? '';
