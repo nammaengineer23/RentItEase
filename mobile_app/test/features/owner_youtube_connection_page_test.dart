@@ -49,6 +49,30 @@ void main() {
     expect(find.textContaining('ciphertext'), findsNothing);
   });
 
+  testWidgets('shows a safe permission message for a forbidden response', (tester) async {
+    final adapter = _YoutubeApiAdapter(
+      (_) => ResponseBody.fromString(
+        '{"message":"internal authorization details"}',
+        403,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      ),
+    );
+    final dio = Dio(BaseOptions(baseUrl: 'https://worker.example'))
+      ..httpClientAdapter = adapter;
+
+    await tester.pumpWidget(MaterialApp(
+      home: OwnerYoutubeConnectionPage(dio: dio),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Only owner or admin accounts can manage YouTube connections.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('internal authorization details'), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
+  });
+
   testWidgets('refresh action requests connection status again', (tester) async {
     final adapter = _YoutubeApiAdapter(
       (_) => ResponseBody.fromString(
