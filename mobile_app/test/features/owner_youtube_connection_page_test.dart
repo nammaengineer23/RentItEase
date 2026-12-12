@@ -239,6 +239,71 @@ void main() {
 
     expect(adapter.getCount, 2);
   });
+
+  testWidgets('shows a safe conflict message when disconnect state changed', (tester) async {
+    final adapter = _YoutubeApiAdapter((options) {
+      if (options.method.toUpperCase() == 'DELETE') {
+        return ResponseBody.fromString(
+          '{"message":"internal conflict details"}',
+          409,
+          headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+        );
+      }
+      return ResponseBody.fromString(
+        '{"connections":[{"id":"credential-1","channel":{"id":"channel-1","title":"RentItEase Channel"}}]}',
+        200,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      );
+    });
+    final dio = Dio(BaseOptions(baseUrl: 'https://worker.example'))
+      ..httpClientAdapter = adapter;
+
+    await tester.pumpWidget(MaterialApp(
+      home: OwnerYoutubeConnectionPage(dio: dio),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Disconnect channel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Disconnect'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('The connection changed. Refresh and try again.'), findsOneWidget);
+    expect(find.textContaining('internal conflict details'), findsNothing);
+    expect(find.text('RentItEase Channel'), findsOneWidget);
+  });
+
+  testWidgets('shows a safe not-found message when connection was removed elsewhere', (tester) async {
+    final adapter = _YoutubeApiAdapter((options) {
+      if (options.method.toUpperCase() == 'DELETE') {
+        return ResponseBody.fromString(
+          '{"message":"internal missing connection details"}',
+          404,
+          headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+        );
+      }
+      return ResponseBody.fromString(
+        '{"connections":[{"id":"credential-1","channel":{"id":"channel-1","title":"RentItEase Channel"}}]}',
+        200,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      );
+    });
+    final dio = Dio(BaseOptions(baseUrl: 'https://worker.example'))
+      ..httpClientAdapter = adapter;
+
+    await tester.pumpWidget(MaterialApp(
+      home: OwnerYoutubeConnectionPage(dio: dio),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Disconnect channel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Disconnect'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('That connection no longer exists. Refresh the status.'), findsOneWidget);
+    expect(find.textContaining('internal missing connection details'), findsNothing);
+    expect(find.text('RentItEase Channel'), findsOneWidget);
+  });
+
 }
 
 class _YoutubeApiAdapter implements HttpClientAdapter {
