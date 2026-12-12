@@ -11,16 +11,33 @@ class OwnerYoutubeConnectionPage extends StatefulWidget {
   State<OwnerYoutubeConnectionPage> createState() => _OwnerYoutubeConnectionPageState();
 }
 
-class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage> {
+class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage>
+    with WidgetsBindingObserver {
   bool _loading = true;
   bool _connecting = false;
+  bool _awaitingOAuthReturn = false;
   String? _error;
   List<Map<String, dynamic>> _connections = const [];
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadConnections();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _awaitingOAuthReturn) {
+      _awaitingOAuthReturn = false;
+      _loadConnections();
+    }
   }
 
   Future<void> _loadConnections() async {
@@ -55,8 +72,12 @@ class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage>
       if (uri == null || uri.scheme != 'https' || uri.host != 'accounts.google.com') {
         throw const FormatException('The server returned an invalid Google authorization URL.');
       }
+      _awaitingOAuthReturn = true;
       final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (!launched) throw const FormatException('Could not open Google authorization. Please try again.');
+      if (!launched) {
+        _awaitingOAuthReturn = false;
+        throw const FormatException('Could not open Google authorization. Please try again.');
+      }
     } catch (error) {
       if (mounted) setState(() { _error = _safeMessage(error); });
     } finally {
@@ -160,7 +181,7 @@ class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage>
                     label: Text(_connecting ? 'Opening Google…' : 'Connect YouTube'),
                   ),
                   const SizedBox(height: 8),
-                  const Text('After Google authorization completes in your browser, return here and refresh the connection status.', style: TextStyle(fontSize: 12)),
+                  const Text('After Google authorization completes in your browser, return to this app. Connection status refreshes automatically when the app resumes; you can also use the refresh button.', style: TextStyle(fontSize: 12)),
                 ],
               ),
             ),
