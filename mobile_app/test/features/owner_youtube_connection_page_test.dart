@@ -49,6 +49,45 @@ void main() {
     expect(find.textContaining('ciphertext'), findsNothing);
   });
 
+  testWidgets('rejects a non-Google authorization URL before launching', (tester) async {
+    final adapter = _YoutubeApiAdapter((options) {
+      if (options.method.toUpperCase() == 'POST') {
+        return ResponseBody.fromString(
+          '{"authorizationUrl":"https://attacker.example/authorize"}',
+          200,
+          headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+        );
+      }
+      return ResponseBody.fromString(
+        '{"connections":[]}',
+        200,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      );
+    });
+    final dio = Dio(BaseOptions(baseUrl: 'https://worker.example'))
+      ..httpClientAdapter = adapter;
+    var launcherCalled = false;
+
+    await tester.pumpWidget(MaterialApp(
+      home: OwnerYoutubeConnectionPage(
+        dio: dio,
+        authorizationLauncher: (_) async {
+          launcherCalled = true;
+          return true;
+        },
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Connect YouTube'));
+    await tester.pumpAndSettle();
+
+    expect(launcherCalled, isFalse);
+    expect(
+      find.text('The server returned an invalid Google authorization URL.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('shows a safe permission message for a forbidden response', (tester) async {
     final adapter = _YoutubeApiAdapter(
       (_) => ResponseBody.fromString(
