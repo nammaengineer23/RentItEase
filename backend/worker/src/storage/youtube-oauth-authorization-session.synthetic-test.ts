@@ -19,6 +19,13 @@ export async function runYoutubeOAuthAuthorizationSessionSyntheticTests(): Promi
       return { id: row.id, ownerId: row.ownerId, envelopeVersion: row.envelopeVersion, keyVersion: row.keyVersion,
         iv: row.iv, ciphertext: row.ciphertext, expiresAt: row.expiresAt, consumedAt: input.now };
     },
+    async consumeForCallback(input: { stateHash: string; now: string }) {
+      const row = rows.get(input.stateHash);
+      if (!row || row.consumedAt || Date.parse(row.expiresAt) <= Date.parse(input.now)) return null;
+      row.consumedAt = input.now;
+      return { id: row.id, ownerId: row.ownerId, envelopeVersion: row.envelopeVersion, keyVersion: row.keyVersion,
+        iv: row.iv, ciphertext: row.ciphertext, expiresAt: row.expiresAt, consumedAt: input.now };
+    },
   };
   const now = '2026-12-12T00:00:00.000Z';
   const started = await startYoutubeOAuthAuthorization({
