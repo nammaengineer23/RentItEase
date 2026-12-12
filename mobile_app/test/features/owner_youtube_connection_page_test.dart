@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -517,6 +518,50 @@ void main() {
   });
 
 
+  testWidgets('does not launch OAuth when page is disposed during start request', (tester) async {
+    final startResponse = Completer<ResponseBody>();
+    final adapter = _YoutubeApiAdapter((options) {
+      if (options.method.toUpperCase() == 'POST') {
+        return startResponse.future;
+      }
+      return ResponseBody.fromString(
+        '{"connections":[]}',
+        200,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      );
+    });
+    final dio = Dio(BaseOptions(baseUrl: 'https://worker.example'))
+      ..httpClientAdapter = adapter;
+    var launcherCalled = false;
+
+    await tester.pumpWidget(MaterialApp(
+      home: OwnerYoutubeConnectionPage(
+        dio: dio,
+        authorizationLauncher: (_) async {
+          launcherCalled = true;
+          return true;
+        },
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(adapter.getCount, 1);
+
+    await tester.tap(find.text('Connect YouTube'));
+    await tester.pump();
+    expect(adapter.postCount, 1);
+
+    await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+    startResponse.complete(ResponseBody.fromString(
+      '{"authorizationUrl":"https://accounts.google.com/o/oauth2/v2/auth"}',
+      200,
+      headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+    ));
+    await tester.pumpAndSettle();
+
+    expect(launcherCalled, isFalse);
+    expect(adapter.getCount, 1);
+  });
+
   testWidgets('launcher exception cancels pending OAuth resume refresh', (tester) async {
     final adapter = _YoutubeApiAdapter((options) {
       if (options.method.toUpperCase() == 'POST') {
@@ -569,6 +614,7 @@ class _YoutubeApiAdapter implements HttpClientAdapter {
   final ResponseBody Function(RequestOptions options) respond;
   int getCount = 0;
   int deleteCount = 0;
+  int postCount = 0;
   String? lastDeletePath;
 
   @override
@@ -578,6 +624,7 @@ class _YoutubeApiAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     if (options.method.toUpperCase() == 'GET') getCount++;
+    if (options.method.toUpperCase() == 'POST') postCount++;
     if (options.method.toUpperCase() == 'DELETE') {
       deleteCount++;
       lastDeletePath = options.path;
