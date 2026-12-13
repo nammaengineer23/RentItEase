@@ -32,7 +32,7 @@ import { runYoutubePublicationD1StoreSyntheticTests } from './storage/youtube-pu
 import { runYoutubeStatusClientSyntheticTests } from './storage/youtube-status-client.synthetic-test';
 import { runYoutubeOAuthTokenSyntheticTests } from './storage/youtube-oauth-token.synthetic-test';
 import { runYoutubeOAuthCodeExchangeSyntheticTests } from './storage/youtube-oauth-code-exchange.synthetic-test';
-import { completeYoutubeOAuthCallback } from './storage/youtube-oauth-callback';
+import { completeYoutubeOAuthCallback, consumeYoutubeOAuthCallbackDenial } from './storage/youtube-oauth-callback';
 import { createYoutubeOAuthCallbackSecurityHeaders } from './storage/youtube-oauth-callback-security-headers';
 import { startYoutubeOAuthAuthorization } from './storage/youtube-oauth-authorization-session';
 import { createYoutubeOAuthKeyring } from './storage/youtube-oauth-keyring';
@@ -479,6 +479,7 @@ app.get('/oauth/youtube/callback', async (context) => {
   }
   const state = context.req.query('state') ?? '';
   const code = context.req.query('code') ?? '';
+  const googleError = context.req.query('error') ?? '';
   const clientId = context.env.YOUTUBE_OAUTH_CLIENT_ID;
   const clientSecret = context.env.YOUTUBE_OAUTH_CLIENT_SECRET;
   const redirectUri = context.env.YOUTUBE_OAUTH_REDIRECT_URI;
@@ -487,12 +488,25 @@ app.get('/oauth/youtube/callback', async (context) => {
   if (!clientId || !clientSecret || !redirectUri || !keyringJson || !activeVersion) {
     return context.json({ status: 'unavailable', error: 'YouTube connection is not configured.' }, 503);
   }
-  if (!state || !code || state.length > 128 || code.length > 8192) {
+  if (!state || state.length > 128 || (code && code.length > 8192) ||
+      (googleError && googleError.length > 128) || (code && googleError)) {
     return context.json({ status: 'invalid_request', error: 'OAuth callback parameters are invalid.' }, 400);
   }
   let keyring: ReturnType<typeof createYoutubeOAuthKeyring> | undefined;
   try {
     keyring = createYoutubeOAuthKeyring(keyringJson, activeVersion);
+    if (googleError) {
+      const consumed = await consumeYoutubeOAuthCallbackDenial({
+        state,
+        keyring,
+        sessionRepository: createYoutubeOAuthAuthorizationSessionD1Repository(context.env.DB as never),
+      });
+      if (!consumed) return context.json({ status: 'invalid_state', error: 'OAuth session is invalid or expired.' }, 400);
+      return context.json({ status: 'denied', error: 'YouTube authorization was not granted. You can try connecting again.' }, 400);
+    }
+    if (!code) {
+      return context.json({ status: 'invalid_request', error: 'OAuth callback parameters are invalid.' }, 400);
+    }
     const result = await completeYoutubeOAuthCallback({
       state, code, clientId, clientSecret, redirectUri, keyring,
       sessionRepository: createYoutubeOAuthAuthorizationSessionD1Repository(context.env.DB as never),
