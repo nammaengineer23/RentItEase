@@ -92,3 +92,20 @@ export async function completeYoutubeOAuthCallback(input: {
   }
   return { status: 'connected', credentialId, channelId: channel.channelId, channelTitle: channel.title };
 }
+
+
+/** Consumes a denied Google consent callback without exchanging a code or creating a credential. */
+export async function consumeYoutubeOAuthCallbackDenial(input: {
+  state: string;
+  keyring: Keyring;
+  sessionRepository: SessionRepository;
+  now?: string;
+}): Promise<boolean> {
+  const consumed = await consumeYoutubeOAuthCallbackState({
+    state: input.state,
+    keyring: input.keyring,
+    repository: input.sessionRepository,
+    now: input.now,
+  });
+  return consumed !== null;
+}
