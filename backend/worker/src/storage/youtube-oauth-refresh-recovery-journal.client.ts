@@ -6,7 +6,7 @@ export type YoutubeOAuthRefreshJournalNamespace = {
 };
 
 function journalStub(namespace: YoutubeOAuthRefreshJournalNamespace, credentialId: string) {
-  if (!credentialId || credentialId.length > 256 || /[\\r\\n]/.test(credentialId)) {
+  if (!credentialId || credentialId.length > 256 || /[\r\n]/.test(credentialId)) {
     throw new Error('Invalid YouTube credential identity.');
   }
   // Only trusted D1 credential IDs are used to derive the per-credential object name.
