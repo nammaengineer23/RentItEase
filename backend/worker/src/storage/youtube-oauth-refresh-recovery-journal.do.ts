@@ -12,6 +12,8 @@ export type YoutubeOAuthRefreshJournalRecord = {
   credentialId: string;
   operationId: string;
   auditEventId: string;
+  /** Exact D1 credential version observed before the provider refresh. */
+  expectedEnvelope: EncryptedYoutubeRefreshToken;
   envelope: EncryptedYoutubeRefreshToken;
   createdAt: string;
   expiresAt: string;
@@ -49,7 +51,8 @@ function validateRecord(value: unknown): value is YoutubeOAuthRefreshJournalReco
   const record = value as Record<string, unknown>;
   if (record.version !== 1 || !validId(record.ownerId) ||
       !validId(record.credentialId) || !validId(record.operationId) ||
-      !validId(record.auditEventId) || !validEnvelope(record.envelope) ||
+      !validId(record.auditEventId) || !validEnvelope(record.expectedEnvelope) ||
+      !validEnvelope(record.envelope) ||
       !validTimestamp(record.createdAt) || !validTimestamp(record.expiresAt) ||
       !['PENDING', 'COMPLETED', 'INVALIDATED', 'CONFLICTED'].includes(String(record.status))) {
     return false;
@@ -121,6 +124,7 @@ export class YoutubeOAuthRefreshRecoveryJournal {
           return response(409, { error: 'identity_conflict' });
         }
         if (current.operationId === record.operationId &&
+            JSON.stringify(current.expectedEnvelope) === JSON.stringify(record.expectedEnvelope) &&
             JSON.stringify(current.envelope) === JSON.stringify(record.envelope) &&
             current.auditEventId === record.auditEventId) {
           return response(200, { status: 'already_pending' });
