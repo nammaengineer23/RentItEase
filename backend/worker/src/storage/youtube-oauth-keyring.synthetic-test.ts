@@ -27,16 +27,18 @@ export async function runYoutubeOAuthKeyringSyntheticTests(): Promise<Record<str
     ciphertext: oldEnvelope.ciphertext, status: 'ACTIVE', connectedAt: new Date().toISOString(),
     lastRefreshedAt: null, revokedAt: null, updatedAt: new Date().toISOString(),
   };
-  const saved = { envelope: null as { keyVersion: string; iv: string; ciphertext: string } | null };
+  const saved = { envelope: null as { keyVersion: string; iv: string; ciphertext: string } | null, auditEventId: null as string | null };
   let allowSave = true;
   const repository = {
-    async replaceEnvelope(input: { id: string; ownerId: string; expectedKeyVersion: string; expectedIv: string; expectedCiphertext: string; nextEnvelope: {keyVersion:string;iv:string;ciphertext:string}; now: string }) {
+    async replaceEnvelopeWithRotationAudit(input: { id: string; ownerId: string; expectedKeyVersion: string; expectedIv: string; expectedCiphertext: string; nextEnvelope: {envelopeVersion: 1; keyVersion:string;iv:string;ciphertext:string}; now: string; auditEventId: string }) {
       if (input.id !== id || input.ownerId !== ownerId || input.expectedKeyVersion !== 'old' ||
           input.expectedIv !== oldEnvelope.iv || input.expectedCiphertext !== oldEnvelope.ciphertext) {
         throw new Error('Rotation repository did not receive the expected owner-scoped CAS values.');
       }
       if (!allowSave) return false;
+      if (!input.auditEventId || input.auditEventId.length > 256) throw new Error('Rotation audit event ID is required.');
       saved.envelope = input.nextEnvelope;
+      saved.auditEventId = input.auditEventId;
       return true;
     },
   };
@@ -77,6 +79,7 @@ export async function runYoutubeOAuthKeyringSyntheticTests(): Promise<Record<str
       resolvesVersionedWorkerSecretKeys: true,
       rotatesAndVerifiesCredentialEnvelope: true,
       persistsWithOwnerScopedCompareAndSet: true,
+      persistsRotationWithStableAuditEventId: typeof saved.auditEventId === 'string',
       reportsConcurrentRotationConflict: true,
       skipsAlreadyCurrentCredential: true,
       rejectsUnknownKeyVersion: true,
