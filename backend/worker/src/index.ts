@@ -33,7 +33,7 @@ import { runYoutubeStatusClientSyntheticTests } from './storage/youtube-status-c
 import { runYoutubeOAuthTokenSyntheticTests } from './storage/youtube-oauth-token.synthetic-test';
 import { runYoutubeOAuthCodeExchangeSyntheticTests } from './storage/youtube-oauth-code-exchange.synthetic-test';
 import { completeYoutubeOAuthCallback, consumeYoutubeOAuthCallbackDenial } from './storage/youtube-oauth-callback';
-import { createYoutubeOAuthCallbackSecurityHeaders } from './storage/youtube-oauth-callback-security-headers';
+import { createYoutubeOAuthCallbackSecurityHeaders, createYoutubeOAuthCallbackPage } from './storage/youtube-oauth-callback-security-headers';
 import { startYoutubeOAuthAuthorization } from './storage/youtube-oauth-authorization-session';
 import { createYoutubeOAuthKeyring } from './storage/youtube-oauth-keyring';
 import { createYoutubeOAuthAuthorizationSessionD1Repository } from './storage/youtube-oauth-authorization-session.d1-repository';
