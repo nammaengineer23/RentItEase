@@ -100,6 +100,16 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
         error.message === 'YouTube credential rotation is not configured.';
     }
     checks.missingKeyringFailsClosed = missingConfigurationRejected;
+    let missingJournalRejected = false;
+    try {
+      await rotateOwnerYoutubeOAuthCredential({
+        db, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active', now,
+      });
+    } catch (error) {
+      missingJournalRejected = error instanceof Error &&
+        error.message === 'YouTube refresh recovery journal is not configured.';
+    }
+    checks.missingRecoveryJournalFailsClosed = missingJournalRejected;
 
     const auditRows = await db.prepare('SELECT "eventType","outcome" FROM "YouTubeOAuthAuditEvent" WHERE "ownerId"=?')
       .bind(ownerId).all<{eventType:string;outcome:string}>();
