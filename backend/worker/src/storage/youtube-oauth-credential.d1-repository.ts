@@ -146,6 +146,35 @@ export function createYoutubeOAuthCredentialD1Repository(db: YoutubeOAuthCredent
       return oneChange(result);
     },
 
+    /**
+     * Tombstones the local credential and records both remote and local
+     * disconnect outcomes in one D1 transaction.
+     */
+    async revokeWithAudit(input: {
+      id: string; ownerId: string; expectedKeyVersion: string; expectedIv: string;
+      expectedCiphertext: string; now: string;
+      remoteAudit: { id: string; eventType: 'DISCONNECT_REMOTE_CONFIRMED' | 'DISCONNECT_REMOTE_REJECTED' | 'DISCONNECT_REMOTE_UNAVAILABLE'; outcome: 'SUCCESS' | 'REJECTED' | 'UNAVAILABLE' };
+      localAuditId: string;
+    }): Promise<boolean> {
+      if (!validId(input.id) || !validId(input.ownerId) || !validId(input.remoteAudit.id) ||
+          !validId(input.localAuditId) || !input.expectedKeyVersion || !input.expectedIv ||
+          !input.expectedCiphertext || !Number.isFinite(Date.parse(input.now))) return false;
+      const revoke = db.prepare(`UPDATE "YouTubeOAuthCredential"
+        SET "status"='REVOKED', "iv"=NULL, "ciphertext"=NULL, "revokedAt"=?, "updatedAt"=?
+        WHERE "id"=? AND "ownerId"=? AND "status"='ACTIVE' AND "revokedAt" IS NULL
+          AND "keyVersion"=? AND "iv"=? AND "ciphertext"=?`)
+        .bind(input.now, input.now, input.id, input.ownerId,
+          input.expectedKeyVersion, input.expectedIv, input.expectedCiphertext);
+      const remoteAudit = db.prepare(`INSERT INTO "YouTubeOAuthAuditEvent"
+        ("id","ownerId","credentialId","eventType","outcome","createdAt") VALUES (?,?,?,?,?,?)`)
+        .bind(input.remoteAudit.id, input.ownerId, input.id, input.remoteAudit.eventType, input.remoteAudit.outcome, input.now);
+      const localAudit = db.prepare(`INSERT INTO "YouTubeOAuthAuditEvent"
+        ("id","ownerId","credentialId","eventType","outcome","createdAt") VALUES (?,?,?,'LOCAL_REVOKED','SUCCESS',?)`)
+        .bind(input.localAuditId, input.ownerId, input.id, input.now);
+      const results = await db.batch([revoke, remoteAudit, localAudit]);
+      return results.length === 3 && results.every(oneChange);
+    },
+
     async markRefreshed(input: {
       id: string; ownerId: string; expectedKeyVersion: string; expectedIv: string;
       expectedCiphertext: string; now: string;
