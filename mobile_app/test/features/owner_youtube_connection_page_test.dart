@@ -565,8 +565,12 @@ void main() {
 
   testWidgets('prevents duplicate OAuth start requests while one is pending', (tester) async {
     final pendingPost = Completer<ResponseBody>();
+    final postDispatched = Completer<void>();
     final adapter = _YoutubeApiAdapter((options) {
-      if (options.method.toUpperCase() == 'POST') return pendingPost.future;
+      if (options.method.toUpperCase() == 'POST') {
+        if (!postDispatched.isCompleted) postDispatched.complete();
+        return pendingPost.future;
+      }
       return ResponseBody.fromString(
         '{"connections":[]}',
         200,
@@ -587,6 +591,7 @@ void main() {
 
     await tester.tap(find.text('Connect YouTube'));
     await tester.pump();
+    await tester.runAsync(() => postDispatched.future.timeout(const Duration(seconds: 2)));
 
     expect(adapter.postCount, 1);
     final connectButton = tester.widget<FilledButton>(
