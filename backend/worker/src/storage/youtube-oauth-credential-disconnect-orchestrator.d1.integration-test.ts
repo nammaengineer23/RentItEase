@@ -51,9 +51,26 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
       wrongOwner.local === 'not_found' && wrongOwner.remote === 'not_attempted' && wrongOwnerRemoteCalls === 0;
 
     let receivedToken = '';
+    let journalInvalidated = false;
+    const journalEnvelope = {
+      envelopeVersion: 1 as const, keyVersion: 'test-key',
+      iv: 'AAAAAAAAAAAAAAAA', ciphertext: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    };
+    const pendingJournal: import('./youtube-oauth-refresh-recovery-journal.do').YoutubeOAuthRefreshJournalRecord = {
+      version: 1, ownerId, credentialId: confirmedId,
+      operationId: `disconnect-pending-${suffix}`, auditEventId: `disconnect-audit-${suffix}`,
+      expectedEnvelope: journalEnvelope, envelope: journalEnvelope,
+      createdAt: now, expiresAt: new Date(Date.parse(now) + 60_000).toISOString(), status: 'PENDING',
+    };
     const confirmed = await disconnectOwnerYoutubeOAuthCredential({
       db, credentialId: confirmedId, ownerId, keyringSecret,
       activeKeyVersion: 'test-key', now,
+      journal: {
+        async getPending() { return pendingJournal; },
+        async invalidate(input) {
+          journalInvalidated = input.operationId === pendingJournal.operationId;
+        },
+      },
       remoteRevoker: async (token) => { receivedToken = token; return 'confirmed'; },
     });
     const confirmedRow = await db.prepare('SELECT "status","iv","ciphertext","revokedAt" FROM "YouTubeOAuthCredential" WHERE "id"=?')
@@ -64,6 +81,8 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
       confirmed.local === 'revoked' && confirmed.remote === 'confirmed' &&
       confirmedRow?.status === 'REVOKED' && confirmedRow.iv === null &&
       confirmedRow.ciphertext === null && typeof confirmedRow.revokedAt === 'string';
+    checks.disconnectInvalidatesPendingRefreshJournal =
+      confirmed.local === 'revoked' && journalInvalidated;
 
     let repeatedRemoteCalls = 0;
     const repeated = await disconnectOwnerYoutubeOAuthCredential({
