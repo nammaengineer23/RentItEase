@@ -199,6 +199,25 @@ export function createYoutubeOAuthCredentialD1Repository(db: YoutubeOAuthCredent
       return results.length === 2 && results.every(oneChange);
     },
 
+    /** Confirms an ambiguous D1 write using both the exact envelope and its audit ID. */
+    async confirmEnvelopeWithAudit(input: {
+      id: string; ownerId: string; expectedKeyVersion: string; expectedIv: string;
+      expectedCiphertext: string; auditEventId: string; eventType: 'REFRESHED';
+    }): Promise<boolean> {
+      if (!validId(input.id) || !validId(input.ownerId) || !validId(input.auditEventId)) return false;
+      const credential = await db.prepare(`SELECT "keyVersion","iv","ciphertext" FROM "YouTubeOAuthCredential"
+        WHERE "id"=? AND "ownerId"=? AND "status"='ACTIVE' AND "revokedAt" IS NULL`)
+        .bind(input.id, input.ownerId)
+        .first<{ keyVersion: string; iv: string | null; ciphertext: string | null }>();
+      if (credential?.keyVersion !== input.expectedKeyVersion || credential.iv !== input.expectedIv ||
+          credential.ciphertext !== input.expectedCiphertext) return false;
+      const audit = await db.prepare(`SELECT "id" FROM "YouTubeOAuthAuditEvent"
+        WHERE "id"=? AND "ownerId"=? AND "credentialId"=? AND "eventType"=? AND "outcome"='SUCCESS'`)
+        .bind(input.auditEventId, input.ownerId, input.id, input.eventType)
+        .first<{ id: string }>();
+      return audit?.id === input.auditEventId;
+    },
+
     /** Revocation is an atomic tombstone: ciphertext and IV are cleared in the same CAS update. */
     async revoke(input: {
       id: string; ownerId: string; expectedKeyVersion: string; expectedIv: string;
