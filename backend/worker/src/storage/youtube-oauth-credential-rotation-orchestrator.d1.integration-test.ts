@@ -17,9 +17,11 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
   const credentialId = `yt-rotation-credential-${suffix}`;
   const now = new Date().toISOString();
   const oldKey = crypto.getRandomValues(new Uint8Array(32));
+  const providerKey = crypto.getRandomValues(new Uint8Array(32));
   const activeKey = crypto.getRandomValues(new Uint8Array(32));
-  const keyringSecret = JSON.stringify({ old: encode(oldKey), active: encode(activeKey) });
+  const keyringSecret = JSON.stringify({ old: encode(oldKey), provider: encode(providerKey), active: encode(activeKey) });
   const refreshToken = 'synthetic-refresh-token-never-live';
+  const providerRotatedToken = 'synthetic-provider-rotated-token-never-live';
   const checks: Record<string, boolean> = {};
   try {
     for (const [id, label] of [[ownerId, 'Rotation owner'], [otherOwnerId, 'Rotation other owner']] as const) {
@@ -36,6 +38,29 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
       .bind(credentialId, ownerId, `UC-${suffix}`, 'Synthetic', envelope.envelopeVersion,
         envelope.keyVersion, envelope.iv, envelope.ciphertext, now, now, now).run();
     checks.encryptedCredentialSeeded = inserted.success && inserted.meta?.changes === 1;
+    const providerEnvelope = await encryptYoutubeRefreshToken({
+      accountId: credentialId, keyVersion: 'provider', rawKey: providerKey,
+      refreshToken: providerRotatedToken,
+    });
+    const pendingRecord: import('./youtube-oauth-refresh-recovery-journal.do').YoutubeOAuthRefreshJournalRecord = {
+      version: 1, ownerId, credentialId, operationId: `rotation-pending-${suffix}`,
+      auditEventId: `rotation-refresh-audit-${suffix}`,
+      expectedEnvelope: envelope, envelope: providerEnvelope,
+      createdAt: now, expiresAt: new Date(Date.now() + 60_000).toISOString(), status: 'PENDING',
+    };
+    let journalCompleted = false;
+    let journalConflicted = false;
+    const journal = {
+      async getPending(input: { ownerId: string; credentialId: string }) {
+        return input.ownerId === ownerId && input.credentialId === credentialId && !journalCompleted
+          ? pendingRecord : null;
+      },
+      async complete(input: { ownerId: string; credentialId: string; operationId: string }) {
+        journalCompleted = input.ownerId === ownerId && input.credentialId === credentialId &&
+          input.operationId === pendingRecord.operationId;
+      },
+      async markConflict() { journalConflicted = true; },
+    };
 
     const wrongOwner = await rotateOwnerYoutubeOAuthCredential({
       db, credentialId, ownerId: otherOwnerId, keyringSecret, activeKeyVersion: 'active', now,
@@ -43,9 +68,10 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
     checks.otherOwnerCannotRotate = wrongOwner === 'not_found';
 
     const rotated = await rotateOwnerYoutubeOAuthCredential({
-      db, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active', now,
+      db, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active', now, journal,
     });
     checks.ownerRotationSucceeded = rotated === 'rotated';
+    checks.pendingProviderRotationRecoveredBeforeKeyRotation = journalCompleted && !journalConflicted;
 
     const stored = await db.prepare('SELECT "keyVersion","iv","ciphertext","status" FROM "YouTubeOAuthCredential" WHERE "id"=?')
       .bind(credentialId).first<{keyVersion:string;iv:string|null;ciphertext:string|null;status:string}>();
@@ -56,7 +82,7 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
         accountId: credentialId, rawKey: activeKey,
         envelope: { envelopeVersion: 1, keyVersion: 'active', iv: stored.iv, ciphertext: stored.ciphertext },
       });
-      checks.refreshTokenSurvivesRotation = recovered === refreshToken;
+      checks.refreshTokenSurvivesRotation = recovered === providerRotatedToken;
     } else checks.refreshTokenSurvivesRotation = false;
 
     const second = await rotateOwnerYoutubeOAuthCredential({
@@ -79,6 +105,8 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
       .bind(ownerId).all<{eventType:string;outcome:string}>();
     checks.successfulRotationIsAudited = (auditRows.results ?? []).filter((row) =>
       row.eventType === 'ROTATED' && row.outcome === 'SUCCESS').length === 1;
+    checks.recoveredProviderRefreshIsAudited = (auditRows.results ?? []).filter((row) =>
+      row.eventType === 'REFRESHED' && row.outcome === 'SUCCESS').length === 1;
 
     if (Object.values(checks).some((value) => value !== true)) {
       throw new Error(`YouTube credential rotation orchestration checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => key).join(', ')}`);
@@ -86,6 +114,7 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
     return checks;
   } finally {
     oldKey.fill(0);
+    providerKey.fill(0);
     activeKey.fill(0);
     await db.prepare('DELETE FROM "User" WHERE "id" IN (?,?)').bind(ownerId, otherOwnerId).run().catch(() => undefined);
   }
