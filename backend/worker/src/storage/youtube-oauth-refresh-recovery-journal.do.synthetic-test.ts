@@ -74,6 +74,14 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
   assert(wrongRelease.status === 409, 'A different operation released the credential lock.');
   const lockRead = await journal.fetch(request('/operation-lock'));
   assert(lockRead.status === 200, 'Durable operation lock was not retained.');
+  // A fresh Durable Object instance over the same persistent storage models an isolate restart.
+  const restartedJournal = new YoutubeOAuthRefreshRecoveryJournal({ storage });
+  const lockAfterRestart = await restartedJournal.fetch(request('/operation-lock'));
+  assert(lockAfterRestart.status === 200, 'Operation lock did not survive a Durable Object instance restart.');
+  const competingAfterRestart = await restartedJournal.fetch(request('/operation-lock/acquire', {
+    ...lockInput, operationId: 'rotation-after-restart', operation: 'KEY_ROTATION',
+  }));
+  assert(competingAfterRestart.status === 409, 'Restarted Durable Object allowed a competing operation.');
   const released = await journal.fetch(request('/operation-lock/release', {
     ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-op-1',
   }));
@@ -88,6 +96,7 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     blocksRefreshAndKeyRotationOverlap: true,
     preventsForeignOperationRelease: true,
     lockPersistsUntilExplicitRelease: true,
+    lockSurvivesDurableObjectInstanceRestart: true,
     bindsExactOriginalCredentialSnapshot: true,
     rejectsMalformedOriginalCredentialSnapshot: true,
     usesFutureExpiryIndependentOfWallClock: true,
