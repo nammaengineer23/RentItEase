@@ -33,11 +33,10 @@ export async function rotateOwnerYoutubeOAuthCredential(input: {
     const result = await rotateStoredYoutubeOAuthCredential({
       credential, keyring, repository, now: input.now,
     });
-    if (result !== 'already_current') {
+    if (result === 'conflict') {
       await recordYoutubeOAuthAuditEvent({
         db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
-        eventType: result === 'rotated' ? 'ROTATED' : 'ROTATION_CONFLICT',
-        outcome: result === 'rotated' ? 'SUCCESS' : 'CONFLICT', createdAt: input.now,
+        eventType: 'ROTATION_CONFLICT', outcome: 'CONFLICT', createdAt: input.now,
       });
     }
     return result;
