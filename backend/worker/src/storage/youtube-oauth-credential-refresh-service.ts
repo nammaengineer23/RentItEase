@@ -102,7 +102,7 @@ export async function refreshStoredYoutubeOAuthCredential(input: {
           if (persisted) break;
           // A false result is a compare-and-set conflict, not a transient write error.
           return { status: 'conflict' };
-        } catch (error) {
+        } catch {
           try {
             persisted = await input.repository.confirmEnvelopeWithAudit({
               id: credential.id,
