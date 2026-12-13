@@ -5,13 +5,13 @@ import type { YoutubeAccessToken } from './youtube-oauth-token';
 
 type Keyring = ReturnType<typeof createYoutubeOAuthKeyring>;
 type CredentialRepository = {
-  replaceEnvelope(input: {
+  replaceEnvelopeWithAudit(input: {
     id: string; ownerId: string; expectedKeyVersion: string; expectedIv: string;
-    expectedCiphertext: string; nextEnvelope: EncryptedYoutubeRefreshToken; now: string;
+    expectedCiphertext: string; nextEnvelope: EncryptedYoutubeRefreshToken; now: string; auditEventId: string;
   }): Promise<boolean>;
-  markRefreshed(input: {
+  markRefreshedWithAudit(input: {
     id: string; ownerId: string; expectedKeyVersion: string;
-    expectedIv: string; expectedCiphertext: string; now: string;
+    expectedIv: string; expectedCiphertext: string; now: string; auditEventId: string;
   }): Promise<boolean>;
 };
 
@@ -84,15 +84,17 @@ export async function refreshStoredYoutubeOAuthCredential(input: {
         expectedCiphertext: credential.ciphertext,
         nextEnvelope,
         now: input.now,
+        auditEventId: crypto.randomUUID(),
       });
     } else {
-      persisted = await input.repository.markRefreshed({
+      persisted = await input.repository.markRefreshedWithAudit({
         id: credential.id,
         ownerId: credential.ownerId,
         expectedKeyVersion: credential.keyVersion,
         expectedIv: credential.iv,
         expectedCiphertext: credential.ciphertext,
         now: input.now,
+        auditEventId: crypto.randomUUID(),
       });
     }
     if (!persisted) return { status: 'conflict' };
