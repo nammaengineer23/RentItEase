@@ -5,9 +5,9 @@ import type { createYoutubeOAuthKeyring } from './youtube-oauth-keyring';
 
 type Keyring = ReturnType<typeof createYoutubeOAuthKeyring>;
 type CredentialRepository = {
-  replaceEnvelope(input: {
+  replaceEnvelopeWithRotationAudit(input: {
     id: string; ownerId: string; expectedKeyVersion: string; expectedIv: string;
-    expectedCiphertext: string; nextEnvelope: EncryptedYoutubeRefreshToken; now: string;
+    expectedCiphertext: string; nextEnvelope: EncryptedYoutubeRefreshToken; now: string; auditEventId: string;
   }): Promise<boolean>;
 };
 
@@ -46,7 +46,7 @@ export async function rotateStoredYoutubeOAuthCredential(input: {
       newRawKey: newKey,
       newKeyVersion: input.keyring.activeVersion,
     });
-    const saved = await input.repository.replaceEnvelope({
+    const saved = await input.repository.replaceEnvelopeWithRotationAudit({
       id: credential.id,
       ownerId: credential.ownerId,
       expectedKeyVersion: credential.keyVersion,
@@ -54,6 +54,7 @@ export async function rotateStoredYoutubeOAuthCredential(input: {
       expectedCiphertext: credential.ciphertext,
       nextEnvelope,
       now: input.now,
+      auditEventId: crypto.randomUUID(),
     });
     return saved ? 'rotated' : 'conflict';
   } finally {
