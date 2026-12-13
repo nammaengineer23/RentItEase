@@ -86,7 +86,7 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
     } else checks.refreshTokenSurvivesRotation = false;
 
     const second = await rotateOwnerYoutubeOAuthCredential({
-      db, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active', now,
+      db, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active', now, journal,
     });
     checks.repeatRotationIsNoOp = second === 'already_current';
 
