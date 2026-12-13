@@ -64,6 +64,31 @@ export async function runYoutubeOAuthCredentialD1RepositorySyntheticTests(): Pro
     throw new Error('Disconnect tombstone and both audit events must share one D1 batch.');
   }
 
+  preparedSql.length = 0;
+  const refreshAuditSaved = await repo.markRefreshedWithAudit({
+    id: 'cred-1', ownerId: 'owner-1', expectedKeyVersion: 'k1',
+    expectedIv: envelope.iv, expectedCiphertext: envelope.ciphertext,
+    now, auditEventId: 'audit-refresh',
+  });
+  if (!refreshAuditSaved || preparedSql.length !== 2 ||
+      !preparedSql[0].includes('UPDATE "YouTubeOAuthCredential"') ||
+      !preparedSql[1].includes("'REFRESHED'") || !preparedSql[1].includes('WHERE changes()=1')) {
+    throw new Error('Refresh timestamp and REFRESHED audit must persist atomically.');
+  }
+
+  preparedSql.length = 0;
+  const rotatedAuditSaved = await repo.replaceEnvelopeWithAudit({
+    id: 'cred-1', ownerId: 'owner-1', expectedKeyVersion: 'k1',
+    expectedIv: envelope.iv, expectedCiphertext: envelope.ciphertext,
+    nextEnvelope: { envelopeVersion: 1, keyVersion: 'k2', iv: 'DDDDDDDDDDDDDDDD', ciphertext: 'D'.repeat(32) },
+    now, auditEventId: 'audit-refresh-rotation',
+  });
+  if (!rotatedAuditSaved || preparedSql.length !== 2 ||
+      !preparedSql[0].includes('"keyVersion"=?') ||
+      !preparedSql[1].includes("'REFRESHED'") || !preparedSql[1].includes('WHERE changes()=1')) {
+    throw new Error('Rotated refresh token and REFRESHED audit must persist atomically.');
+  }
+
   const nextEnvelope: EncryptedYoutubeRefreshToken = {
     envelopeVersion: 1, keyVersion: 'k2', iv: 'BBBBBBBBBBBBBBBB', ciphertext: 'B'.repeat(32),
   };
@@ -114,6 +139,8 @@ export async function runYoutubeOAuthCredentialD1RepositorySyntheticTests(): Pro
     encryptedEnvelopeOnlyInsert: true,
     connectionAndConnectedAuditPersistAtomically: true,
     disconnectAndBothAuditOutcomesPersistAtomically: true,
+    refreshTimestampAndAuditPersistAtomically: true,
+    providerRotatedRefreshTokenAndAuditPersistAtomically: true,
     activeReadIsOwnerScoped: true,
     rotationUsesOldEnvelopeCompareAndSet: true,
     sameKeyRefreshRotationUsesCompareAndSet: true,
