@@ -1,6 +1,6 @@
 import { createYoutubeOAuthCallbackSecurityHeaders } from './youtube-oauth-callback-security-headers';
 import { startYoutubeOAuthAuthorization } from './youtube-oauth-authorization-session';
-import { completeYoutubeOAuthCallback } from './youtube-oauth-callback';
+import { completeYoutubeOAuthCallback, consumeYoutubeOAuthCallbackDenial } from './youtube-oauth-callback';
 import { decryptYoutubeRefreshToken } from './youtube-oauth-credential-vault';
 
 export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<string, boolean>> {
@@ -42,6 +42,18 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
     keyring, repository: sessions, now, createId: () => 'session-callback',
   });
   const state = new URL(started.authorizationUrl).searchParams.get('state')!;
+  const deniedStart = await startYoutubeOAuthAuthorization({
+    ownerId: 'owner-denied', clientId: 'synthetic.apps.googleusercontent.com',
+    redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
+    keyring, repository: sessions, now, createId: () => 'session-denied',
+  });
+  const deniedState = new URL(deniedStart.authorizationUrl).searchParams.get('state')!;
+  const denialConsumesState = await consumeYoutubeOAuthCallbackDenial({
+    state: deniedState, keyring, sessionRepository: sessions, now,
+  });
+  const denialRejectsReplay = !(await consumeYoutubeOAuthCallbackDenial({
+    state: deniedState, keyring, sessionRepository: sessions, now,
+  }));
   let exchangeCalled = false;
   let insert: Record<string, unknown> | undefined;
   const result = await completeYoutubeOAuthCallback({
@@ -79,7 +91,7 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
   });
   rawKey.fill(0);
   const checks = {
-    callbackHeadersPreventCachingAndReferrers,
+    callbackHeadersPreventCachingAndReferrers,\n    denialConsumesState,\n    denialRejectsReplay,
     consumesStateBeforeExternalExchange: exchangeCalled,
     derivesOwnerOnlyFromStoredSession: savedOwnerIsSessionOwner,
     verifiesChannelBeforePersistence: insert?.youtubeChannelId === 'UC1234567890123456789012',
