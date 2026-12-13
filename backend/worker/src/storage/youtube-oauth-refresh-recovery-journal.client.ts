@@ -28,7 +28,7 @@ export function createYoutubeOAuthRefreshJournalClient(namespace: YoutubeOAuthRe
         headers: { 'X-REI-Owner-Id': input.ownerId, 'X-REI-Credential-Id': input.credentialId },
       }));
       const body = await parseResponse(response);
-      if (response.status === 404 && (body.status === 'empty' || body.status === 'expired')) return null;
+      if (response.status === 404 && (body.status === 'empty' || body.status === 'expired' || body.error === 'not_found')) return null;
       if (!response.ok) throw new Error('Could not read YouTube refresh recovery journal.');
       const record = body.record;
       if (!record || typeof record !== 'object') throw new Error('Recovery journal record is missing.');
