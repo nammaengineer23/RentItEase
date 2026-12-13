@@ -12,19 +12,30 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
   if (!callbackHeadersPreventCachingAndReferrers) {
     throw new Error('YouTube OAuth callback security headers are incomplete.');
   }
+
   const rawKey = new Uint8Array(32).fill(9);
   const keyring = { activeVersion: 'synthetic-v1', resolve: () => rawKey.slice() } as never;
-  type Row = { id: string; ownerId: string; stateHash: string; envelopeVersion: 1; keyVersion: string; iv: string; ciphertext: string; expiresAt: string; consumedAt: string | null };
+  type Row = {
+    id: string; ownerId: string; stateHash: string; envelopeVersion: 1; keyVersion: string;
+    iv: string; ciphertext: string; expiresAt: string; consumedAt: string | null;
+  };
   const rows = new Map<string, Row>();
   const sessions = {
-    async create(input: { id: string; ownerId: string; stateHash: string; verifierEnvelope: { envelopeVersion: 1; keyVersion: string; iv: string; ciphertext: string }; createdAt: string; expiresAt: string }) {
-      rows.set(input.stateHash, { id: input.id, ownerId: input.ownerId, stateHash: input.stateHash,
-        ...input.verifierEnvelope, expiresAt: input.expiresAt, consumedAt: null });
+    async create(input: {
+      id: string; ownerId: string; stateHash: string;
+      verifierEnvelope: { envelopeVersion: 1; keyVersion: string; iv: string; ciphertext: string };
+      createdAt: string; expiresAt: string;
+    }) {
+      rows.set(input.stateHash, {
+        id: input.id, ownerId: input.ownerId, stateHash: input.stateHash,
+        ...input.verifierEnvelope, expiresAt: input.expiresAt, consumedAt: null,
+      });
       return true;
     },
     async consume(input: { stateHash: string; ownerId: string; now: string }) {
       const row = rows.get(input.stateHash);
-      if (!row || row.ownerId !== input.ownerId || row.consumedAt || Date.parse(row.expiresAt) <= Date.parse(input.now)) return null;
+      if (!row || row.ownerId !== input.ownerId || row.consumedAt ||
+          Date.parse(row.expiresAt) <= Date.parse(input.now)) return null;
       row.consumedAt = input.now;
       return { ...row, consumedAt: input.now };
     },
@@ -36,24 +47,26 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
     },
   };
   const now = '2026-12-12T00:00:00.000Z';
-  const started = await startYoutubeOAuthAuthorization({
-    ownerId: 'owner-from-session', clientId: 'synthetic.apps.googleusercontent.com',
-    redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
-    keyring, repository: sessions, now, createId: () => 'session-callback',
-  });
-  const state = new URL(started.authorizationUrl).searchParams.get('state')!;
-  const deniedStart = await startYoutubeOAuthAuthorization({
-    ownerId: 'owner-denied', clientId: 'synthetic.apps.googleusercontent.com',
-    redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
-    keyring, repository: sessions, now, createId: () => 'session-denied',
-  });
-  const deniedState = new URL(deniedStart.authorizationUrl).searchParams.get('state')!;
+  let sessionSequence = 0;
+  const createState = async (ownerId: string) => {
+    sessionSequence += 1;
+    const started = await startYoutubeOAuthAuthorization({
+      ownerId, clientId: 'synthetic.apps.googleusercontent.com',
+      redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
+      keyring, repository: sessions, now, createId: () => `session-${sessionSequence}`,
+    });
+    return new URL(started.authorizationUrl).searchParams.get('state')!;
+  };
+
+  const state = await createState('owner-from-session');
+  const deniedState = await createState('owner-denied');
   const denialConsumesState = await consumeYoutubeOAuthCallbackDenial({
     state: deniedState, keyring, sessionRepository: sessions, now,
   });
   const denialRejectsReplay = !(await consumeYoutubeOAuthCallbackDenial({
     state: deniedState, keyring, sessionRepository: sessions, now,
   }));
+
   let exchangeCalled = false;
   let insert: Record<string, unknown> | undefined;
   const result = await completeYoutubeOAuthCallback({
@@ -73,14 +86,16 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
       return { channelId: 'UC1234567890123456789012', title: 'Synthetic Channel' };
     },
   });
-  const envelope = insert?.envelope as { envelopeVersion: 1; keyVersion: string; iv: string; ciphertext: string } | undefined;
+  const envelope = insert?.envelope as {
+    envelopeVersion: 1; keyVersion: string; iv: string; ciphertext: string;
+  } | undefined;
   const decrypted = envelope ? await decryptYoutubeRefreshToken({
-    accountId: 'credential-callback', rawKey,
-    envelope,
+    accountId: 'credential-callback', rawKey, envelope,
   }) : '';
   const savedOwnerIsSessionOwner = insert?.ownerId === 'owner-from-session';
   const persistedOnlyEncryptedRefreshToken = !!envelope && decrypted === 'synthetic-refresh';
-  const safeResult = result.status === 'connected' && result.channelId === 'UC1234567890123456789012' &&
+  const safeResult = result.status === 'connected' &&
+    result.channelId === 'UC1234567890123456789012' &&
     !('refreshToken' in result) && !('accessToken' in result);
   const replay = await completeYoutubeOAuthCallback({
     state, code: 'replay-code', clientId: 'synthetic-client', clientSecret: 'synthetic-secret',
@@ -89,16 +104,117 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
     credentialRepository: { async insertActive() { return true; } }, now,
     exchange: async () => { throw new Error('Replay must not exchange.'); },
   });
+
+  const exchangeFailureState = await createState('owner-exchange-failure');
+  let exchangeFailureInsertCalls = 0;
+  let exchangeFailureCalls = 0;
+  let exchangeFailureRejected = false;
+  try {
+    await completeYoutubeOAuthCallback({
+      state: exchangeFailureState, code: 'synthetic-failing-code',
+      clientId: 'synthetic-client', clientSecret: 'synthetic-secret',
+      redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
+      keyring, sessionRepository: sessions, now,
+      credentialRepository: { async insertActive() { exchangeFailureInsertCalls += 1; return true; } },
+      exchange: async () => { exchangeFailureCalls += 1; throw new Error('Synthetic token endpoint outage.'); },
+    });
+  } catch { exchangeFailureRejected = true; }
+  let exchangeFailureReplayCalls = 0;
+  const exchangeFailureReplay = await completeYoutubeOAuthCallback({
+    state: exchangeFailureState, code: 'synthetic-retry-code',
+    clientId: 'synthetic-client', clientSecret: 'synthetic-secret',
+    redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
+    keyring, sessionRepository: sessions,
+    credentialRepository: { async insertActive() { return true; } }, now,
+    exchange: async () => { exchangeFailureReplayCalls += 1; throw new Error('Consumed state must reject replay.'); },
+  });
+  const exchangeFailureIsTerminalAndUnpersisted =
+    exchangeFailureRejected && exchangeFailureCalls === 1 && exchangeFailureInsertCalls === 0 &&
+    exchangeFailureReplay.status === 'invalid_state' && exchangeFailureReplayCalls === 0;
+
+  const channelFailureState = await createState('owner-channel-failure');
+  let channelFailureInsertCalls = 0;
+  let channelFailureRejected = false;
+  try {
+    await completeYoutubeOAuthCallback({
+      state: channelFailureState, code: 'synthetic-channel-code',
+      clientId: 'synthetic-client', clientSecret: 'synthetic-secret',
+      redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
+      keyring, sessionRepository: sessions, now,
+      credentialRepository: { async insertActive() { channelFailureInsertCalls += 1; return true; } },
+      exchange: async () => ({
+        accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh',
+        tokenType: 'Bearer', expiresIn: 3600,
+      }),
+      lookupChannel: async () => { throw new Error('Synthetic channel lookup outage.'); },
+    });
+  } catch { channelFailureRejected = true; }
+  let channelFailureReplayCalls = 0;
+  const channelFailureReplay = await completeYoutubeOAuthCallback({
+    state: channelFailureState, code: 'synthetic-channel-retry-code',
+    clientId: 'synthetic-client', clientSecret: 'synthetic-secret',
+    redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
+    keyring, sessionRepository: sessions,
+    credentialRepository: { async insertActive() { return true; } }, now,
+    exchange: async () => {
+      channelFailureReplayCalls += 1;
+      return { accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh', tokenType: 'Bearer', expiresIn: 3600 };
+    },
+  });
+  const channelFailureIsTerminalAndUnpersisted =
+    channelFailureRejected && channelFailureInsertCalls === 0 &&
+    channelFailureReplay.status === 'invalid_state' && channelFailureReplayCalls === 0;
+
+  const persistenceFailureState = await createState('owner-persistence-failure');
+  let persistenceFailureRejected = false;
+  let persistenceFailureCalls = 0;
+  try {
+    await completeYoutubeOAuthCallback({
+      state: persistenceFailureState, code: 'synthetic-persistence-code',
+      clientId: 'synthetic-client', clientSecret: 'synthetic-secret',
+      redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
+      keyring, sessionRepository: sessions, now,
+      credentialRepository: { async insertActive() { persistenceFailureCalls += 1; return false; } },
+      exchange: async () => ({
+        accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh',
+        tokenType: 'Bearer', expiresIn: 3600,
+      }),
+      lookupChannel: async () => ({ channelId: 'UC1234567890123456789012', title: 'Synthetic Channel' }),
+    });
+  } catch { persistenceFailureRejected = true; }
+  let persistenceFailureReplayCalls = 0;
+  const persistenceFailureReplay = await completeYoutubeOAuthCallback({
+    state: persistenceFailureState, code: 'synthetic-persistence-retry-code',
+    clientId: 'synthetic-client', clientSecret: 'synthetic-secret',
+    redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
+    keyring, sessionRepository: sessions,
+    credentialRepository: { async insertActive() { return true; } }, now,
+    exchange: async () => {
+      persistenceFailureReplayCalls += 1;
+      return { accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh', tokenType: 'Bearer', expiresIn: 3600 };
+    },
+  });
+  const persistenceFailureIsTerminalAndUnpersisted =
+    persistenceFailureRejected && persistenceFailureCalls === 1 &&
+    persistenceFailureReplay.status === 'invalid_state' && persistenceFailureReplayCalls === 0;
+
   rawKey.fill(0);
   const checks = {
-    callbackHeadersPreventCachingAndReferrers,\n    denialConsumesState,\n    denialRejectsReplay,
+    callbackHeadersPreventCachingAndReferrers,
+    denialConsumesState,
+    denialRejectsReplay,
     consumesStateBeforeExternalExchange: exchangeCalled,
     derivesOwnerOnlyFromStoredSession: savedOwnerIsSessionOwner,
     verifiesChannelBeforePersistence: insert?.youtubeChannelId === 'UC1234567890123456789012',
     encryptsRefreshTokenBeforeD1Persistence: persistedOnlyEncryptedRefreshToken,
     returnsOnlySafeConnectionMetadata: safeResult,
     rejectsStateReplayBeforeExchange: replay.status === 'invalid_state',
+    exchangeFailureIsTerminalAndUnpersisted,
+    channelFailureIsTerminalAndUnpersisted,
+    persistenceFailureIsTerminalAndUnpersisted,
   };
-  if (Object.values(checks).some((value) => !value)) throw new Error('YouTube OAuth callback synthetic checks failed.');
+  if (Object.values(checks).some((value) => !value)) {
+    throw new Error('YouTube OAuth callback synthetic checks failed.');
+  }
   return checks;
 }
