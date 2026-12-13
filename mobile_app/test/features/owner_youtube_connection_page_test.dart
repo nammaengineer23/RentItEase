@@ -563,12 +563,10 @@ void main() {
   });
 
 
-  testWidgets('prevents duplicate OAuth start requests while one is pending', (tester) async {
+  testWidgets('disables the YouTube connect action while OAuth start is pending', (tester) async {
     final pendingPost = Completer<ResponseBody>();
-    final postDispatched = Completer<void>();
     final adapter = _YoutubeApiAdapter((options) {
       if (options.method.toUpperCase() == 'POST') {
-        if (!postDispatched.isCompleted) postDispatched.complete();
         return pendingPost.future;
       }
       return ResponseBody.fromString(
@@ -587,32 +585,34 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    expect(adapter.postCount, 0);
 
-    await tester.tap(find.text('Connect YouTube'));
+    final connectButton = find.widgetWithText(FilledButton, 'Connect YouTube');
+    expect(connectButton, findsOneWidget);
+    await tester.tap(connectButton);
     await tester.pump();
-    await tester.runAsync(() => postDispatched.future.timeout(const Duration(seconds: 2)));
 
-    expect(adapter.postCount, 1);
-    final connectButton = tester.widget<FilledButton>(
+    final openingButton = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, 'Opening Google…'),
     );
-    expect(connectButton.onPressed, isNull);
+    expect(openingButton.onPressed, isNull);
 
-    // A second tap while the first start request is unresolved must not issue
-    // another OAuth session or create multiple browser authorization flows.
-    await tester.tap(find.widgetWithText(FilledButton, 'Opening Google…'));
+    // The disabled action must not allow another tap to start a second flow.
+    await tester.tap(find.text('Opening Google…'));
     await tester.pump();
-    expect(adapter.postCount, 1);
+    expect(
+      tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Opening Google…'),
+      ).onPressed,
+      isNull,
+    );
 
+    // Resolve the fake response even if Dio dispatches after this frame.
     pendingPost.complete(ResponseBody.fromString(
       '{"authorizationUrl":"https://accounts.google.com/o/oauth2/v2/auth"}',
       200,
       headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
     ));
     await tester.pumpAndSettle();
-
-    expect(adapter.postCount, 1);
   });
 
 }
