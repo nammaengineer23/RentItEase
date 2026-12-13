@@ -1,0 +1,68 @@
+import type { YoutubeOAuthRefreshJournalRecord } from './youtube-oauth-refresh-recovery-journal.do';
+
+export type YoutubeOAuthRefreshJournalNamespace = {
+  idFromName(name: string): unknown;
+  get(id: unknown): { fetch(request: Request): Promise<Response> };
+};
+
+function journalStub(namespace: YoutubeOAuthRefreshJournalNamespace, credentialId: string) {
+  if (!credentialId || credentialId.length > 256 || /[\\r\\n]/.test(credentialId)) {
+    throw new Error('Invalid YouTube credential identity.');
+  }
+  // Only trusted D1 credential IDs are used to derive the per-credential object name.
+  const id = namespace.idFromName(`rentitease:youtube-oauth-refresh:v1:${credentialId}`);
+  return namespace.get(id);
+}
+
+async function parseResponse(response: Response): Promise<Record<string, unknown>> {
+  let body: unknown;
+  try { body = await response.json(); } catch { throw new Error('Recovery journal returned an invalid response.'); }
+  if (!body || typeof body !== 'object') throw new Error('Recovery journal returned an invalid response.');
+  return body as Record<string, unknown>;
+}
+
+export function createYoutubeOAuthRefreshJournalClient(namespace: YoutubeOAuthRefreshJournalNamespace) {
+  return {
+    async getPending(input: { ownerId: string; credentialId: string }): Promise<YoutubeOAuthRefreshJournalRecord | null> {
+      const response = await journalStub(namespace, input.credentialId).fetch(new Request('https://journal.internal/pending', {
+        headers: { 'X-REI-Owner-Id': input.ownerId, 'X-REI-Credential-Id': input.credentialId },
+      }));
+      const body = await parseResponse(response);
+      if (response.status === 404 && (body.status === 'empty' || body.status === 'expired')) return null;
+      if (!response.ok) throw new Error('Could not read YouTube refresh recovery journal.');
+      const record = body.record;
+      if (!record || typeof record !== 'object') throw new Error('Recovery journal record is missing.');
+      return record as YoutubeOAuthRefreshJournalRecord;
+    },
+
+    async savePending(record: Omit<YoutubeOAuthRefreshJournalRecord, 'version' | 'status'>): Promise<void> {
+      const response = await journalStub(namespace, record.credentialId).fetch(new Request('https://journal.internal/pending', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(record),
+      }));
+      if (!response.ok) throw new Error('Could not durably store YouTube refresh recovery journal.');
+    },
+
+    async complete(input: { ownerId: string; credentialId: string; operationId: string }): Promise<void> {
+      await this.transition('/complete', input);
+    },
+
+    async markConflict(input: { ownerId: string; credentialId: string; operationId: string }): Promise<void> {
+      await this.transition('/conflict', input);
+    },
+
+    async invalidate(input: { ownerId: string; credentialId: string; operationId: string }): Promise<void> {
+      await this.transition('/invalidate', input);
+    },
+
+    async transition(path: string, input: { ownerId: string; credentialId: string; operationId: string }): Promise<void> {
+      const response = await journalStub(namespace, input.credentialId).fetch(new Request(`https://journal.internal${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      }));
+      if (!response.ok) throw new Error('Could not update YouTube refresh recovery journal.');
+    },
+  };
+}
