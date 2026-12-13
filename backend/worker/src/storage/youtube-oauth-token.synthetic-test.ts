@@ -77,11 +77,13 @@ export async function runYoutubeOAuthTokenSyntheticTests(): Promise<Record<strin
   let replaceInput: Record<string, unknown> | undefined;
   let persistRefresh = true;
   const repository = {
-    markRefreshed: async (input: Record<string, unknown>) => { markInput = input; return persistRefresh; },
-    replaceEnvelope: async (input: Record<string, unknown>) => { replaceInput = input; return persistRefresh; },
+    markRefreshedWithAudit: async (input: Record<string, unknown>) => { markInput = input; return persistRefresh; },
+    replaceEnvelopeWithAudit: async (input: Record<string, unknown>) => { replaceInput = input; return persistRefresh; },
+    confirmEnvelopeWithAudit: async () => false,
   };
+  const journal = { savePending: async () => undefined, complete: async () => undefined, markConflict: async () => undefined };
   const noRotation = await refreshStoredYoutubeOAuthCredential({
-    credential, keyring, repository: repository as never,
+    credential, keyring, repository: repository as never, journal,
     clientId: 'server-client', clientSecret: 'server-secret', now,
     refresh: async ({ refreshToken }) => {
       if (refreshToken !== 'synthetic-original-refresh-token') throw new Error('Wrong stored refresh token.');
@@ -94,7 +96,7 @@ export async function runYoutubeOAuthTokenSyntheticTests(): Promise<Record<strin
     replaceInput === undefined && !('refreshToken' in noRotation);
   persistRefresh = false;
   const conflictResult = await refreshStoredYoutubeOAuthCredential({
-    credential, keyring, repository: repository as never,
+    credential, keyring, repository: repository as never, journal,
     clientId: 'server-client', clientSecret: 'server-secret', now,
     refresh: async () => ({ accessToken: 'must-not-escape', expiresIn: 3600, tokenType: 'Bearer' }),
   });
@@ -103,7 +105,7 @@ export async function runYoutubeOAuthTokenSyntheticTests(): Promise<Record<strin
   persistRefresh = true;
 
   const rotated = await refreshStoredYoutubeOAuthCredential({
-    credential, keyring, repository,
+    credential, keyring, repository, journal,
     clientId: 'server-client', clientSecret: 'server-secret', now,
     refresh: async () => ({
       accessToken: 'synthetic-access-token-2', expiresIn: 3600,
