@@ -29,7 +29,7 @@ interface JournalState { storage: JournalStorage; }
 
 function validId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 &&
-    value.length <= MAX_ID_LENGTH && !/[\\r\\n]/.test(value);
+    value.length <= MAX_ID_LENGTH && !/[\r\n]/.test(value);
 }
 function validTimestamp(value: unknown): value is string {
   return typeof value === 'string' && Number.isFinite(Date.parse(value));
