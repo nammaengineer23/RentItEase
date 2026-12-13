@@ -85,26 +85,28 @@ secret values.
 
 ## Callback response and URL hygiene
 
-The callback currently returns a generic JSON response. Its response headers
-disable caching, suppress referrer propagation, prevent MIME sniffing, and
-disallow framing or active content. The callback implementation does not
-explicitly log its query parameters or token bodies.
+The callback returns a minimal generic HTML page. A nonce-bound inline
+script immediately replaces the current history entry with the callback path,
+removing the Google `code`, OAuth `state`, and any denial query from the
+address bar and that history entry. The page contains no provider-controlled
+text, tokens, owner identifiers, external resources, or app deep links.
+Flutter continues to detect the browser round-trip through its existing
+app-resume lifecycle and fetches the authoritative connection status.
 
-These controls do not remove the short-lived Google `code` and OAuth `state`
-from the browser address bar or browser history. They also cannot establish
-what account-level Cloudflare request logs, Logpush destinations, browser
-extensions, or endpoint security software retain. Before real-account
-acceptance:
+This client-side cleanup does not erase copies already captured by browser
+extensions, endpoint security software, proxies, or account-level Cloudflare
+request logs/Logpush. Before real-account acceptance:
 
 - [ ] Confirm Cloudflare request logging/Logpush does not retain callback query
       strings; if it does, exclude or redact the callback query component.
 - [ ] Do not copy, screenshot, share, or attach the callback URL to tickets,
       chat, analytics, or test evidence.
 - [ ] Use a dedicated staging browser profile and close the callback tab after
-      completion; treat browser-history exposure as a known residual until a
-      clean-URL callback response is implemented and verified.
-- [ ] Verify the callback response includes no-store, no-referrer, CSP,
-      nosniff, and frame-denial headers.
+      completion.
+- [ ] Verify the address bar and current history entry contain only the clean
+      callback path after the page script executes.
+- [ ] Verify no-store, no-referrer, nonce-restricted script CSP, nosniff, and
+      frame-denial headers.
 
 ## Real-account acceptance
 
