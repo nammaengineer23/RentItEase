@@ -59,7 +59,8 @@ export async function runYoutubeOAuthCredentialD1RepositorySyntheticTests(): Pro
   if (!auditedRevoke || preparedSql.length !== 3 ||
       !preparedSql[0].includes("REVOKED") ||
       !preparedSql[1].includes('INSERT INTO "YouTubeOAuthAuditEvent"') ||
-      !preparedSql[2].includes('INSERT INTO "YouTubeOAuthAuditEvent"')) {
+      !preparedSql[2].includes('INSERT INTO "YouTubeOAuthAuditEvent"') ||
+      !preparedSql[1].includes('WHERE changes()=1') || !preparedSql[2].includes('WHERE changes()=1')) {
     throw new Error('Disconnect tombstone and both audit events must share one D1 batch.');
   }
 
