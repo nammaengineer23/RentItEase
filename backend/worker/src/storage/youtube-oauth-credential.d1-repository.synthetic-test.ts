@@ -6,10 +6,12 @@ export async function runYoutubeOAuthCredentialD1RepositorySyntheticTests(): Pro
   let values: unknown[] = [];
   let changes = 1;
   let selected: Record<string, unknown> | null = null;
+  const preparedSql: string[] = [];
   const db: YoutubeOAuthCredentialD1Database = {
     async batch(statements) { return statements.map(() => ({ success: true, meta: { changes: 1 } })); },
     prepare(query) {
       sql = query;
+      preparedSql.push(query);
       return {
         bind(...args) {
           values = args;
@@ -46,6 +48,20 @@ export async function runYoutubeOAuthCredentialD1RepositorySyntheticTests(): Pro
     envelope, now, auditEventId: 'audit-1',
   });
   if (!atomicSaved) throw new Error('Credential and CONNECTED audit should persist as one D1 batch.');
+
+  preparedSql.length = 0;
+  const auditedRevoke = await repo.revokeWithAudit({
+    id: 'cred-audited', ownerId: 'owner-1', expectedKeyVersion: 'k1',
+    expectedIv: envelope.iv, expectedCiphertext: envelope.ciphertext, now,
+    remoteAudit: { id: 'audit-remote', eventType: 'DISCONNECT_REMOTE_CONFIRMED', outcome: 'SUCCESS' },
+    localAuditId: 'audit-local',
+  });
+  if (!auditedRevoke || preparedSql.length !== 3 ||
+      !preparedSql[0].includes("SET \\"status\\"='REVOKED'") ||
+      !preparedSql[1].includes('INSERT INTO "YouTubeOAuthAuditEvent"') ||
+      !preparedSql[2].includes('INSERT INTO "YouTubeOAuthAuditEvent"')) {
+    throw new Error('Disconnect tombstone and both audit events must share one D1 batch.');
+  }
 
   const nextEnvelope: EncryptedYoutubeRefreshToken = {
     envelopeVersion: 1, keyVersion: 'k2', iv: 'BBBBBBBBBBBBBBBB', ciphertext: 'B'.repeat(32),
@@ -96,6 +112,7 @@ export async function runYoutubeOAuthCredentialD1RepositorySyntheticTests(): Pro
   return {
     encryptedEnvelopeOnlyInsert: true,
     connectionAndConnectedAuditPersistAtomically: true,
+    disconnectAndBothAuditOutcomesPersistAtomically: true,
     activeReadIsOwnerScoped: true,
     rotationUsesOldEnvelopeCompareAndSet: true,
     sameKeyRefreshRotationUsesCompareAndSet: true,
