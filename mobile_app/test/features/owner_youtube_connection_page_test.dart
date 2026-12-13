@@ -562,6 +562,54 @@ void main() {
     expect(adapter.getCount, 1);
   });
 
+
+  testWidgets('prevents duplicate OAuth start requests while one is pending', (tester) async {
+    final pendingPost = Completer<ResponseBody>();
+    final adapter = _YoutubeApiAdapter((options) {
+      if (options.method.toUpperCase() == 'POST') return pendingPost.future;
+      return ResponseBody.fromString(
+        '{"connections":[]}',
+        200,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      );
+    });
+    final dio = Dio(BaseOptions(baseUrl: 'https://worker.example'))
+      ..httpClientAdapter = adapter;
+
+    await tester.pumpWidget(MaterialApp(
+      home: OwnerYoutubeConnectionPage(
+        dio: dio,
+        authorizationLauncher: (_) async => true,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(adapter.postCount, 0);
+
+    await tester.tap(find.text('Connect YouTube'));
+    await tester.pump();
+
+    expect(adapter.postCount, 1);
+    final connectButton = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Opening Google…'),
+    );
+    expect(connectButton.onPressed, isNull);
+
+    // A second tap while the first start request is unresolved must not issue
+    // another OAuth session or create multiple browser authorization flows.
+    await tester.tap(find.widgetWithText(FilledButton, 'Opening Google…'));
+    await tester.pump();
+    expect(adapter.postCount, 1);
+
+    pendingPost.complete(ResponseBody.fromString(
+      '{"authorizationUrl":"https://accounts.google.com/o/oauth2/v2/auth"}',
+      200,
+      headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+    ));
+    await tester.pumpAndSettle();
+
+    expect(adapter.postCount, 1);
+  });
+
 }
 
 class _YoutubeApiAdapter implements HttpClientAdapter {
