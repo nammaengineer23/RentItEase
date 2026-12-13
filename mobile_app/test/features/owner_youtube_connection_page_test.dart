@@ -520,8 +520,10 @@ void main() {
 
   testWidgets('does not launch OAuth when page is disposed during start request', (tester) async {
     final startResponse = Completer<ResponseBody>();
+    final postDispatched = Completer<void>();
     final adapter = _YoutubeApiAdapter((options) {
       if (options.method.toUpperCase() == 'POST') {
+        if (!postDispatched.isCompleted) postDispatched.complete();
         return startResponse.future;
       }
       return ResponseBody.fromString(
@@ -548,12 +550,11 @@ void main() {
 
     await tester.tap(find.text('Connect YouTube'));
     await tester.pump();
-    // Let Dio's asynchronous adapter dispatch the pending POST without
-    // waiting for the deliberately unresolved response.
+    // Wait for the adapter itself to confirm dispatch; the response remains
+    // deliberately unresolved until after the page has been disposed.
     await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      () => postDispatched.future.timeout(const Duration(seconds: 2)),
     );
-    await tester.pump();
     expect(adapter.postCount, 1);
 
     await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
