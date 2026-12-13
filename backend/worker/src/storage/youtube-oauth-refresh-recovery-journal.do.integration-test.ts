@@ -1,0 +1,61 @@
+import { createYoutubeOAuthRefreshJournalClient, type YoutubeOAuthRefreshJournalNamespace } from './youtube-oauth-refresh-recovery-journal.client';
+
+export async function runYoutubeOAuthRefreshJournalDurableObjectTests(
+  namespace: YoutubeOAuthRefreshJournalNamespace,
+): Promise<Record<string, boolean>> {
+  const suffix = crypto.randomUUID();
+  const ownerId = `journal-owner-${suffix}`;
+  const credentialId = `journal-credential-${suffix}`;
+  const otherOwnerId = `journal-other-owner-${suffix}`;
+  const client = createYoutubeOAuthRefreshJournalClient(namespace);
+  const now = new Date();
+  const envelope = {
+    envelopeVersion: 1 as const,
+    keyVersion: 'synthetic-v1',
+    iv: 'AAAAAAAAAAAAAAAA',
+    ciphertext: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+  };
+  const operationId = crypto.randomUUID();
+  const auditEventId = crypto.randomUUID();
+  const record = {
+    ownerId, credentialId, operationId, auditEventId,
+    expectedEnvelope: envelope, envelope,
+    createdAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + 60_000).toISOString(),
+  };
+  const checks: Record<string, boolean> = {};
+  try {
+    await client.savePending(record);
+    const pending = await client.getPending({ ownerId, credentialId });
+    checks.realDurableObjectPersistsPendingRecord = pending?.operationId === operationId &&
+      pending.auditEventId === auditEventId && pending.status === 'PENDING';
+    checks.ownerIsolationHidesPendingRecord =
+      await client.getPending({ ownerId: otherOwnerId, credentialId }) === null;
+    let competingWriteRejected = false;
+    try {
+      await client.savePending({ ...record, operationId: crypto.randomUUID(), auditEventId: crypto.randomUUID() });
+    } catch { competingWriteRejected = true; }
+    checks.unresolvedOperationBlocksReplacement = competingWriteRejected;
+    await client.complete({ ownerId, credentialId, operationId });
+    checks.completedOperationIsRemoved =
+      await client.getPending({ ownerId, credentialId }) === null;
+    const malformedRejected = await (async () => {
+      const id = namespace.idFromName(`rentitease:youtube-oauth-refresh:v1:${credentialId}`);
+      const stub = namespace.get(id);
+      const response = await stub.fetch(new Request('https://journal.internal/pending', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...record, expectedEnvelope: { ...envelope, iv: 'invalid' } }),
+      }));
+      return response.status === 400;
+    })();
+    checks.realDurableObjectRejectsMalformedEncryptedEnvelope = malformedRejected;
+    if (Object.values(checks).some((value) => value !== true)) {
+      throw new Error(`Durable Object journal checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([name]) => name).join(', ')}`);
+    }
+    return checks;
+  } finally {
+    // Best-effort cleanup is scoped to this synthetic credential and operation.
+    await client.complete({ ownerId, credentialId, operationId }).catch(() => undefined);
+  }
+}
