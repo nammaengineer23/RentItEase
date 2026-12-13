@@ -474,9 +474,14 @@ app.use('/oauth/youtube/callback', createAuthRateLimitMiddleware(
 ));
 
 app.get('/oauth/youtube/callback', async (context) => {
-  for (const [name, value] of Object.entries(createYoutubeOAuthCallbackSecurityHeaders())) {
+  const nonceBytes = crypto.getRandomValues(new Uint8Array(18));
+  const nonce = btoa(String.fromCharCode(...nonceBytes));
+  for (const [name, value] of Object.entries(createYoutubeOAuthCallbackSecurityHeaders(nonce))) {
     context.header(name, value);
   }
+  const respond = (result: 'received' | 'denied' | 'failed', status = 200) =>
+    context.html(createYoutubeOAuthCallbackPage(nonce, result), status);
+
   const state = context.req.query('state') ?? '';
   const code = context.req.query('code') ?? '';
   const googleError = context.req.query('error') ?? '';
@@ -486,11 +491,11 @@ app.get('/oauth/youtube/callback', async (context) => {
   const keyringJson = context.env.YOUTUBE_OAUTH_ENCRYPTION_KEYRING;
   const activeVersion = context.env.YOUTUBE_OAUTH_ACTIVE_KEY_VERSION;
   if (!clientId || !clientSecret || !redirectUri || !keyringJson || !activeVersion) {
-    return context.json({ status: 'unavailable', error: 'YouTube connection is not configured.' }, 503);
+    return respond('failed', 503);
   }
   if (!state || state.length > 128 || (code && code.length > 8192) ||
       (googleError && googleError.length > 128) || (code && googleError)) {
-    return context.json({ status: 'invalid_request', error: 'OAuth callback parameters are invalid.' }, 400);
+    return respond('failed', 400);
   }
   let keyring: ReturnType<typeof createYoutubeOAuthKeyring> | undefined;
   try {
@@ -501,25 +506,18 @@ app.get('/oauth/youtube/callback', async (context) => {
         keyring,
         sessionRepository: createYoutubeOAuthAuthorizationSessionD1Repository(context.env.DB as never),
       });
-      if (!consumed) return context.json({ status: 'invalid_state', error: 'OAuth session is invalid or expired.' }, 400);
-      return context.json({ status: 'denied', error: 'YouTube authorization was not granted. You can try connecting again.' }, 400);
+      return consumed ? respond('denied', 400) : respond('failed', 400);
     }
-    if (!code) {
-      return context.json({ status: 'invalid_request', error: 'OAuth callback parameters are invalid.' }, 400);
-    }
+    if (!code) return respond('failed', 400);
     const result = await completeYoutubeOAuthCallback({
       state, code, clientId, clientSecret, redirectUri, keyring,
       sessionRepository: createYoutubeOAuthAuthorizationSessionD1Repository(context.env.DB as never),
       credentialRepository: createYoutubeOAuthCredentialD1Repository(context.env.DB as never),
     });
-    if (result.status === 'invalid_state') {
-      return context.json({ status: 'invalid_state', error: 'OAuth session is invalid or expired.' }, 400);
-    }
-    return context.json({ status: 'connected', channel: {
-      id: result.channelId, title: result.channelTitle,
-    } });
+    if (result.status === 'invalid_state') return respond('failed', 400);
+    return respond('received');
   } catch {
-    return context.json({ status: 'failed', error: 'YouTube connection could not be completed. Start a new connection attempt.' }, 400);
+    return respond('failed', 400);
   } finally {
     keyring?.destroy();
   }
