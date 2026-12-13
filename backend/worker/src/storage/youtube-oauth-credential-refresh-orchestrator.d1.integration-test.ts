@@ -21,6 +21,19 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
   const keyringSecret = JSON.stringify({ active: encode(key) });
   const checks: Record<string, boolean> = {};
   let providerCalls = 0;
+  let pendingJournal: import('./youtube-oauth-refresh-recovery-journal.do').YoutubeOAuthRefreshJournalRecord | null = null;
+  const journal = {
+    async getPending() { return pendingJournal; },
+    async savePending(record: Omit<import('./youtube-oauth-refresh-recovery-journal.do').YoutubeOAuthRefreshJournalRecord, 'version' | 'status'>) {
+      pendingJournal = { ...record, version: 1, status: 'PENDING' };
+    },
+    async complete(input: { operationId: string }) {
+      if (pendingJournal?.operationId === input.operationId) pendingJournal = null;
+    },
+    async markConflict(input: { operationId: string }) {
+      if (pendingJournal?.operationId === input.operationId && pendingJournal) pendingJournal = { ...pendingJournal, status: 'CONFLICTED' };
+    },
+  };
   let stage = 'seed synthetic owners';
   try {
     for (const [id, label] of [[ownerId, 'Refresh owner'], [otherOwnerId, 'Refresh other owner']] as const) {
@@ -48,6 +61,7 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
     stage = 'verify cross-owner denial';
     const denied = await refreshOwnerYoutubeOAuthCredential({
       db, credentialId, ownerId: otherOwnerId, keyringSecret, activeKeyVersion: 'active',
+      journal,
       clientId: 'synthetic-client', clientSecret: 'synthetic-secret', now, refresh,
     });
     checks.otherOwnerCannotRefreshOrCallProvider = denied.status === 'not_found' && providerCalls === 0;
@@ -55,6 +69,7 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
     stage = 'perform owner refresh';
     const refreshed = await refreshOwnerYoutubeOAuthCredential({
       db, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active',
+      journal,
       clientId: 'synthetic-client', clientSecret: 'synthetic-secret', now: later, refresh,
     });
     const afterRefresh = await db.prepare('SELECT "lastRefreshedAt","keyVersion","iv","ciphertext" FROM "YouTubeOAuthCredential" WHERE "id"=?')
@@ -68,6 +83,7 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
     stage = 'persist Google rotated refresh token';
     const rotated = await refreshOwnerYoutubeOAuthCredential({
       db, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active',
+      journal,
       clientId: 'synthetic-client', clientSecret: 'synthetic-secret', now: later,
       refresh: async () => {
         providerCalls++;
@@ -94,6 +110,7 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
     stage = 'verify concurrent envelope conflict';
     const conflict = await refreshOwnerYoutubeOAuthCredential({
       db, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active',
+      journal,
       clientId: 'synthetic-client', clientSecret: 'synthetic-secret', now: later,
       refresh: async () => {
         providerCalls++;
