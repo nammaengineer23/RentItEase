@@ -82,11 +82,12 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
 
   let exchangeCalled = false;
   let insert: Record<string, unknown> | undefined;
+  let auditEventId: string | undefined;
   const result = await completeYoutubeOAuthCallback({
     state, code: 'synthetic-code', clientId: 'synthetic-client',
     clientSecret: 'synthetic-secret', redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
     keyring, sessionRepository: sessions,
-    credentialRepository: { async insertActive(input) { insert = input; return true; } },
+    credentialRepository: { async insertActiveWithAudit(input) { insert = input; auditEventId = input.auditEventId; return true; } },
     now, createId: () => 'credential-callback',
     exchange: async (input) => {
       exchangeCalled = true;
@@ -107,6 +108,7 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
   }) : '';
   const savedOwnerIsSessionOwner = insert?.ownerId === 'owner-from-session';
   const persistedOnlyEncryptedRefreshToken = !!envelope && decrypted === 'synthetic-refresh';
+  const connectionHasAuditIdentity = typeof auditEventId === 'string' && auditEventId.length > 0;
   const safeResult = result.status === 'connected' &&
     result.channelId === 'UC1234567890123456789012' &&
     !('refreshToken' in result) && !('accessToken' in result);
@@ -114,7 +116,7 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
     state, code: 'replay-code', clientId: 'synthetic-client', clientSecret: 'synthetic-secret',
     redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
     keyring, sessionRepository: sessions,
-    credentialRepository: { async insertActive() { return true; } }, now,
+    credentialRepository: { async insertActiveWithAudit() { return true; } }, now,
     exchange: async () => { throw new Error('Replay must not exchange.'); },
   });
 
@@ -128,7 +130,7 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
       clientId: 'synthetic-client', clientSecret: 'synthetic-secret',
       redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
       keyring, sessionRepository: sessions, now,
-      credentialRepository: { async insertActive() { exchangeFailureInsertCalls += 1; return true; } },
+      credentialRepository: { async insertActiveWithAudit() { exchangeFailureInsertCalls += 1; return true; } },
       exchange: async () => { exchangeFailureCalls += 1; throw new Error('Synthetic token endpoint outage.'); },
     });
   } catch { exchangeFailureRejected = true; }
@@ -138,7 +140,7 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
     clientId: 'synthetic-client', clientSecret: 'synthetic-secret',
     redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
     keyring, sessionRepository: sessions,
-    credentialRepository: { async insertActive() { return true; } }, now,
+    credentialRepository: { async insertActiveWithAudit() { return true; } }, now,
     exchange: async () => { exchangeFailureReplayCalls += 1; throw new Error('Consumed state must reject replay.'); },
   });
   const exchangeFailureIsTerminalAndUnpersisted =
@@ -154,7 +156,7 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
       clientId: 'synthetic-client', clientSecret: 'synthetic-secret',
       redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
       keyring, sessionRepository: sessions, now,
-      credentialRepository: { async insertActive() { channelFailureInsertCalls += 1; return true; } },
+      credentialRepository: { async insertActiveWithAudit() { channelFailureInsertCalls += 1; return true; } },
       exchange: async () => ({
         accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh',
         tokenType: 'Bearer', expiresIn: 3600,
@@ -168,7 +170,7 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
     clientId: 'synthetic-client', clientSecret: 'synthetic-secret',
     redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
     keyring, sessionRepository: sessions,
-    credentialRepository: { async insertActive() { return true; } }, now,
+    credentialRepository: { async insertActiveWithAudit() { return true; } }, now,
     exchange: async () => {
       channelFailureReplayCalls += 1;
       return { accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh', tokenType: 'Bearer', expiresIn: 3600 };
@@ -187,7 +189,7 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
       clientId: 'synthetic-client', clientSecret: 'synthetic-secret',
       redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
       keyring, sessionRepository: sessions, now,
-      credentialRepository: { async insertActive() { persistenceFailureCalls += 1; return false; } },
+      credentialRepository: { async insertActiveWithAudit() { persistenceFailureCalls += 1; return false; } },
       exchange: async () => ({
         accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh',
         tokenType: 'Bearer', expiresIn: 3600,
@@ -201,7 +203,7 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
     clientId: 'synthetic-client', clientSecret: 'synthetic-secret',
     redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
     keyring, sessionRepository: sessions,
-    credentialRepository: { async insertActive() { return true; } }, now,
+    credentialRepository: { async insertActiveWithAudit() { return true; } }, now,
     exchange: async () => {
       persistenceFailureReplayCalls += 1;
       return { accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh', tokenType: 'Bearer', expiresIn: 3600 };
@@ -224,6 +226,7 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
     verifiesChannelBeforePersistence: insert?.youtubeChannelId === 'UC1234567890123456789012',
     encryptsRefreshTokenBeforeD1Persistence: persistedOnlyEncryptedRefreshToken,
     returnsOnlySafeConnectionMetadata: safeResult,
+    assignsConnectedAuditEvent: connectionHasAuditIdentity,
     rejectsStateReplayBeforeExchange: replay.status === 'invalid_state',
     exchangeFailureIsTerminalAndUnpersisted,
     channelFailureIsTerminalAndUnpersisted,
