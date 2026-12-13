@@ -13,6 +13,10 @@ type CredentialRepository = {
     id: string; ownerId: string; expectedKeyVersion: string;
     expectedIv: string; expectedCiphertext: string; now: string; auditEventId: string;
   }): Promise<boolean>;
+  confirmEnvelopeWithAudit(input: {
+    id: string; ownerId: string; expectedKeyVersion: string; expectedIv: string;
+    expectedCiphertext: string; auditEventId: string; eventType: 'REFRESHED';
+  }): Promise<boolean>;
 };
 
 export type YoutubeOAuthRefreshResult =
@@ -76,7 +80,12 @@ export async function refreshStoredYoutubeOAuthCredential(input: {
         rawKey: activeKey,
         refreshToken: token.rotatedRefreshToken,
       });
-      persisted = await input.repository.replaceEnvelopeWithAudit({
+      // Google may invalidate the old refresh token as soon as it returns a
+      // replacement. Never call Google again to recover from a D1 write error.
+      // Keep the encrypted replacement in memory, retry only D1, and resolve
+      // ambiguous batch outcomes by checking both the exact envelope and audit ID.
+      const auditEventId = crypto.randomUUID();
+      const persistenceInput = {
         id: credential.id,
         ownerId: credential.ownerId,
         expectedKeyVersion: credential.keyVersion,
@@ -84,8 +93,39 @@ export async function refreshStoredYoutubeOAuthCredential(input: {
         expectedCiphertext: credential.ciphertext,
         nextEnvelope,
         now: input.now,
-        auditEventId: crypto.randomUUID(),
-      });
+        auditEventId,
+      };
+      persisted = false;
+      let lastPersistenceError: unknown;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          persisted = await input.repository.replaceEnvelopeWithAudit(persistenceInput);
+          if (persisted) break;
+          // A false result is a compare-and-set conflict, not a transient write error.
+          return { status: 'conflict' };
+        } catch (error) {
+          lastPersistenceError = error;
+          try {
+            persisted = await input.repository.confirmEnvelopeWithAudit({
+              id: credential.id,
+              ownerId: credential.ownerId,
+              expectedKeyVersion: nextEnvelope.keyVersion,
+              expectedIv: nextEnvelope.iv,
+              expectedCiphertext: nextEnvelope.ciphertext,
+              auditEventId,
+              eventType: 'REFRESHED',
+            });
+            if (persisted) break;
+          } catch {
+            // D1 may still be unavailable; retry only the idempotent persistence
+            // operation while this invocation retains the encrypted envelope.
+          }
+        }
+      }
+      if (!persisted) {
+        // Do not return the access token or issue another Google refresh request.
+        throw new Error('YouTube refresh token replacement could not be durably confirmed.');
+      }
     } else {
       persisted = await input.repository.markRefreshedWithAudit({
         id: credential.id,
