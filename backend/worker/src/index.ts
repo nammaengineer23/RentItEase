@@ -48,6 +48,7 @@ import { runYoutubeOAuthCredentialVaultSyntheticTests } from './storage/youtube-
 import { runYoutubeOAuthCredentialD1RepositorySyntheticTests } from './storage/youtube-oauth-credential.d1-repository.synthetic-test';
 import { runYoutubeOAuthCredentialD1IntegrationTests } from './storage/youtube-oauth-credential.d1.integration-test';
 import { runYoutubeOAuthCredentialRefreshOrchestrationD1Tests } from './storage/youtube-oauth-credential-refresh-orchestrator.d1.integration-test';
+import { runYoutubeOAuthRefreshPersistenceRecoveryTests } from './storage/youtube-oauth-credential-refresh-recovery.synthetic-test';
 import { runYoutubeOAuthKeyringSyntheticTests } from './storage/youtube-oauth-keyring.synthetic-test';
 import { runYoutubeOAuthCredentialRotationOrchestrationD1Tests } from './storage/youtube-oauth-credential-rotation-orchestrator.d1.integration-test';
 import { runYoutubeOAuthCredentialRevocationD1Tests } from './storage/youtube-oauth-credential-revocation-orchestrator.d1.integration-test';
@@ -808,6 +809,17 @@ app.post('/db/youtube-oauth-keyring-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-oauth-keyring', ...checks }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'failed', test: 'youtube-oauth-keyring', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
+  }
+});
+
+app.post('/db/youtube-oauth-refresh-persistence-recovery-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runYoutubeOAuthRefreshPersistenceRecoveryTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-oauth-refresh-persistence-recovery', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'youtube-oauth-refresh-persistence-recovery', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
   }
 });
 
