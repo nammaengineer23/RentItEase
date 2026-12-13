@@ -3,15 +3,22 @@ import { refreshStoredYoutubeOAuthCredential } from './youtube-oauth-credential-
 import { createYoutubeOAuthKeyring } from './youtube-oauth-keyring';
 import { refreshYoutubeAccessToken, type YoutubeAccessToken } from './youtube-oauth-token';
 import { recordYoutubeOAuthAuditEvent } from './youtube-oauth-audit-writer';
+import { recoverJournaledYoutubeOAuthRefresh } from './youtube-oauth-refresh-recovery-service';
+import { createYoutubeOAuthRefreshJournalClient, type YoutubeOAuthRefreshJournalNamespace } from './youtube-oauth-refresh-recovery-journal.client';
+import type { YoutubeOAuthRefreshJournalRecord } from './youtube-oauth-refresh-recovery-journal.do';
+
+export type YoutubeOAuthRefreshJournal = {
+  getPending(input: { ownerId: string; credentialId: string }): Promise<YoutubeOAuthRefreshJournalRecord | null>;
+  savePending(record: Omit<YoutubeOAuthRefreshJournalRecord, 'version' | 'status'>): Promise<void>;
+  complete(input: { ownerId: string; credentialId: string; operationId: string }): Promise<void>;
+  markConflict(input: { ownerId: string; credentialId: string; operationId: string }): Promise<void>;
+};
 
 export type YoutubeOAuthCredentialRefreshOutcome =
   | { status: 'not_found' | 'conflict' }
   | { status: 'refreshed'; accessToken: string; expiresIn: number; tokenType: 'Bearer' };
 
-/**
- * Owner-scoped refresh orchestration. The owner ID must come from verified
- * application auth context. No route is registered by this module.
- */
+/** Owner-scoped orchestration. ownerId must come from verified application auth context. */
 export async function refreshOwnerYoutubeOAuthCredential(input: {
   db: YoutubeOAuthCredentialD1Database;
   credentialId: string;
@@ -21,42 +28,70 @@ export async function refreshOwnerYoutubeOAuthCredential(input: {
   clientId?: string;
   clientSecret?: string;
   now: string;
-  /** Test seam; production callers omit this and use Google's token endpoint. */
+  journal?: YoutubeOAuthRefreshJournal;
+  journalNamespace?: YoutubeOAuthRefreshJournalNamespace;
   refresh?: (args: { clientId: string; clientSecret: string; refreshToken: string }) => Promise<YoutubeAccessToken>;
 }): Promise<YoutubeOAuthCredentialRefreshOutcome> {
   if (!Number.isFinite(Date.parse(input.now))) throw new Error('A valid refresh timestamp is required.');
   const repository = createYoutubeOAuthCredentialD1Repository(input.db);
-  const credential = await repository.findActiveForOwner({
-    id: input.credentialId,
-    ownerId: input.ownerId,
-  });
+  let credential = await repository.findActiveForOwner({ id: input.credentialId, ownerId: input.ownerId });
   if (!credential) return { status: 'not_found' };
   if (!input.keyringSecret || !input.activeKeyVersion || !input.clientId || !input.clientSecret) {
     throw new Error('YouTube OAuth refresh is not configured.');
   }
+  const journal = input.journal ?? (input.journalNamespace
+    ? createYoutubeOAuthRefreshJournalClient(input.journalNamespace)
+    : undefined);
+  if (!journal) throw new Error('YouTube OAuth refresh recovery journal is not configured.');
 
   const keyring = createYoutubeOAuthKeyring(input.keyringSecret, input.activeKeyVersion);
   try {
-    const result = await (async () => {
-      try {
-        return await refreshStoredYoutubeOAuthCredential({
+    // A provider-rotated token must be recovered before another Google refresh call.
+    const pending = await journal.getPending({ ownerId: credential.ownerId, credentialId: credential.id });
+    if (pending) {
+      const recovery = await recoverJournaledYoutubeOAuthRefresh({
+        record: pending,
+        repository,
+        now: input.now,
+      });
+      if (recovery === 'conflict') {
+        await journal.markConflict({
+          ownerId: credential.ownerId, credentialId: credential.id, operationId: pending.operationId,
+        }).catch(() => undefined);
+        await recordYoutubeOAuthAuditEvent({
+          db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
+          eventType: 'REFRESH_CONFLICT', outcome: 'CONFLICT', createdAt: input.now,
+        });
+        return { status: 'conflict' };
+      }
+      // Clear only after D1 confirms both the exact envelope and stable audit ID.
+      await journal.complete({
+        ownerId: credential.ownerId, credentialId: credential.id, operationId: pending.operationId,
+      });
+      credential = await repository.findActiveForOwner({ id: input.credentialId, ownerId: input.ownerId });
+      if (!credential) return { status: 'not_found' };
+    }
+
+    let result;
+    try {
+      result = await refreshStoredYoutubeOAuthCredential({
         credential,
         keyring,
         repository,
+        journal,
         clientId: input.clientId,
         clientSecret: input.clientSecret,
         now: input.now,
         refresh: input.refresh ?? (({ clientId, clientSecret, refreshToken }) =>
           refreshYoutubeAccessToken({ clientId, clientSecret, refreshToken })),
-        });
-      } catch (error) {
-        await recordYoutubeOAuthAuditEvent({
-          db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
-          eventType: 'REFRESH_UNAVAILABLE', outcome: 'UNAVAILABLE', createdAt: input.now,
-        });
-        throw error;
-      }
-    })();
+      });
+    } catch (error) {
+      await recordYoutubeOAuthAuditEvent({
+        db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
+        eventType: 'REFRESH_UNAVAILABLE', outcome: 'UNAVAILABLE', createdAt: input.now,
+      });
+      throw error;
+    }
     if (result.status === 'conflict') {
       await recordYoutubeOAuthAuditEvent({
         db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
