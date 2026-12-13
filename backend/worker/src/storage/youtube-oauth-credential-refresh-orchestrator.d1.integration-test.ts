@@ -15,6 +15,7 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
   const ownerId = `yt-refresh-owner-${suffix}`;
   const otherOwnerId = `yt-refresh-other-${suffix}`;
   const credentialId = `yt-refresh-credential-${suffix}`;
+  const revokedCredentialId = `yt-refresh-revoked-race-${suffix}`;
   const now = new Date().toISOString();
   const later = new Date(Date.now() + 1000).toISOString();
   const key = crypto.getRandomValues(new Uint8Array(32));
@@ -34,6 +35,9 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
     async markConflict(input: { operationId: string }) {
       if (pendingJournal?.operationId === input.operationId && pendingJournal) pendingJournal = { ...pendingJournal, status: 'CONFLICTED' };
     },
+    async invalidate(input: { operationId: string }) {
+      if (pendingJournal?.operationId === input.operationId) pendingJournal = null;
+    },
   };
   let stage = 'seed synthetic owners';
   try {
@@ -52,6 +56,17 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
       .bind(credentialId, ownerId, `UC-${suffix}`, 'Synthetic', original.envelopeVersion,
         original.keyVersion, original.iv, original.ciphertext, now, now, now).run();
     checks.encryptedCredentialSeeded = inserted.success && inserted.meta?.changes === 1;
+    const revokedRaceEnvelope = await encryptYoutubeRefreshToken({
+      accountId: revokedCredentialId, keyVersion: 'active', rawKey: key,
+      refreshToken: 'synthetic-disconnect-race-refresh-token',
+    });
+    const revokedRaceInserted = await db.prepare(`INSERT INTO "YouTubeOAuthCredential"
+      ("id","ownerId","youtubeChannelId","channelTitle","envelopeVersion","keyVersion","iv","ciphertext","status","connectedAt","revokedAt","createdAt","updatedAt")
+      VALUES (?,?,?,?,?,?,?,?,'ACTIVE',?,NULL,?,?)`)
+      .bind(revokedCredentialId, ownerId, `UC-${suffix}-revoked-race`, 'Synthetic race',
+        revokedRaceEnvelope.envelopeVersion, revokedRaceEnvelope.keyVersion, revokedRaceEnvelope.iv,
+        revokedRaceEnvelope.ciphertext, now, now, now).run();
+    checks.disconnectRaceCredentialSeeded = revokedRaceInserted.success && revokedRaceInserted.meta?.changes === 1;
 
     stage = 'define mocked provider';
     const refresh = async ({ refreshToken }: {clientId:string;clientSecret:string;refreshToken:string}) => {
@@ -142,6 +157,26 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
     checks.concurrentEnvelopeChangeDiscardsAccessToken = conflict.status === 'conflict' &&
       !('accessToken' in conflict);
 
+    stage = 'verify disconnect wins while provider refresh is in flight';
+    const raceResult = await refreshOwnerYoutubeOAuthCredential({
+      db, credentialId: revokedCredentialId, ownerId, keyringSecret, activeKeyVersion: 'active',
+      journal,
+      clientId: 'synthetic-client', clientSecret: 'synthetic-secret', now: later,
+      refresh: async () => {
+        providerCalls++;
+        await db.prepare(`UPDATE "YouTubeOAuthCredential" SET "status"='REVOKED',"iv"=NULL,"ciphertext"=NULL,"revokedAt"=? WHERE "id"=? AND "ownerId"=?`)
+          .bind(later, revokedCredentialId, ownerId).run();
+        return { accessToken: 'must-not-escape-after-disconnect', expiresIn: 3600,
+          tokenType: 'Bearer' as const, rotatedRefreshToken: 'synthetic-rotated-after-disconnect' };
+      },
+    });
+    const revokedRaceRow = await db.prepare('SELECT "status","iv","ciphertext" FROM "YouTubeOAuthCredential" WHERE "id"=?')
+      .bind(revokedCredentialId).first<{status:string;iv:string|null;ciphertext:string|null}>();
+    checks.disconnectRaceWithholdsAccessAndClearsJournal =
+      raceResult.status === 'conflict' && !('accessToken' in raceResult) &&
+      revokedRaceRow?.status === 'REVOKED' && revokedRaceRow.iv === null &&
+      revokedRaceRow.ciphertext === null && pendingJournal === null;
+
     stage = 'verify concurrent envelope remains stored';
     const finalRow = await db.prepare('SELECT "status","iv","ciphertext" FROM "YouTubeOAuthCredential" WHERE "id"=?')
       .bind(credentialId).first<{status:string;iv:string|null;ciphertext:string|null}>();
@@ -151,7 +186,7 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
       .bind(ownerId).all<{eventType:string;outcome:string}>();
     const auditTypes = (auditRows.results ?? []).map((row) => row.eventType);
     checks.lifecycleRefreshAndConflictAreAudited = auditTypes.filter((type) => type === 'REFRESHED').length === 3 &&
-      auditTypes.filter((type) => type === 'REFRESH_CONFLICT').length === 1 &&
+      auditTypes.filter((type) => type === 'REFRESH_CONFLICT').length === 2 &&
       auditTypes.includes('REFRESH_UNAVAILABLE') === false;
 
     if (Object.values(checks).some((value) => value !== true)) {
