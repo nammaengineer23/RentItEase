@@ -23,6 +23,20 @@ async function parseResponse(response: Response): Promise<Record<string, unknown
 
 export function createYoutubeOAuthRefreshJournalClient(namespace: YoutubeOAuthRefreshJournalNamespace) {
   return {
+    async acquireOperation(input: { ownerId: string; credentialId: string; operationId: string; operation: 'REFRESH' | 'KEY_ROTATION' }): Promise<void> {
+      const response = await journalStub(namespace, input.credentialId).fetch(new Request('https://journal.internal/operation-lock/acquire', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+      }));
+      if (!response.ok) throw new Error('YouTube credential is busy with another operation.');
+    },
+
+    async releaseOperation(input: { ownerId: string; credentialId: string; operationId: string }): Promise<void> {
+      const response = await journalStub(namespace, input.credentialId).fetch(new Request('https://journal.internal/operation-lock/release', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+      }));
+      if (!response.ok) throw new Error('Could not release YouTube credential operation lock.');
+    },
+
     async getPending(input: { ownerId: string; credentialId: string }): Promise<YoutubeOAuthRefreshJournalRecord | null> {
       const response = await journalStub(namespace, input.credentialId).fetch(new Request('https://journal.internal/pending', {
         headers: { 'X-REI-Owner-Id': input.ownerId, 'X-REI-Credential-Id': input.credentialId },
