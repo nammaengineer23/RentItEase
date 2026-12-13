@@ -1,4 +1,5 @@
 export { YoutubeOAuthRefreshRecoveryJournal } from './storage/youtube-oauth-refresh-recovery-journal.do';
+import type { YoutubeOAuthRefreshJournalNamespace } from './storage/youtube-oauth-refresh-recovery-journal.client';
 import { PrismaD1 } from '@prisma/adapter-d1';
 import { PrismaClient } from './generated/prisma';
 import { Hono } from 'hono';
@@ -207,6 +208,7 @@ interface D1Database {
 
 interface WorkerEnv {
   DB: D1Database;
+  YOUTUBE_OAUTH_RECOVERY_JOURNAL: YoutubeOAuthRefreshJournalNamespace;
   // Set through the Worker secret store; never place the value in wrangler.jsonc.
   JWT_ACCESS_SECRET?: string;
   JWT_REFRESH_SECRET?: string;
