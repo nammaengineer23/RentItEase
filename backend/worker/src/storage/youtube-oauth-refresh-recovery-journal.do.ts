@@ -88,6 +88,10 @@ export class YoutubeOAuthRefreshRecoveryJournal {
       const record = await this.state.storage.get<unknown>(JOURNAL_KEY);
       if (record === undefined) return response(404, { status: 'empty' });
       if (!validateRecord(record)) return response(500, { error: 'journal_corrupt' });
+      if (Date.parse(record.expiresAt) <= Date.now()) {
+        await this.state.storage.delete(JOURNAL_KEY);
+        return response(404, { status: 'expired' });
+      }
       if (record.ownerId !== ownerId || record.credentialId !== credentialId) {
         return response(404, { error: 'not_found' });
       }
@@ -141,6 +145,10 @@ export class YoutubeOAuthRefreshRecoveryJournal {
       if (!validateRecord(current)) return response(500, { error: 'journal_corrupt' });
       if (current.ownerId !== ownerId || current.credentialId !== credentialId ||
           current.operationId !== operationId) return response(404, { error: 'not_found' });
+      if (Date.parse(current.expiresAt) <= Date.now()) {
+        await this.state.storage.delete(JOURNAL_KEY);
+        return response(404, { status: 'expired' });
+      }
       if (action === '/complete' || action === '/invalidate') {
         await this.state.storage.delete(JOURNAL_KEY);
         return response(200, { status: action === '/complete' ? 'completed' : 'invalidated' });
