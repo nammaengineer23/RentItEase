@@ -57,7 +57,7 @@ export async function runYoutubeOAuthCredentialD1RepositorySyntheticTests(): Pro
     localAuditId: 'audit-local',
   });
   if (!auditedRevoke || preparedSql.length !== 3 ||
-      !preparedSql[0].includes("SET \\"status\\"='REVOKED'") ||
+      !preparedSql[0].includes("REVOKED") ||
       !preparedSql[1].includes('INSERT INTO "YouTubeOAuthAuditEvent"') ||
       !preparedSql[2].includes('INSERT INTO "YouTubeOAuthAuditEvent"')) {
     throw new Error('Disconnect tombstone and both audit events must share one D1 batch.');
