@@ -76,7 +76,7 @@ export async function refreshStoredYoutubeOAuthCredential(input: {
         rawKey: activeKey,
         refreshToken: token.rotatedRefreshToken,
       });
-      persisted = await input.repository.replaceEnvelope({
+      persisted = await input.repository.replaceEnvelopeWithAudit({
         id: credential.id,
         ownerId: credential.ownerId,
         expectedKeyVersion: credential.keyVersion,
