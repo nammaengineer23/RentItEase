@@ -59,8 +59,35 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
   const empty = await journal.fetch(request('/pending'));
   assert(empty.status === 404, 'Completed journal payload was not removed.');
 
+  const lockInput = { ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-op-1', operation: 'REFRESH' };
+  const acquired = await journal.fetch(request('/operation-lock/acquire', lockInput));
+  assert(acquired.status === 201, 'Credential operation lock was not acquired.');
+  const duplicateLock = await journal.fetch(request('/operation-lock/acquire', lockInput));
+  assert(duplicateLock.status === 200, 'Identical lock acquisition was not idempotent.');
+  const competingLock = await journal.fetch(request('/operation-lock/acquire', {
+    ...lockInput, operationId: 'rotation-op-1', operation: 'KEY_ROTATION',
+  }));
+  assert(competingLock.status === 409, 'Concurrent key rotation was not blocked by refresh lock.');
+  const wrongRelease = await journal.fetch(request('/operation-lock/release', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'rotation-op-1',
+  }));
+  assert(wrongRelease.status === 409, 'A different operation released the credential lock.');
+  const lockRead = await journal.fetch(request('/operation-lock'));
+  assert(lockRead.status === 200, 'Durable operation lock was not retained.');
+  const released = await journal.fetch(request('/operation-lock/release', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-op-1',
+  }));
+  assert(released.status === 200, 'Lock owner could not release its operation lock.');
+  const unlocked = await journal.fetch(request('/operation-lock'));
+  assert(unlocked.status === 404, 'Released credential lock remains active.');
+
   return {
     storesEncryptedEnvelopeOnly: true,
+    serializesCredentialOperations: true,
+    lockAcquisitionIsIdempotent: true,
+    blocksRefreshAndKeyRotationOverlap: true,
+    preventsForeignOperationRelease: true,
+    lockPersistsUntilExplicitRelease: true,
     bindsExactOriginalCredentialSnapshot: true,
     rejectsMalformedOriginalCredentialSnapshot: true,
     usesFutureExpiryIndependentOfWallClock: true,
