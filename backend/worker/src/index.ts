@@ -458,6 +458,7 @@ app.delete('/social-media/youtube/connection/:credentialId', youtubeOAuthAuthori
       ownerId: user.id,
       keyringSecret: context.env.YOUTUBE_OAUTH_ENCRYPTION_KEYRING,
       activeKeyVersion: context.env.YOUTUBE_OAUTH_ACTIVE_KEY_VERSION,
+      journalNamespace: context.env.YOUTUBE_OAUTH_RECOVERY_JOURNAL,
       now: new Date().toISOString(),
     });
     const httpResult = createYoutubeOAuthDisconnectHttpResult(result);
