@@ -9,6 +9,8 @@ type D1Statement = {
 };
 export type YoutubeOAuthCredentialD1Database = {
   prepare(sql: string): D1Statement;
+  /** D1 batch executes all statements transactionally: either credential and audit both persist, or neither does. */
+  batch(statements: D1Statement[]): Promise<D1Result[]>;
 };
 
 export type YoutubeOAuthCredentialSafeMetadata = {
@@ -65,6 +67,31 @@ export function createYoutubeOAuthCredentialD1Repository(db: YoutubeOAuthCredent
           input.envelope.envelopeVersion, input.envelope.keyVersion, input.envelope.iv, input.envelope.ciphertext,
           input.now, input.now, input.now).run();
       return oneChange(result);
+    },
+
+    /**
+     * Persists a new credential and its CONNECTED audit event in one D1 transaction.
+     * A partial success is impossible: callback success always has its audit record.
+     */
+    async insertActiveWithAudit(input: {
+      id: string; ownerId: string; youtubeChannelId: string; channelTitle?: string | null;
+      envelope: EncryptedYoutubeRefreshToken; now: string; auditEventId: string;
+    }): Promise<boolean> {
+      if (!validId(input.id) || !validId(input.ownerId) || !validId(input.youtubeChannelId) ||
+          !validId(input.auditEventId) || !validEnvelope(input.envelope) ||
+          !Number.isFinite(Date.parse(input.now))) return false;
+      const credential = db.prepare(`INSERT INTO "YouTubeOAuthCredential"
+        ("id","ownerId","youtubeChannelId","channelTitle","envelopeVersion","keyVersion","iv","ciphertext","status","connectedAt","revokedAt","createdAt","updatedAt")
+        VALUES (?,?,?,?,?,?,?,?, 'ACTIVE', ?, NULL, ?, ?)`)
+        .bind(input.id, input.ownerId, input.youtubeChannelId, input.channelTitle ?? null,
+          input.envelope.envelopeVersion, input.envelope.keyVersion, input.envelope.iv, input.envelope.ciphertext,
+          input.now, input.now, input.now);
+      const audit = db.prepare(`INSERT INTO "YouTubeOAuthAuditEvent"
+        ("id","ownerId","credentialId","eventType","outcome","createdAt")
+        VALUES (?,?,?,'CONNECTED','SUCCESS',?)`)
+        .bind(input.auditEventId, input.ownerId, input.id, input.now);
+      const results = await db.batch([credential, audit]);
+      return results.length === 2 && results.every(oneChange);
     },
 
     /** Lists owner-scoped connection metadata without selecting encrypted token columns. */
