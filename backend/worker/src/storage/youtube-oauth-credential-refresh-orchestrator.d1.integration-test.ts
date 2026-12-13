@@ -22,13 +22,14 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
   const checks: Record<string, boolean> = {};
   let providerCalls = 0;
   let pendingJournal: import('./youtube-oauth-refresh-recovery-journal.do').YoutubeOAuthRefreshJournalRecord | null = null;
+  let lastCompletedJournal: import('./youtube-oauth-refresh-recovery-journal.do').YoutubeOAuthRefreshJournalRecord | null = null;
   const journal = {
     async getPending() { return pendingJournal; },
     async savePending(record: Omit<import('./youtube-oauth-refresh-recovery-journal.do').YoutubeOAuthRefreshJournalRecord, 'version' | 'status'>) {
       pendingJournal = { ...record, version: 1, status: 'PENDING' };
     },
     async complete(input: { operationId: string }) {
-      if (pendingJournal?.operationId === input.operationId) pendingJournal = null;
+      if (pendingJournal?.operationId === input.operationId) { lastCompletedJournal = pendingJournal; pendingJournal = null; }
     },
     async markConflict(input: { operationId: string }) {
       if (pendingJournal?.operationId === input.operationId && pendingJournal) pendingJournal = { ...pendingJournal, status: 'CONFLICTED' };
@@ -102,6 +103,25 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
     }
     checks.googleRotatedRefreshTokenPersistedEncrypted = rotated.status === 'refreshed' &&
       rotated.accessToken === 'synthetic-rotated-access-token' && rotatedTokenRecovered;
+    checks.rotationJournalClearedOnlyAfterD1Commit = pendingJournal === null && lastCompletedJournal !== null;
+
+    // Simulate a Worker invocation ending after D1 committed but before journal cleanup.
+    // Recovery must confirm the exact envelope/audit pair before invoking Google again.
+    if (!lastCompletedJournal) throw new Error('Synthetic rotation journal was not completed.');
+    pendingJournal = lastCompletedJournal;
+    const callsBeforeRecovery = providerCalls;
+    const recoveredThenRefreshed = await refreshOwnerYoutubeOAuthCredential({
+      db, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active',
+      journal,
+      clientId: 'synthetic-client', clientSecret: 'synthetic-secret', now: later,
+      refresh: async () => {
+        if (pendingJournal !== null) throw new Error('Provider was called before pending journal recovery completed.');
+        providerCalls++;
+        return { accessToken: 'synthetic-after-recovery-access-token', expiresIn: 3600, tokenType: 'Bearer' as const };
+      },
+    });
+    checks.pendingJournalRecoveredBeforeNextProviderCall =
+      recoveredThenRefreshed.status === 'refreshed' && providerCalls === callsBeforeRecovery + 1 && pendingJournal === null;
 
     stage = 'prepare concurrent envelope';
     const conflictEnvelope = await encryptYoutubeRefreshToken({
@@ -130,7 +150,7 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
     const auditRows = await db.prepare('SELECT "eventType","outcome" FROM "YouTubeOAuthAuditEvent" WHERE "ownerId"=?')
       .bind(ownerId).all<{eventType:string;outcome:string}>();
     const auditTypes = (auditRows.results ?? []).map((row) => row.eventType);
-    checks.lifecycleRefreshAndConflictAreAudited = auditTypes.filter((type) => type === 'REFRESHED').length === 2 &&
+    checks.lifecycleRefreshAndConflictAreAudited = auditTypes.filter((type) => type === 'REFRESHED').length === 3 &&
       auditTypes.filter((type) => type === 'REFRESH_CONFLICT').length === 1 &&
       auditTypes.includes('REFRESH_UNAVAILABLE') === false;
 
