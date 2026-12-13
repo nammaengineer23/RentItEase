@@ -9,7 +9,11 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
     callbackHeaders.get('Cache-Control') === 'no-store' &&
     callbackHeaders.get('Pragma') === 'no-cache' &&
     callbackHeaders.get('Referrer-Policy') === 'no-referrer';
-  if (!callbackHeadersPreventCachingAndReferrers) {
+  const callbackHeadersPreventContentEmbeddingAndSniffing =
+    callbackHeaders.get('Content-Security-Policy') === "default-src 'none'; base-uri 'none'; frame-ancestors 'none'" &&
+    callbackHeaders.get('X-Content-Type-Options') === 'nosniff' &&
+    callbackHeaders.get('X-Frame-Options') === 'DENY';
+  if (!callbackHeadersPreventCachingAndReferrers || !callbackHeadersPreventContentEmbeddingAndSniffing) {
     throw new Error('YouTube OAuth callback security headers are incomplete.');
   }
 
@@ -201,6 +205,7 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
   rawKey.fill(0);
   const checks = {
     callbackHeadersPreventCachingAndReferrers,
+    callbackHeadersPreventContentEmbeddingAndSniffing,
     denialConsumesState,
     denialRejectsReplay,
     consumesStateBeforeExternalExchange: exchangeCalled,
