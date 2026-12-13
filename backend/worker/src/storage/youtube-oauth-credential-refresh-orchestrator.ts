@@ -93,6 +93,22 @@ export async function refreshOwnerYoutubeOAuthCredential(input: {
       throw error;
     }
     if (result.status === 'conflict') {
+      // If disconnect won the D1 CAS race, remove any journaled rotated token.
+      // An active credential with a changed envelope remains a genuine conflict.
+      const stillActive = await repository.findActiveForOwner({
+        id: credential.id, ownerId: credential.ownerId,
+      });
+      if (!stillActive) {
+        const pendingAfterConflict = await journal.getPending({
+          ownerId: credential.ownerId, credentialId: credential.id,
+        }).catch(() => null);
+        if (pendingAfterConflict) {
+          await journal.invalidate({
+            ownerId: credential.ownerId, credentialId: credential.id,
+            operationId: pendingAfterConflict.operationId,
+          }).catch(() => undefined);
+        }
+      }
       await recordYoutubeOAuthAuditEvent({
         db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
         eventType: 'REFRESH_CONFLICT', outcome: 'CONFLICT', createdAt: input.now,
