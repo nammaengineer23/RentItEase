@@ -70,9 +70,17 @@ function response(status: number, body: Record<string, unknown>): Response {
  * as an owner-controlled Durable Object name.
  */
 export class YoutubeOAuthRefreshRecoveryJournal {
+  private serial: Promise<void> = Promise.resolve();
+
   constructor(private readonly state: JournalState) {}
 
-  async fetch(request: Request): Promise<Response> {
+  fetch(request: Request): Promise<Response> {
+    const result = this.serial.then(() => this.handle(request));
+    this.serial = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  private async handle(request: Request): Promise<Response> {
     if (request.method === 'GET' && new URL(request.url).pathname === '/pending') {
       const ownerId = request.headers.get('X-REI-Owner-Id') ?? '';
       const credentialId = request.headers.get('X-REI-Credential-Id') ?? '';
