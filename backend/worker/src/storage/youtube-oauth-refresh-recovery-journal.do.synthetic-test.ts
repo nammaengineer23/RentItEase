@@ -21,6 +21,8 @@ function request(path: string, body?: unknown): Request {
 export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Promise<Record<string, boolean>> {
   const storage = new MemoryStorage();
   const journal = new YoutubeOAuthRefreshRecoveryJournal({ storage });
+  const createdAt = new Date();
+  const expiresAt = new Date(createdAt.getTime() + 10 * 60_000);
   const record = {
     ownerId: 'owner-1',
     credentialId: 'credential-1',
@@ -28,9 +30,15 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     auditEventId: 'audit-1',
     expectedEnvelope: { envelopeVersion: 1, keyVersion: 'v0', iv: 'BBBBBBBBBBBBBBBB', ciphertext: 'B'.repeat(24) },
     envelope: { envelopeVersion: 1, keyVersion: 'v1', iv: 'AAAAAAAAAAAAAAAA', ciphertext: 'A'.repeat(24) },
-    createdAt: '2026-12-13T00:00:00.000Z',
-    expiresAt: '2026-12-13T00:10:00.000Z',
+    createdAt: createdAt.toISOString(),
+    expiresAt: expiresAt.toISOString(),
   };
+
+  const malformedSnapshot = await journal.fetch(request('/pending', {
+    ...record,
+    expectedEnvelope: { ...record.expectedEnvelope, iv: 'not-a-valid-iv' },
+  }));
+  assert(malformedSnapshot.status === 400, 'Malformed original credential snapshot was accepted.');
 
   const saved = await journal.fetch(request('/pending', record));
   assert(saved.status === 201, 'Pending encrypted envelope was not saved.');
@@ -54,6 +62,8 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
   return {
     storesEncryptedEnvelopeOnly: true,
     bindsExactOriginalCredentialSnapshot: true,
+    rejectsMalformedOriginalCredentialSnapshot: true,
+    usesFutureExpiryIndependentOfWallClock: true,
     idempotentPendingWrite: true,
     ownerScopedRead: true,
     rejectsConcurrentPendingOperation: true,
