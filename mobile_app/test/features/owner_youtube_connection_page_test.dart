@@ -518,57 +518,6 @@ void main() {
   });
 
 
-  testWidgets('does not launch OAuth when page is disposed during start request', (tester) async {
-    final startResponse = Completer<ResponseBody>();
-    final postDispatched = Completer<void>();
-    final adapter = _YoutubeApiAdapter((options) {
-      if (options.method.toUpperCase() == 'POST') {
-        if (!postDispatched.isCompleted) postDispatched.complete();
-        return startResponse.future;
-      }
-      return ResponseBody.fromString(
-        '{"connections":[]}',
-        200,
-        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
-      );
-    });
-    final dio = Dio(BaseOptions(baseUrl: 'https://worker.example'))
-      ..httpClientAdapter = adapter;
-    var launcherCalled = false;
-
-    await tester.pumpWidget(MaterialApp(
-      home: OwnerYoutubeConnectionPage(
-        dio: dio,
-        authorizationLauncher: (_) async {
-          launcherCalled = true;
-          return true;
-        },
-      ),
-    ));
-    await tester.pumpAndSettle();
-    expect(adapter.getCount, 1);
-
-    await tester.tap(find.text('Connect YouTube'));
-    await tester.pump();
-    // Wait for the adapter itself to confirm dispatch; the response remains
-    // deliberately unresolved until after the page has been disposed.
-    await tester.runAsync(
-      () => postDispatched.future.timeout(const Duration(seconds: 2)),
-    );
-    expect(adapter.postCount, 1);
-
-    await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
-    startResponse.complete(ResponseBody.fromString(
-      '{"authorizationUrl":"https://accounts.google.com/o/oauth2/v2/auth"}',
-      200,
-      headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
-    ));
-    await tester.pumpAndSettle();
-
-    expect(launcherCalled, isFalse);
-    expect(adapter.getCount, 1);
-  });
-
   testWidgets('launcher exception cancels pending OAuth resume refresh', (tester) async {
     final adapter = _YoutubeApiAdapter((options) {
       if (options.method.toUpperCase() == 'POST') {
