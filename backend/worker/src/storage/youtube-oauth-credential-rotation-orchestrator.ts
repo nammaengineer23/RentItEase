@@ -37,34 +37,33 @@ export async function rotateOwnerYoutubeOAuthCredential(input: {
   });
   if (!credential) return 'not_found';
 
+  const journal = input.journal ?? (input.journalNamespace
+    ? createYoutubeOAuthRefreshJournalClient(input.journalNamespace)
+    : undefined);
+  if (!journal) throw new Error('YouTube refresh recovery journal is not configured.');
   const keyring = createYoutubeOAuthKeyring(input.keyringSecret, input.activeKeyVersion);
   try {
-    const journal = input.journal ?? (input.journalNamespace
-      ? createYoutubeOAuthRefreshJournalClient(input.journalNamespace)
-      : undefined);
-    if (journal) {
-      // A pending provider rotation is newer than the D1 envelope snapshot.
-      // Recover it before re-encrypting, otherwise key rotation would invalidate
-      // the journal's compare-and-set and could strand Google's only valid token.
-      const pending = await journal.getPending({ ownerId: credential.ownerId, credentialId: credential.id });
-      if (pending) {
-        const recovery = await recoverJournaledYoutubeOAuthRefresh({
-          record: pending, repository, now: input.now,
-        });
-        if (recovery === 'conflict') {
-          await journal.markConflict({
-            ownerId: credential.ownerId, credentialId: credential.id, operationId: pending.operationId,
-          }).catch(() => undefined);
-          await recordYoutubeOAuthAuditEvent({
-            db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
-            eventType: 'ROTATION_CONFLICT', outcome: 'CONFLICT', createdAt: input.now,
-          });
-          return 'conflict';
-        }
-        await journal.complete({
+    // A pending provider rotation is newer than the D1 envelope snapshot.
+    // Recover it before re-encrypting, otherwise key rotation would invalidate
+    // the journal's compare-and-set and could strand Google's only valid token.
+    const pending = await journal.getPending({ ownerId: credential.ownerId, credentialId: credential.id });
+    if (pending) {
+      const recovery = await recoverJournaledYoutubeOAuthRefresh({
+        record: pending, repository, now: input.now,
+      });
+      if (recovery === 'conflict') {
+        await journal.markConflict({
           ownerId: credential.ownerId, credentialId: credential.id, operationId: pending.operationId,
+        }).catch(() => undefined);
+        await recordYoutubeOAuthAuditEvent({
+          db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
+          eventType: 'ROTATION_CONFLICT', outcome: 'CONFLICT', createdAt: input.now,
         });
+        return 'conflict';
       }
+      await journal.complete({
+        ownerId: credential.ownerId, credentialId: credential.id, operationId: pending.operationId,
+      });
     }
     const currentCredential = await repository.findActiveForOwner({
       id: input.credentialId, ownerId: input.ownerId,
