@@ -26,6 +26,7 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     credentialId: 'credential-1',
     operationId: 'operation-1',
     auditEventId: 'audit-1',
+    expectedEnvelope: { envelopeVersion: 1, keyVersion: 'v0', iv: 'BBBBBBBBBBBBBBBB', ciphertext: 'B'.repeat(24) },
     envelope: { envelopeVersion: 1, keyVersion: 'v1', iv: 'AAAAAAAAAAAAAAAA', ciphertext: 'A'.repeat(24) },
     createdAt: '2026-12-13T00:00:00.000Z',
     expiresAt: '2026-12-13T00:10:00.000Z',
@@ -52,6 +53,7 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
 
   return {
     storesEncryptedEnvelopeOnly: true,
+    bindsExactOriginalCredentialSnapshot: true,
     idempotentPendingWrite: true,
     ownerScopedRead: true,
     rejectsConcurrentPendingOperation: true,
