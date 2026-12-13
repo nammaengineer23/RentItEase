@@ -63,29 +63,24 @@ export async function disconnectOwnerYoutubeOAuthCredential(input: {
     keyring?.destroy();
   }
 
-  // Local disconnect is mandatory even when Google is unavailable/rejects.
-  const revoked = await repository.revoke({
+  // Local tombstone and both audit outcomes commit atomically. If D1 rejects
+  // the batch, the owner can retry; we never report a completed disconnect
+  // without its corresponding audit trail.
+  const remoteEvent = remote === 'confirmed' ? 'DISCONNECT_REMOTE_CONFIRMED'
+    : remote === 'rejected' ? 'DISCONNECT_REMOTE_REJECTED' : 'DISCONNECT_REMOTE_UNAVAILABLE';
+  const revoked = await repository.revokeWithAudit({
     id: credential.id,
     ownerId: credential.ownerId,
     expectedKeyVersion: credential.keyVersion,
     expectedIv: credential.iv,
     expectedCiphertext: credential.ciphertext,
     now: input.now,
-  });
-  const remoteEvent = remote === 'confirmed' ? 'DISCONNECT_REMOTE_CONFIRMED'
-    : remote === 'rejected' ? 'DISCONNECT_REMOTE_REJECTED' : 'DISCONNECT_REMOTE_UNAVAILABLE';
-  await Promise.all([
-    recordYoutubeOAuthAuditEvent({
-      db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
+    remoteAudit: {
+      id: crypto.randomUUID(),
       eventType: remoteEvent,
       outcome: remote === 'confirmed' ? 'SUCCESS' : remote === 'rejected' ? 'REJECTED' : 'UNAVAILABLE',
-      createdAt: input.now,
-    }),
-    recordYoutubeOAuthAuditEvent({
-      db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
-      eventType: revoked ? 'LOCAL_REVOKED' : 'LOCAL_REVOKE_CONFLICT',
-      outcome: revoked ? 'SUCCESS' : 'CONFLICT', createdAt: input.now,
-    }),
-  ]);
+    },
+    localAuditId: crypto.randomUUID(),
+  });
   return { local: revoked ? 'revoked' : 'conflict', remote };
 }
