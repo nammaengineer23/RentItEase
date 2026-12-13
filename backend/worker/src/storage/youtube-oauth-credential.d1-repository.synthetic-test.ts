@@ -7,6 +7,7 @@ export async function runYoutubeOAuthCredentialD1RepositorySyntheticTests(): Pro
   let changes = 1;
   let selected: Record<string, unknown> | null = null;
   const db: YoutubeOAuthCredentialD1Database = {
+    async batch(statements) { return statements.map(() => ({ success: true, meta: { changes: 1 } })); },
     prepare(query) {
       sql = query;
       return {
@@ -39,6 +40,12 @@ export async function runYoutubeOAuthCredentialD1RepositorySyntheticTests(): Pro
   if (found?.ownerId !== 'owner-1' || !sql.includes('"ownerId"=?') || !sql.includes('"status"=\'ACTIVE\'')) {
     throw new Error('Active credential read must be owner-scoped and status-filtered.');
   }
+
+  const atomicSaved = await repo.insertActiveWithAudit({
+    id: 'cred-audited', ownerId: 'owner-1', youtubeChannelId: 'UC456',
+    envelope, now, auditEventId: 'audit-1',
+  });
+  if (!atomicSaved) throw new Error('Credential and CONNECTED audit should persist as one D1 batch.');
 
   const nextEnvelope: EncryptedYoutubeRefreshToken = {
     envelopeVersion: 1, keyVersion: 'k2', iv: 'BBBBBBBBBBBBBBBB', ciphertext: 'B'.repeat(32),
@@ -88,6 +95,7 @@ export async function runYoutubeOAuthCredentialD1RepositorySyntheticTests(): Pro
   }
   return {
     encryptedEnvelopeOnlyInsert: true,
+    connectionAndConnectedAuditPersistAtomically: true,
     activeReadIsOwnerScoped: true,
     rotationUsesOldEnvelopeCompareAndSet: true,
     sameKeyRefreshRotationUsesCompareAndSet: true,
