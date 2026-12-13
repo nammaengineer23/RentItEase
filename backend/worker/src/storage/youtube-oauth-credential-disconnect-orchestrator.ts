@@ -3,6 +3,9 @@ import { createYoutubeOAuthCredentialD1Repository, type YoutubeOAuthCredentialD1
 import { createYoutubeOAuthKeyring } from './youtube-oauth-keyring';
 import { revokeYoutubeOAuthRefreshToken } from './youtube-oauth-remote-revocation';
 import { recordYoutubeOAuthAuditEvent } from './youtube-oauth-audit-writer';
+import type { YoutubeOAuthRefreshJournalRecord } from './youtube-oauth-refresh-recovery-journal.do';
+import type { YoutubeOAuthRefreshJournalNamespace } from './youtube-oauth-refresh-recovery-journal.client';
+import { createYoutubeOAuthRefreshJournalClient } from './youtube-oauth-refresh-recovery-journal.client';
 
 export type YoutubeOAuthDisconnectResult = {
   local: 'revoked' | 'conflict' | 'not_found';
@@ -22,6 +25,11 @@ export async function disconnectOwnerYoutubeOAuthCredential(input: {
   activeKeyVersion?: string;
   now: string;
   remoteRevoker?: (refreshToken: string) => Promise<'confirmed' | 'rejected'>;
+  journal?: {
+    getPending(input: { ownerId: string; credentialId: string }): Promise<YoutubeOAuthRefreshJournalRecord | null>;
+    invalidate(input: { ownerId: string; credentialId: string; operationId: string }): Promise<void>;
+  };
+  journalNamespace?: YoutubeOAuthRefreshJournalNamespace;
 }): Promise<YoutubeOAuthDisconnectResult> {
   if (!Number.isFinite(Date.parse(input.now))) {
     throw new Error('A valid disconnect timestamp is required.');
@@ -82,5 +90,22 @@ export async function disconnectOwnerYoutubeOAuthCredential(input: {
     },
     localAuditId: crypto.randomUUID(),
   });
+  if (revoked) {
+    const journal = input.journal ?? (input.journalNamespace
+      ? createYoutubeOAuthRefreshJournalClient(input.journalNamespace)
+      : undefined);
+    if (journal) {
+      // Local revocation is authoritative. Best-effort journal cleanup removes any
+      // encrypted rotated token that can no longer be used by an active credential.
+      try {
+        const pending = await journal.getPending({ ownerId: credential.ownerId, credentialId: credential.id });
+        if (pending) await journal.invalidate({
+          ownerId: credential.ownerId, credentialId: credential.id, operationId: pending.operationId,
+        });
+      } catch {
+        // The revoked D1 tombstone prevents recovery; the journal's bounded TTL is fallback cleanup.
+      }
+    }
+  }
   return { local: revoked ? 'revoked' : 'conflict', remote };
 }
