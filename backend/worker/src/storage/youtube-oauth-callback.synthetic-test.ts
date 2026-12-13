@@ -1,19 +1,27 @@
-import { createYoutubeOAuthCallbackSecurityHeaders } from './youtube-oauth-callback-security-headers';
+import { createYoutubeOAuthCallbackPage, createYoutubeOAuthCallbackSecurityHeaders } from './youtube-oauth-callback-security-headers';
 import { startYoutubeOAuthAuthorization } from './youtube-oauth-authorization-session';
 import { completeYoutubeOAuthCallback, consumeYoutubeOAuthCallbackDenial } from './youtube-oauth-callback';
 import { decryptYoutubeRefreshToken } from './youtube-oauth-credential-vault';
 
 export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<string, boolean>> {
-  const callbackHeaders = new Headers(createYoutubeOAuthCallbackSecurityHeaders());
+  const callbackNonce = 'synthetic-callback-nonce';
+  const callbackHeaders = new Headers(createYoutubeOAuthCallbackSecurityHeaders(callbackNonce));
+  const callbackPage = createYoutubeOAuthCallbackPage(callbackNonce, 'received');
+  const callbackPageScrubsBrowserUrl = callbackPage.includes(`nonce="${callbackNonce}"`) &&
+    callbackPage.includes("history.replaceState(null, '', location.pathname)") &&
+    !callbackPage.includes('code=') && !callbackPage.includes('state=');
+  const callbackPageDoesNotRenderProviderSecrets = !callbackPage.includes('synthetic-code') &&
+    !callbackPage.includes('synthetic-refresh') && !callbackPage.includes('owner-from-session');
   const callbackHeadersPreventCachingAndReferrers =
     callbackHeaders.get('Cache-Control') === 'no-store' &&
     callbackHeaders.get('Pragma') === 'no-cache' &&
     callbackHeaders.get('Referrer-Policy') === 'no-referrer';
   const callbackHeadersPreventContentEmbeddingAndSniffing =
-    callbackHeaders.get('Content-Security-Policy') === "default-src 'none'; base-uri 'none'; frame-ancestors 'none'" &&
+    callbackHeaders.get('Content-Security-Policy') === `default-src 'none'; script-src 'nonce-${callbackNonce}'; base-uri 'none'; frame-ancestors 'none'` &&
     callbackHeaders.get('X-Content-Type-Options') === 'nosniff' &&
     callbackHeaders.get('X-Frame-Options') === 'DENY';
-  if (!callbackHeadersPreventCachingAndReferrers || !callbackHeadersPreventContentEmbeddingAndSniffing) {
+  if (!callbackHeadersPreventCachingAndReferrers || !callbackHeadersPreventContentEmbeddingAndSniffing ||
+      !callbackPageScrubsBrowserUrl || !callbackPageDoesNotRenderProviderSecrets) {
     throw new Error('YouTube OAuth callback security headers are incomplete.');
   }
 
@@ -206,6 +214,8 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
   const checks = {
     callbackHeadersPreventCachingAndReferrers,
     callbackHeadersPreventContentEmbeddingAndSniffing,
+    callbackPageScrubsBrowserUrl,
+    callbackPageDoesNotRenderProviderSecrets,
     denialConsumesState,
     denialRejectsReplay,
     consumesStateBeforeExternalExchange: exchangeCalled,
