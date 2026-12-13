@@ -33,6 +33,7 @@ import { runYoutubeStatusClientSyntheticTests } from './storage/youtube-status-c
 import { runYoutubeOAuthTokenSyntheticTests } from './storage/youtube-oauth-token.synthetic-test';
 import { runYoutubeOAuthCodeExchangeSyntheticTests } from './storage/youtube-oauth-code-exchange.synthetic-test';
 import { completeYoutubeOAuthCallback } from './storage/youtube-oauth-callback';
+import { createYoutubeOAuthCallbackSecurityHeaders } from './storage/youtube-oauth-callback-security-headers';
 import { startYoutubeOAuthAuthorization } from './storage/youtube-oauth-authorization-session';
 import { createYoutubeOAuthKeyring } from './storage/youtube-oauth-keyring';
 import { createYoutubeOAuthAuthorizationSessionD1Repository } from './storage/youtube-oauth-authorization-session.d1-repository';
@@ -478,6 +479,9 @@ app.get('/oauth/youtube/callback', async (context) => {
   context.header('Cache-Control', 'no-store');
   context.header('Pragma', 'no-cache');
   context.header('Referrer-Policy', 'no-referrer');
+  for (const [name, value] of Object.entries(createYoutubeOAuthCallbackSecurityHeaders())) {
+    context.header(name, value);
+  }
   const state = context.req.query('state') ?? '';
   const code = context.req.query('code') ?? '';
   const clientId = context.env.YOUTUBE_OAUTH_CLIENT_ID;
