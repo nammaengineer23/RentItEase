@@ -57,11 +57,12 @@ export async function refreshOwnerYoutubeOAuthCredential(input: {
         throw error;
       }
     })();
-    await recordYoutubeOAuthAuditEvent({
-      db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
-      eventType: result.status === 'refreshed' ? 'REFRESHED' : 'REFRESH_CONFLICT',
-      outcome: result.status === 'refreshed' ? 'SUCCESS' : 'CONFLICT', createdAt: input.now,
-    });
+    if (result.status === 'conflict') {
+      await recordYoutubeOAuthAuditEvent({
+        db: input.db, ownerId: credential.ownerId, credentialId: credential.id,
+        eventType: 'REFRESH_CONFLICT', outcome: 'CONFLICT', createdAt: input.now,
+      });
+    }
     return result;
   } finally {
     keyring.destroy();
