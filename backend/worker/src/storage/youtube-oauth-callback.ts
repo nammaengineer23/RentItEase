@@ -6,9 +6,9 @@ import type { createYoutubeOAuthKeyring } from './youtube-oauth-keyring';
 type Keyring = ReturnType<typeof createYoutubeOAuthKeyring>;
 type SessionRepository = Parameters<typeof consumeYoutubeOAuthCallbackState>[0]['repository'];
 type CredentialRepository = {
-  insertActive(input: {
+  insertActiveWithAudit(input: {
     id: string; ownerId: string; youtubeChannelId: string; channelTitle?: string | null;
-    envelope: { envelopeVersion: 1; keyVersion: string; iv: string; ciphertext: string }; now: string;
+    envelope: { envelopeVersion: 1; keyVersion: string; iv: string; ciphertext: string }; now: string; auditEventId: string;
   }): Promise<boolean>;
 };
 
@@ -82,9 +82,9 @@ export async function completeYoutubeOAuthCallback(input: {
       accountId: credentialId, keyVersion: input.keyring.activeVersion,
       rawKey, refreshToken: token.refreshToken,
     });
-    const saved = await input.credentialRepository.insertActive({
+    const saved = await input.credentialRepository.insertActiveWithAudit({
       id: credentialId, ownerId: consumed.ownerId, youtubeChannelId: channel.channelId,
-      channelTitle: channel.title, envelope, now,
+      channelTitle: channel.title, envelope, now, auditEventId: crypto.randomUUID(),
     });
     if (!saved) throw new Error('YouTube connection could not be stored.');
   } finally {
