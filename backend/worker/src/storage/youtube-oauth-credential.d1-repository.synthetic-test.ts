@@ -65,6 +65,19 @@ export async function runYoutubeOAuthCredentialD1RepositorySyntheticTests(): Pro
   }
 
   preparedSql.length = 0;
+  const keyRotationAuditSaved = await repo.replaceEnvelopeWithRotationAudit({
+    id: 'cred-1', ownerId: 'owner-1', expectedKeyVersion: 'k1',
+    expectedIv: envelope.iv, expectedCiphertext: envelope.ciphertext,
+    nextEnvelope: { envelopeVersion: 1, keyVersion: 'k2', iv: 'EEEEEEEEEEEEEEEE', ciphertext: 'E'.repeat(32) },
+    now, auditEventId: 'audit-key-rotation',
+  });
+  if (!keyRotationAuditSaved || preparedSql.length !== 2 ||
+      !preparedSql[0].includes('UPDATE "YouTubeOAuthCredential"') ||
+      !preparedSql[1].includes("'ROTATED'") || !preparedSql[1].includes('WHERE changes()=1')) {
+    throw new Error('Encryption-key rotation and ROTATED audit must persist atomically.');
+  }
+
+  preparedSql.length = 0;
   const refreshAuditSaved = await repo.markRefreshedWithAudit({
     id: 'cred-1', ownerId: 'owner-1', expectedKeyVersion: 'k1',
     expectedIv: envelope.iv, expectedCiphertext: envelope.ciphertext,
@@ -141,6 +154,7 @@ export async function runYoutubeOAuthCredentialD1RepositorySyntheticTests(): Pro
     disconnectAndBothAuditOutcomesPersistAtomically: true,
     refreshTimestampAndAuditPersistAtomically: true,
     providerRotatedRefreshTokenAndAuditPersistAtomically: true,
+    encryptionKeyRotationAndAuditPersistAtomically: true,
     activeReadIsOwnerScoped: true,
     rotationUsesOldEnvelopeCompareAndSet: true,
     sameKeyRefreshRotationUsesCompareAndSet: true,
