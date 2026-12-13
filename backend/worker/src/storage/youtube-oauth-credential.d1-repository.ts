@@ -130,6 +130,30 @@ export function createYoutubeOAuthCredentialD1Repository(db: YoutubeOAuthCredent
       return oneChange(result);
     },
 
+    /** Re-encrypts a credential under the active key and records ROTATED atomically. */
+    async replaceEnvelopeWithRotationAudit(input: {
+      id: string; ownerId: string; expectedKeyVersion: string; expectedIv: string;
+      expectedCiphertext: string; nextEnvelope: EncryptedYoutubeRefreshToken;
+      now: string; auditEventId: string;
+    }): Promise<boolean> {
+      if (!validId(input.id) || !validId(input.ownerId) || !validId(input.auditEventId) ||
+          !input.expectedKeyVersion || !input.expectedIv || !input.expectedCiphertext ||
+          !validEnvelope(input.nextEnvelope) || !Number.isFinite(Date.parse(input.now))) return false;
+      const update = db.prepare(`UPDATE "YouTubeOAuthCredential"
+        SET "envelopeVersion"=?, "keyVersion"=?, "iv"=?, "ciphertext"=?, "updatedAt"=?
+        WHERE "id"=? AND "ownerId"=? AND "status"='ACTIVE' AND "revokedAt" IS NULL
+          AND "keyVersion"=? AND "iv"=? AND "ciphertext"=?`)
+        .bind(input.nextEnvelope.envelopeVersion, input.nextEnvelope.keyVersion, input.nextEnvelope.iv,
+          input.nextEnvelope.ciphertext, input.now, input.id, input.ownerId,
+          input.expectedKeyVersion, input.expectedIv, input.expectedCiphertext);
+      const audit = db.prepare(`INSERT INTO "YouTubeOAuthAuditEvent"
+        ("id","ownerId","credentialId","eventType","outcome","createdAt")
+        SELECT ?,?,?,'ROTATED','SUCCESS',? WHERE changes()=1`)
+        .bind(input.auditEventId, input.ownerId, input.id, input.now);
+      const results = await db.batch([update, audit]);
+      return results.length === 2 && results.every(oneChange);
+    },
+
     /** Updates refresh timestamp and records success in one D1 transaction. */
     async markRefreshedWithAudit(input: {
       id: string; ownerId: string; expectedKeyVersion: string; expectedIv: string;
