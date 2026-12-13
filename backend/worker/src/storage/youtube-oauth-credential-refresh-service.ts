@@ -96,7 +96,6 @@ export async function refreshStoredYoutubeOAuthCredential(input: {
         auditEventId,
       };
       persisted = false;
-      let lastPersistenceError: unknown;
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
           persisted = await input.repository.replaceEnvelopeWithAudit(persistenceInput);
@@ -104,7 +103,6 @@ export async function refreshStoredYoutubeOAuthCredential(input: {
           // A false result is a compare-and-set conflict, not a transient write error.
           return { status: 'conflict' };
         } catch (error) {
-          lastPersistenceError = error;
           try {
             persisted = await input.repository.confirmEnvelopeWithAudit({
               id: credential.id,
