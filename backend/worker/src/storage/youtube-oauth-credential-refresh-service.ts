@@ -2,6 +2,7 @@ import { decryptYoutubeRefreshToken, encryptYoutubeRefreshToken, type EncryptedY
 import type { StoredYoutubeOAuthCredential } from './youtube-oauth-credential.d1-repository';
 import type { createYoutubeOAuthKeyring } from './youtube-oauth-keyring';
 import type { YoutubeAccessToken } from './youtube-oauth-token';
+import type { YoutubeOAuthRefreshJournalRecord } from './youtube-oauth-refresh-recovery-journal.do';
 
 type Keyring = ReturnType<typeof createYoutubeOAuthKeyring>;
 type CredentialRepository = {
@@ -18,20 +19,22 @@ type CredentialRepository = {
     expectedCiphertext: string; auditEventId: string; eventType: 'REFRESHED';
   }): Promise<boolean>;
 };
+type RefreshJournal = {
+  savePending(record: Omit<YoutubeOAuthRefreshJournalRecord, 'version' | 'status'>): Promise<void>;
+  complete(input: { ownerId: string; credentialId: string; operationId: string }): Promise<void>;
+  markConflict(input: { ownerId: string; credentialId: string; operationId: string }): Promise<void>;
+};
 
 export type YoutubeOAuthRefreshResult =
   | { status: 'refreshed'; accessToken: string; expiresIn: number; tokenType: 'Bearer' }
   | { status: 'conflict' };
 
-/**
- * Refreshes one already owner-scoped credential. The refresh token is decrypted
- * only inside this operation. If Google rotates it, the new token is encrypted
- * under the active key and persisted with envelope CAS before success is returned.
- */
+/** Rotated provider tokens are journaled before D1 persistence and never returned until both stores agree. */
 export async function refreshStoredYoutubeOAuthCredential(input: {
   credential: StoredYoutubeOAuthCredential;
   keyring: Keyring;
   repository: CredentialRepository;
+  journal: RefreshJournal;
   clientId: string;
   clientSecret: string;
   now: string;
@@ -48,100 +51,79 @@ export async function refreshStoredYoutubeOAuthCredential(input: {
   try {
     oldKey = input.keyring.resolve(credential.keyVersion);
     const envelope: EncryptedYoutubeRefreshToken = {
-      envelopeVersion: credential.envelopeVersion,
-      keyVersion: credential.keyVersion,
-      iv: credential.iv,
-      ciphertext: credential.ciphertext,
+      envelopeVersion: credential.envelopeVersion, keyVersion: credential.keyVersion,
+      iv: credential.iv, ciphertext: credential.ciphertext,
     };
     const refreshToken = await decryptYoutubeRefreshToken({
-      accountId: credential.id,
-      rawKey: oldKey,
-      envelope,
+      accountId: credential.id, rawKey: oldKey, envelope,
     });
     const token = await input.refresh({
-      clientId: input.clientId,
-      clientSecret: input.clientSecret,
-      refreshToken,
+      clientId: input.clientId, clientSecret: input.clientSecret, refreshToken,
     });
     if (!token || token.tokenType !== 'Bearer' || !token.accessToken ||
-        token.accessToken.length > 8192 || /[\r\n]/.test(token.accessToken) ||
+        token.accessToken.length > 8192 || /[\\r\\n]/.test(token.accessToken) ||
         !Number.isFinite(token.expiresIn) || token.expiresIn < 60 || token.expiresIn > 86400 ||
         (token.rotatedRefreshToken !== undefined &&
-          (!token.rotatedRefreshToken || token.rotatedRefreshToken.length > 16_384 || /[\r\n]/.test(token.rotatedRefreshToken)))) {
+          (!token.rotatedRefreshToken || token.rotatedRefreshToken.length > 16_384 || /[\\r\\n]/.test(token.rotatedRefreshToken)))) {
       throw new Error('The YouTube OAuth refresh result is invalid.');
     }
 
-    let persisted: boolean;
     if (token.rotatedRefreshToken) {
       activeKey = input.keyring.resolve(input.keyring.activeVersion);
       const nextEnvelope = await encryptYoutubeRefreshToken({
-        accountId: credential.id,
-        keyVersion: input.keyring.activeVersion,
-        rawKey: activeKey,
-        refreshToken: token.rotatedRefreshToken,
+        accountId: credential.id, keyVersion: input.keyring.activeVersion,
+        rawKey: activeKey, refreshToken: token.rotatedRefreshToken,
       });
-      // Google may invalidate the old refresh token as soon as it returns a
-      // replacement. Never call Google again to recover from a D1 write error.
-      // Keep the encrypted replacement in memory, retry only D1, and resolve
-      // ambiguous batch outcomes by checking both the exact envelope and audit ID.
+      const operationId = crypto.randomUUID();
       const auditEventId = crypto.randomUUID();
+      // This independent durable write MUST succeed before attempting the D1 CAS.
+      await input.journal.savePending({
+        ownerId: credential.ownerId, credentialId: credential.id, operationId, auditEventId,
+        expectedEnvelope: envelope, envelope: nextEnvelope,
+        createdAt: input.now, expiresAt: new Date(Date.parse(input.now) + 24 * 60 * 60_000).toISOString(),
+      });
       const persistenceInput = {
-        id: credential.id,
-        ownerId: credential.ownerId,
-        expectedKeyVersion: credential.keyVersion,
-        expectedIv: credential.iv,
-        expectedCiphertext: credential.ciphertext,
-        nextEnvelope,
-        now: input.now,
-        auditEventId,
+        id: credential.id, ownerId: credential.ownerId,
+        expectedKeyVersion: credential.keyVersion, expectedIv: credential.iv,
+        expectedCiphertext: credential.ciphertext, nextEnvelope,
+        now: input.now, auditEventId,
       };
-      persisted = false;
+      let persisted = false;
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
           persisted = await input.repository.replaceEnvelopeWithAudit(persistenceInput);
           if (persisted) break;
-          // A false result is a compare-and-set conflict, not a transient write error.
+          await input.journal.markConflict({
+            ownerId: credential.ownerId, credentialId: credential.id, operationId,
+          });
           return { status: 'conflict' };
         } catch {
           try {
             persisted = await input.repository.confirmEnvelopeWithAudit({
-              id: credential.id,
-              ownerId: credential.ownerId,
-              expectedKeyVersion: nextEnvelope.keyVersion,
-              expectedIv: nextEnvelope.iv,
-              expectedCiphertext: nextEnvelope.ciphertext,
-              auditEventId,
-              eventType: 'REFRESHED',
+              id: credential.id, ownerId: credential.ownerId,
+              expectedKeyVersion: nextEnvelope.keyVersion, expectedIv: nextEnvelope.iv,
+              expectedCiphertext: nextEnvelope.ciphertext, auditEventId, eventType: 'REFRESHED',
             });
             if (persisted) break;
           } catch {
-            // D1 may still be unavailable; retry only the idempotent persistence
-            // operation while this invocation retains the encrypted envelope.
+            // Retain the durable journal and retry only D1; never call Google again here.
           }
         }
       }
-      if (!persisted) {
-        // Do not return the access token or issue another Google refresh request.
-        throw new Error('YouTube refresh token replacement could not be durably confirmed.');
-      }
-    } else {
-      persisted = await input.repository.markRefreshedWithAudit({
-        id: credential.id,
-        ownerId: credential.ownerId,
-        expectedKeyVersion: credential.keyVersion,
-        expectedIv: credential.iv,
-        expectedCiphertext: credential.ciphertext,
-        now: input.now,
-        auditEventId: crypto.randomUUID(),
+      if (!persisted) throw new Error('YouTube refresh token replacement is journaled but D1 confirmation is unavailable.');
+      // A failure here intentionally withholds the access token; next invocation recovers idempotently.
+      await input.journal.complete({
+        ownerId: credential.ownerId, credentialId: credential.id, operationId,
       });
+    } else {
+      const persisted = await input.repository.markRefreshedWithAudit({
+        id: credential.id, ownerId: credential.ownerId,
+        expectedKeyVersion: credential.keyVersion, expectedIv: credential.iv,
+        expectedCiphertext: credential.ciphertext, now: input.now, auditEventId: crypto.randomUUID(),
+      });
+      if (!persisted) return { status: 'conflict' };
     }
-    if (!persisted) return { status: 'conflict' };
-    return {
-      status: 'refreshed',
-      accessToken: token.accessToken,
-      expiresIn: token.expiresIn,
-      tokenType: 'Bearer',
-    };
+    return { status: 'refreshed', accessToken: token.accessToken, expiresIn: token.expiresIn, tokenType: 'Bearer' };
   } finally {
     oldKey?.fill(0);
     activeKey?.fill(0);
