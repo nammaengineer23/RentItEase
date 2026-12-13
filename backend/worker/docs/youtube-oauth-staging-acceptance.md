@@ -83,6 +83,29 @@ secret values.
 - [ ] Confirm Worker logs and analytics do not record query strings or token
       request/response bodies for the OAuth callback.
 
+## Callback response and URL hygiene
+
+The callback currently returns a generic JSON response. Its response headers
+disable caching, suppress referrer propagation, prevent MIME sniffing, and
+disallow framing or active content. The callback implementation does not
+explicitly log its query parameters or token bodies.
+
+These controls do not remove the short-lived Google `code` and OAuth `state`
+from the browser address bar or browser history. They also cannot establish
+what account-level Cloudflare request logs, Logpush destinations, browser
+extensions, or endpoint security software retain. Before real-account
+acceptance:
+
+- [ ] Confirm Cloudflare request logging/Logpush does not retain callback query
+      strings; if it does, exclude or redact the callback query component.
+- [ ] Do not copy, screenshot, share, or attach the callback URL to tickets,
+      chat, analytics, or test evidence.
+- [ ] Use a dedicated staging browser profile and close the callback tab after
+      completion; treat browser-history exposure as a known residual until a
+      clean-URL callback response is implemented and verified.
+- [ ] Verify the callback response includes no-store, no-referrer, CSP,
+      nosniff, and frame-denial headers.
+
 ## Real-account acceptance
 
 Use a dedicated staging Google account and a staging RentItEase OWNER account.
