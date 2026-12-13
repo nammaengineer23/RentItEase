@@ -166,10 +166,10 @@ export function createYoutubeOAuthCredentialD1Repository(db: YoutubeOAuthCredent
         .bind(input.now, input.now, input.id, input.ownerId,
           input.expectedKeyVersion, input.expectedIv, input.expectedCiphertext);
       const remoteAudit = db.prepare(`INSERT INTO "YouTubeOAuthAuditEvent"
-        ("id","ownerId","credentialId","eventType","outcome","createdAt") VALUES (?,?,?,?,?,?)`)
+        ("id","ownerId","credentialId","eventType","outcome","createdAt") SELECT ?,?,?,?,?,? WHERE changes()=1`)
         .bind(input.remoteAudit.id, input.ownerId, input.id, input.remoteAudit.eventType, input.remoteAudit.outcome, input.now);
       const localAudit = db.prepare(`INSERT INTO "YouTubeOAuthAuditEvent"
-        ("id","ownerId","credentialId","eventType","outcome","createdAt") VALUES (?,?,?,'LOCAL_REVOKED','SUCCESS',?)`)
+        ("id","ownerId","credentialId","eventType","outcome","createdAt") SELECT ?,?,?,'LOCAL_REVOKED','SUCCESS',? WHERE changes()=1`)
         .bind(input.localAuditId, input.ownerId, input.id, input.now);
       const results = await db.batch([revoke, remoteAudit, localAudit]);
       return results.length === 3 && results.every(oneChange);
