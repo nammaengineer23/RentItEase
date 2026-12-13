@@ -50,6 +50,7 @@ import { runYoutubeOAuthCredentialVaultSyntheticTests } from './storage/youtube-
 import { runYoutubeOAuthCredentialD1RepositorySyntheticTests } from './storage/youtube-oauth-credential.d1-repository.synthetic-test';
 import { runYoutubeOAuthCredentialD1IntegrationTests } from './storage/youtube-oauth-credential.d1.integration-test';
 import { runYoutubeOAuthCredentialRefreshOrchestrationD1Tests } from './storage/youtube-oauth-credential-refresh-orchestrator.d1.integration-test';
+import { runYoutubeOAuthRefreshJournalDurableObjectTests } from './storage/youtube-oauth-refresh-recovery-journal.do.integration-test';
 import { runYoutubeOAuthRefreshPersistenceRecoveryTests } from './storage/youtube-oauth-credential-refresh-recovery.synthetic-test';
 import { runYoutubeOAuthKeyringSyntheticTests } from './storage/youtube-oauth-keyring.synthetic-test';
 import { runYoutubeOAuthCredentialRotationOrchestrationD1Tests } from './storage/youtube-oauth-credential-rotation-orchestrator.d1.integration-test';
@@ -848,6 +849,17 @@ app.post('/db/youtube-oauth-credential-d1-integration-test', async (context) => 
   }
 });
 
+
+app.post('/db/youtube-oauth-refresh-journal-durable-object-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runYoutubeOAuthRefreshJournalDurableObjectTests(context.env.YOUTUBE_OAUTH_RECOVERY_JOURNAL);
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-oauth-refresh-journal-durable-object', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'youtube-oauth-refresh-journal-durable-object', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
+  }
+});
 
 app.post('/db/youtube-oauth-credential-refresh-orchestration-test', async (context) => {
   if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
