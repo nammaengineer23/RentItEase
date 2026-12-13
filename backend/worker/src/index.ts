@@ -1,3 +1,4 @@
+export { YoutubeOAuthRefreshRecoveryJournal } from './storage/youtube-oauth-refresh-recovery-journal.do';
 import { PrismaD1 } from '@prisma/adapter-d1';
 import { PrismaClient } from './generated/prisma';
 import { Hono } from 'hono';
