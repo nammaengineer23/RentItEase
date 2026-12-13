@@ -1,8 +1,17 @@
+import { createYoutubeOAuthCallbackSecurityHeaders } from './youtube-oauth-callback-security-headers';
 import { startYoutubeOAuthAuthorization } from './youtube-oauth-authorization-session';
 import { completeYoutubeOAuthCallback } from './youtube-oauth-callback';
 import { decryptYoutubeRefreshToken } from './youtube-oauth-credential-vault';
 
 export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<string, boolean>> {
+  const callbackHeaders = new Headers(createYoutubeOAuthCallbackSecurityHeaders());
+  const callbackHeadersPreventCachingAndReferrers =
+    callbackHeaders.get('Cache-Control') === 'no-store' &&
+    callbackHeaders.get('Pragma') === 'no-cache' &&
+    callbackHeaders.get('Referrer-Policy') === 'no-referrer';
+  if (!callbackHeadersPreventCachingAndReferrers) {
+    throw new Error('YouTube OAuth callback security headers are incomplete.');
+  }
   const rawKey = new Uint8Array(32).fill(9);
   const keyring = { activeVersion: 'synthetic-v1', resolve: () => rawKey.slice() } as never;
   type Row = { id: string; ownerId: string; stateHash: string; envelopeVersion: 1; keyVersion: string; iv: string; ciphertext: string; expiresAt: string; consumedAt: string | null };
@@ -70,6 +79,7 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
   });
   rawKey.fill(0);
   const checks = {
+    callbackHeadersPreventCachingAndReferrers,
     consumesStateBeforeExternalExchange: exchangeCalled,
     derivesOwnerOnlyFromStoredSession: savedOwnerIsSessionOwner,
     verifiesChannelBeforePersistence: insert?.youtubeChannelId === 'UC1234567890123456789012',
