@@ -1318,6 +1318,16 @@ jobs:
           grep -q '"otherOwnerCannotRefreshOrCallProvider":true' /tmp/youtube-oauth-credential-refresh-orchestration.json
           grep -q '"ownerRefreshPersistsTimestampAndReturnsAccessToken":true' /tmp/youtube-oauth-credential-refresh-orchestration.json
           grep -q '"googleRotatedRefreshTokenPersistedEncrypted":true' /tmp/youtube-oauth-credential-refresh-orchestration.json
+          grep -q '"pendingJournalRecoveredBeforeNextProviderCall":true' /tmp/youtube-oauth-credential-refresh-orchestration.json
+          journal_do_status=$(curl --silent --show-error --output /tmp/youtube-oauth-refresh-journal-do.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-refresh-journal-durable-object-test)
+          cat /tmp/youtube-oauth-refresh-journal-do.json
+          test "$journal_do_status" = "200"
+          grep -q '"status":"ok"' /tmp/youtube-oauth-refresh-journal-do.json
+          grep -q '"realDurableObjectPersistsPendingRecord":true' /tmp/youtube-oauth-refresh-journal-do.json
+          grep -q '"ownerIsolationHidesPendingRecord":true' /tmp/youtube-oauth-refresh-journal-do.json
+          grep -q '"unresolvedOperationBlocksReplacement":true' /tmp/youtube-oauth-refresh-journal-do.json
+          grep -q '"completedOperationIsRemoved":true' /tmp/youtube-oauth-refresh-journal-do.json
+          grep -q '"realDurableObjectRejectsMalformedEncryptedEnvelope":true' /tmp/youtube-oauth-refresh-journal-do.json
           grep -q '"concurrentEnvelopeChangeDiscardsAccessToken":true' /tmp/youtube-oauth-credential-refresh-orchestration.json
           grep -q '"concurrentEnvelopeRemainsStored":true' /tmp/youtube-oauth-credential-refresh-orchestration.json
           grep -q '"lifecycleRefreshAndConflictAreAudited":true' /tmp/youtube-oauth-credential-refresh-orchestration.json
@@ -1535,6 +1545,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-d1-integration-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-rotation-orchestration-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-refresh-orchestration-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-refresh-journal-durable-object-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-revocation-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-remote-revocation-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-credential-disconnect-test)" = "404"
