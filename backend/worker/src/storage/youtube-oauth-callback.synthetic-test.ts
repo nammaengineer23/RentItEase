@@ -17,9 +17,10 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
     callbackHeaders.get('Pragma') === 'no-cache' &&
     callbackHeaders.get('Referrer-Policy') === 'no-referrer';
   const callbackHeadersPreventContentEmbeddingAndSniffing =
-    callbackHeaders.get('Content-Security-Policy') === `default-src 'none'; script-src 'nonce-${callbackNonce}'; base-uri 'none'; frame-ancestors 'none'` &&
+    callbackHeaders.get('Content-Security-Policy') === `default-src 'none'; script-src 'nonce-${callbackNonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` &&
     callbackHeaders.get('X-Content-Type-Options') === 'nosniff' &&
-    callbackHeaders.get('X-Frame-Options') === 'DENY';
+    callbackHeaders.get('X-Frame-Options') === 'DENY' &&
+    callbackHeaders.get('X-Robots-Tag') === 'noindex, nofollow, noarchive';
   if (!callbackHeadersPreventCachingAndReferrers || !callbackHeadersPreventContentEmbeddingAndSniffing ||
       !callbackPageScrubsBrowserUrl || !callbackPageDoesNotRenderProviderSecrets) {
     throw new Error('YouTube OAuth callback security headers are incomplete.');
