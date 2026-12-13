@@ -474,11 +474,6 @@ app.use('/oauth/youtube/callback', createAuthRateLimitMiddleware(
 ));
 
 app.get('/oauth/youtube/callback', async (context) => {
-  // The callback URL contains a short-lived authorization code and state.
-  // Prevent shared/browser caches and downstream referrers from retaining it.
-  context.header('Cache-Control', 'no-store');
-  context.header('Pragma', 'no-cache');
-  context.header('Referrer-Policy', 'no-referrer');
   for (const [name, value] of Object.entries(createYoutubeOAuthCallbackSecurityHeaders())) {
     context.header(name, value);
   }
