@@ -6,7 +6,7 @@ const MAX_RECORD_BYTES = 48_000;
 const MAX_ID_LENGTH = 256;
 
 type JournalStatus = 'PENDING' | 'COMPLETED' | 'INVALIDATED' | 'CONFLICTED' | 'EXPIRED_NEEDS_REAUTH';
-type CredentialOperationLock = { ownerId: string; credentialId: string; operationId: string; operation: 'REFRESH' | 'KEY_ROTATION'; acquiredAt: string };
+type CredentialOperationLock = { ownerId: string; credentialId: string; operationId: string; operation: 'REFRESH' | 'KEY_ROTATION'; phase: 'ACQUIRED' | 'SAFE_TO_RELEASE'; acquiredAt: string };
 
 export type YoutubeOAuthRefreshJournalRecord = {
   version: 1;
@@ -111,7 +111,7 @@ export class YoutubeOAuthRefreshRecoveryJournal {
       if (!validId(ownerId) || !validId(credentialId)) return response(400, { error: 'invalid_request' });
       const lock = await this.state.storage.get<CredentialOperationLock>(OPERATION_LOCK_KEY);
       if (!lock || lock.ownerId !== ownerId || lock.credentialId !== credentialId) return response(404, { status: 'unlocked' });
-      return response(200, { operation: lock.operation, operationId: lock.operationId, acquiredAt: lock.acquiredAt });
+      return response(200, { operation: lock.operation, operationId: lock.operationId, phase: lock.phase, acquiredAt: lock.acquiredAt });
     }
     if (request.method !== 'POST') return response(405, { error: 'method_not_allowed' });
     let body: unknown;
@@ -126,7 +126,7 @@ export class YoutubeOAuthRefreshRecoveryJournal {
     const input = body as Record<string, unknown>;
     const action = new URL(request.url).pathname;
 
-    if (action === '/operation-lock/acquire' || action === '/operation-lock/release') {
+    if (action === '/operation-lock/acquire' || action === '/operation-lock/release' || action === '/operation-lock/safe-to-release') {
       const ownerId = input.ownerId;
       const credentialId = input.credentialId;
       const operationId = input.operationId;
@@ -144,13 +144,20 @@ export class YoutubeOAuthRefreshRecoveryJournal {
           }
           return response(409, { error: 'credential_operation_locked' });
         }
-        const lock: CredentialOperationLock = { ownerId, credentialId, operationId, operation, acquiredAt: new Date().toISOString() };
+        const lock: CredentialOperationLock = { ownerId, credentialId, operationId, operation, phase: 'ACQUIRED', acquiredAt: new Date().toISOString() };
         await this.state.storage.put(OPERATION_LOCK_KEY, lock);
         return response(201, { status: 'acquired' });
       }
       const current = await this.state.storage.get<CredentialOperationLock>(OPERATION_LOCK_KEY);
       if (!current || current.ownerId !== ownerId || current.credentialId !== credentialId ||
           current.operationId !== operationId) return response(409, { error: 'lock_owner_mismatch' });
+      if (action.endsWith('/safe-to-release')) {
+        await this.state.storage.put(OPERATION_LOCK_KEY, { ...current, phase: 'SAFE_TO_RELEASE' });
+        return response(200, { status: 'safe_to_release' });
+      }
+      if (current.phase !== 'SAFE_TO_RELEASE') {
+        return response(409, { error: 'operation_not_safe_to_release' });
+      }
       await this.state.storage.delete(OPERATION_LOCK_KEY);
       return response(200, { status: 'released' });
     }
