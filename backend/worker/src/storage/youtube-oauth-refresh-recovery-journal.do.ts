@@ -6,7 +6,7 @@ const MAX_RECORD_BYTES = 48_000;
 const MAX_ID_LENGTH = 256;
 
 type JournalStatus = 'PENDING' | 'COMPLETED' | 'INVALIDATED' | 'CONFLICTED' | 'EXPIRED_NEEDS_REAUTH';
-type CredentialOperationLock = { ownerId: string; credentialId: string; operationId: string; operation: 'REFRESH' | 'KEY_ROTATION'; phase: 'ACQUIRED' | 'SAFE_TO_RELEASE'; acquiredAt: string };
+type CredentialOperationLock = { ownerId: string; credentialId: string; operationId: string; operation: 'REFRESH' | 'KEY_ROTATION'; phase: 'ACQUIRED' | 'RECOVERY_ONLY' | 'SAFE_TO_RELEASE'; acquiredAt: string };
 
 export type YoutubeOAuthRefreshJournalRecord = {
   version: 1;
@@ -54,7 +54,7 @@ function validateOperationLock(value: unknown): value is CredentialOperationLock
   return validId(lock.ownerId) && validId(lock.credentialId) &&
     validId(lock.operationId) &&
     (lock.operation === 'REFRESH' || lock.operation === 'KEY_ROTATION') &&
-    (lock.phase === 'ACQUIRED' || lock.phase === 'SAFE_TO_RELEASE') &&
+    (lock.phase === 'ACQUIRED' || lock.phase === 'RECOVERY_ONLY' || lock.phase === 'SAFE_TO_RELEASE') &&
     validTimestamp(lock.acquiredAt);
 }
 function validateRecord(value: unknown): value is YoutubeOAuthRefreshJournalRecord {
@@ -137,7 +137,7 @@ export class YoutubeOAuthRefreshRecoveryJournal {
     const input = body as Record<string, unknown>;
     const action = new URL(request.url).pathname;
 
-    if (action === '/operation-lock/acquire' || action === '/operation-lock/release' || action === '/operation-lock/safe-to-release') {
+    if (action === '/operation-lock/acquire' || action === '/operation-lock/release' || action === '/operation-lock/safe-to-release' || action === '/operation-lock/recovery-only') {
       const ownerId = input.ownerId;
       const credentialId = input.credentialId;
       const operationId = input.operationId;
@@ -186,6 +186,21 @@ export class YoutubeOAuthRefreshRecoveryJournal {
       }
       if (!current || current.ownerId !== ownerId || current.credentialId !== credentialId ||
           current.operationId !== operationId) return response(409, { error: 'lock_owner_mismatch' });
+      if (action.endsWith('/recovery-only')) {
+        if (current.operation !== 'REFRESH') return response(409, { error: 'recovery_requires_refresh_lock' });
+        if (current.phase === 'SAFE_TO_RELEASE') return response(409, { error: 'operation_already_safe_to_release' });
+        const pending = await this.state.storage.get<unknown>(JOURNAL_KEY);
+        if (pending === undefined) return response(409, { error: 'pending_refresh_journal_required' });
+        if (!validateRecord(pending)) return response(500, { error: 'journal_corrupt' });
+        if (pending.ownerId !== ownerId || pending.credentialId !== credentialId ||
+            pending.operationId !== operationId) return response(409, { error: 'journal_operation_mismatch' });
+        if (pending.status !== 'PENDING') return response(409, { error: 'journal_not_recoverable' });
+        // This phase is a durable instruction to perform D1/journal recovery only.
+        // It must never be interpreted as permission to call Google's refresh endpoint.
+        if (current.phase === 'RECOVERY_ONLY') return response(200, { status: 'already_recovery_only' });
+        await this.state.storage.put(OPERATION_LOCK_KEY, { ...current, phase: 'RECOVERY_ONLY' });
+        return response(200, { status: 'recovery_only' });
+      }
       if (action.endsWith('/safe-to-release')) {
         // Never permit a caller to release the serialization lock while an
         // unresolved provider-rotation journal still holds the only durable
