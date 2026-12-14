@@ -115,14 +115,26 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     ...lockInput, operationId: 'rotation-after-restart', operation: 'KEY_ROTATION',
   }));
   assert(competingAfterRestart.status === 409, 'Restarted Durable Object allowed a competing operation.');
+  const unresolvedForLock = await journal.fetch(request('/pending', {
+    ...record, operationId: 'refresh-op-1', auditEventId: 'refresh-lock-audit',
+  }));
+  assert(unresolvedForLock.status === 201, 'Could not seed unresolved provider journal under the lock.');
   const prematureRelease = await journal.fetch(request('/operation-lock/release', {
     ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-op-1',
   }));
   assert(prematureRelease.status === 409, 'An in-flight credential operation lock was released prematurely.');
+  const blockedSafeRelease = await journal.fetch(request('/operation-lock/safe-to-release', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-op-1',
+  }));
+  assert(blockedSafeRelease.status === 409, 'Operation lock entered safe phase while a refresh journal remained unresolved.');
+  const clearJournal = await journal.fetch(request('/invalidate', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-op-1',
+  }));
+  assert(clearJournal.status === 200, 'Could not clear journal after synthetic disconnect/reconciliation.');
   const safeToRelease = await journal.fetch(request('/operation-lock/safe-to-release', {
     ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-op-1',
   }));
-  assert(safeToRelease.status === 200, 'Matching operation could not enter the explicit safe-to-release phase.');
+  assert(safeToRelease.status === 200, 'Matching operation could not enter safe-to-release phase after journal resolution.');
   const released = await journal.fetch(request('/operation-lock/release', {
     ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-op-1',
   }));
@@ -139,6 +151,7 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     lockPersistsUntilExplicitRelease: true,
     refusesReleaseBeforeSafePhase: true,
     requiresExplicitSafeReleaseTransition: true,
+    blocksReleaseWhileRefreshJournalUnresolved: true,
     lockSurvivesDurableObjectInstanceRestart: true,
     bindsExactOriginalCredentialSnapshot: true,
     rejectsMalformedOriginalCredentialSnapshot: true,
