@@ -5,7 +5,7 @@ const OPERATION_LOCK_KEY = 'youtube-oauth-credential-operation-lock:v1';
 const MAX_RECORD_BYTES = 48_000;
 const MAX_ID_LENGTH = 256;
 
-type JournalStatus = 'PENDING' | 'COMPLETED' | 'INVALIDATED' | 'CONFLICTED';
+type JournalStatus = 'PENDING' | 'COMPLETED' | 'INVALIDATED' | 'CONFLICTED' | 'EXPIRED_NEEDS_REAUTH';
 type CredentialOperationLock = { ownerId: string; credentialId: string; operationId: string; operation: 'REFRESH' | 'KEY_ROTATION'; acquiredAt: string };
 
 export type YoutubeOAuthRefreshJournalRecord = {
@@ -93,9 +93,10 @@ export class YoutubeOAuthRefreshRecoveryJournal {
       const record = await this.state.storage.get<unknown>(JOURNAL_KEY);
       if (record === undefined) return response(404, { status: 'empty' });
       if (!validateRecord(record)) return response(500, { error: 'journal_corrupt' });
-      if (Date.parse(record.expiresAt) <= Date.now()) {
-        await this.state.storage.delete(JOURNAL_KEY);
-        return response(404, { status: 'expired' });
+      if (Date.parse(record.expiresAt) <= Date.now() && record.status === 'PENDING') {
+        const expired = { ...record, status: 'EXPIRED_NEEDS_REAUTH' as const };
+        await this.state.storage.put(JOURNAL_KEY, expired);
+        return response(200, { record: expired, status: 'expired_needs_reauth' });
       }
       if (record.ownerId !== ownerId || record.credentialId !== credentialId) {
         return response(404, { error: 'not_found' });
@@ -190,8 +191,10 @@ export class YoutubeOAuthRefreshRecoveryJournal {
       if (current.ownerId !== ownerId || current.credentialId !== credentialId ||
           current.operationId !== operationId) return response(404, { error: 'not_found' });
       if (Date.parse(current.expiresAt) <= Date.now()) {
-        await this.state.storage.delete(JOURNAL_KEY);
-        return response(404, { status: 'expired' });
+        if (current.status === 'PENDING') {
+          await this.state.storage.put(JOURNAL_KEY, { ...current, status: 'EXPIRED_NEEDS_REAUTH' });
+        }
+        return response(409, { error: 'journal_expired_needs_reauth' });
       }
       if (action === '/complete' || action === '/invalidate') {
         await this.state.storage.delete(JOURNAL_KEY);
