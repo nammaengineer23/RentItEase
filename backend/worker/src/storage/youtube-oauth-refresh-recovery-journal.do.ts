@@ -56,7 +56,7 @@ function validateRecord(value: unknown): value is YoutubeOAuthRefreshJournalReco
       !validId(record.auditEventId) || !validEnvelope(record.expectedEnvelope) ||
       !validEnvelope(record.envelope) ||
       !validTimestamp(record.createdAt) || !validTimestamp(record.expiresAt) ||
-      !['PENDING', 'COMPLETED', 'INVALIDATED', 'CONFLICTED'].includes(String(record.status))) {
+      !['PENDING', 'COMPLETED', 'INVALIDATED', 'CONFLICTED', 'EXPIRED_NEEDS_REAUTH'].includes(String(record.status))) {
     return false;
   }
   return new TextEncoder().encode(JSON.stringify(value)).byteLength <= MAX_RECORD_BYTES;
@@ -93,13 +93,13 @@ export class YoutubeOAuthRefreshRecoveryJournal {
       const record = await this.state.storage.get<unknown>(JOURNAL_KEY);
       if (record === undefined) return response(404, { status: 'empty' });
       if (!validateRecord(record)) return response(500, { error: 'journal_corrupt' });
+      if (record.ownerId !== ownerId || record.credentialId !== credentialId) {
+        return response(404, { error: 'not_found' });
+      }
       if (Date.parse(record.expiresAt) <= Date.now() && record.status === 'PENDING') {
         const expired = { ...record, status: 'EXPIRED_NEEDS_REAUTH' as const };
         await this.state.storage.put(JOURNAL_KEY, expired);
         return response(200, { record: expired, status: 'expired_needs_reauth' });
-      }
-      if (record.ownerId !== ownerId || record.credentialId !== credentialId) {
-        return response(404, { error: 'not_found' });
       }
       return response(200, { record });
     }
