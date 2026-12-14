@@ -135,6 +135,8 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-op-1',
   }));
   assert(safeToRelease.status === 200, 'Matching operation could not enter safe-to-release phase after journal resolution.');
+  const reopenedSafeLock = await journal.fetch(request('/operation-lock/acquire', lockInput));
+  assert(reopenedSafeLock.status === 409, 'A completed operation reacquired its lock after entering the safe-to-release phase.');
   const released = await journal.fetch(request('/operation-lock/release', {
     ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-op-1',
   }));
