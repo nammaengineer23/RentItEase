@@ -76,6 +76,15 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
   }));
   assert(expiredComplete.status === 409, 'Expired journal was incorrectly cleared by completion.');
   assert(storage.values.has('youtube-oauth-refresh-pending:v1'), 'Expired encrypted refresh envelope was lost.');
+  const expiredOverwrite = await journal.fetch(request('/pending', {
+    ...expiredRecord, operationId: 'replacement-operation', auditEventId: 'replacement-audit',
+  }));
+  assert(expiredOverwrite.status === 409, 'A new operation overwrote an expired unresolved refresh envelope.');
+  const expiredInvalidated = await journal.fetch(request('/invalidate', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'expired-operation',
+  }));
+  assert(expiredInvalidated.status === 200, 'Explicit disconnect invalidation could not clear an expired journal.');
+  assert(!storage.values.has('youtube-oauth-refresh-pending:v1'), 'Explicitly invalidated expired journal was retained.');
 
   const lockInput = { ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-op-1', operation: 'REFRESH' };
   const acquired = await journal.fetch(request('/operation-lock/acquire', lockInput));
@@ -119,6 +128,8 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     rejectsMalformedOriginalCredentialSnapshot: true,
     usesFutureExpiryIndependentOfWallClock: true,
     retainsExpiredEnvelopeForControlledReauthorization: true,
+    expiredJournalBlocksOverwrite: true,
+    explicitDisconnectCanInvalidateExpiredJournal: true,
     idempotentPendingWrite: true,
     ownerScopedRead: true,
     rejectsConcurrentPendingOperation: true,
