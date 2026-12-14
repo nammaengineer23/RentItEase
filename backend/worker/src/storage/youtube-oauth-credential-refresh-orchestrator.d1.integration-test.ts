@@ -131,18 +131,29 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
     if (!lastCompletedJournal) throw new Error('Synthetic rotation journal was not completed.');
     pendingJournals.set(credentialId, lastCompletedJournal);
     const callsBeforeRecovery = providerCalls;
-    const recoveredThenRefreshed = await refreshOwnerYoutubeOAuthCredential({
+    const recoveryOnly = await refreshOwnerYoutubeOAuthCredential({
       db, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active',
       journal,
       clientId: 'synthetic-client', clientSecret: 'synthetic-secret', now: later,
       refresh: async () => {
-        if (pendingJournals.has(credentialId)) throw new Error('Provider was called before pending journal recovery completed.');
+        providerCalls++;
+        throw new Error('Provider must not be called during a journal recovery invocation.');
+      },
+    });
+    checks.pendingJournalRecoveryStopsBeforeProviderCall =
+      recoveryOnly.status === 'recovered' && providerCalls === callsBeforeRecovery && !pendingJournals.has(credentialId);
+
+    const nextInvocation = await refreshOwnerYoutubeOAuthCredential({
+      db, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active',
+      journal,
+      clientId: 'synthetic-client', clientSecret: 'synthetic-secret', now: later,
+      refresh: async () => {
         providerCalls++;
         return { accessToken: 'synthetic-after-recovery-access-token', expiresIn: 3600, tokenType: 'Bearer' as const };
       },
     });
-    checks.pendingJournalRecoveredBeforeNextProviderCall =
-      recoveredThenRefreshed.status === 'refreshed' && providerCalls === callsBeforeRecovery + 1 && !pendingJournals.has(credentialId);
+    checks.nextInvocationCanRefreshAfterRecovery =
+      nextInvocation.status === 'refreshed' && providerCalls === callsBeforeRecovery + 1 && !pendingJournals.has(credentialId);
 
     stage = 'prepare concurrent envelope';
     const conflictEnvelope = await encryptYoutubeRefreshToken({
