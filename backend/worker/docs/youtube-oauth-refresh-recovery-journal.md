@@ -87,10 +87,12 @@ closed, must not return the access token, and must not blindly repeat refresh.
 ## Expiry and cleanup
 
 A fixed short TTL must not silently delete an unresolved replacement token:
-that could destroy the only usable refresh token. The record should carry an
-expiry/deadline for monitoring and recovery policy, but expiry transitions to
-an explicit `EXPIRED_NEEDS_REAUTH` or operator-recovery state; it does not
-erase ciphertext automatically.
+that could destroy the only usable refresh token. The record carries an
+expiry/deadline for monitoring and recovery policy. Expiry transitions a
+pending record to `EXPIRED_NEEDS_REAUTH`; the encrypted envelope remains
+stored, remains visible only to the credential-scoped recovery path, blocks new
+refresh/key-rotation journal writes, and cannot be completed as an ordinary
+recovery. It is retained for controlled reauthorization or operator recovery.
 
 Cleanup is allowed only after one of these conditions is verified:
 - D1 contains the exact journal envelope and matching audit event; or
@@ -127,7 +129,7 @@ current Durable Objects platform behavior during staging acceptance.
       access token.
 - [ ] Verify ambiguous D1 commit is confirmed by exact envelope plus audit ID.
 - [ ] Verify owner mismatch, credential mismatch, replay, stale operation,
-      conflicting pending operation and expired record handling.
+      conflicting pending operation and expired record retention without data loss.
 - [ ] Verify revoke/disconnect invalidates any pending journal record safely.
 - [ ] Verify key rotation can decrypt retained journal records and cleanup
       does not remove unresolved records.
