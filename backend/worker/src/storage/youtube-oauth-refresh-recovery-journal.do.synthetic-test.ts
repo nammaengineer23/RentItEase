@@ -152,6 +152,19 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
   const unlocked = await journal.fetch(request('/operation-lock'));
   assert(unlocked.status === 404, 'Released credential lock remains active.');
 
+  const corruptLockStorage = new MemoryStorage();
+  corruptLockStorage.values.set('youtube-oauth-credential-operation-lock:v1', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'corrupt-op',
+    operation: 'UNRECOGNIZED', phase: 'ACQUIRED', acquiredAt: 'not-a-timestamp',
+  });
+  const corruptLockJournal = new YoutubeOAuthRefreshRecoveryJournal({ storage: corruptLockStorage });
+  const corruptLockRead = await corruptLockJournal.fetch(request('/operation-lock'));
+  assert(corruptLockRead.status === 500, 'Malformed persisted operation lock was treated as unlocked.');
+  const corruptLockAcquire = await corruptLockJournal.fetch(request('/operation-lock/acquire', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'new-op', operation: 'REFRESH',
+  }));
+  assert(corruptLockAcquire.status === 500, 'Malformed persisted operation lock was overwritten by a new operation.');
+
   return {
     storesEncryptedEnvelopeOnly: true,
     serializesCredentialOperations: true,
@@ -159,6 +172,7 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     blocksRefreshAndKeyRotationOverlap: true,
     preventsForeignOperationRelease: true,
     lockPersistsUntilExplicitRelease: true,
+    rejectsCorruptPersistedOperationLock: true,
     refusesReleaseBeforeSafePhase: true,
     requiresExplicitSafeReleaseTransition: true,
     blocksReleaseWhileRefreshJournalUnresolved: true,
