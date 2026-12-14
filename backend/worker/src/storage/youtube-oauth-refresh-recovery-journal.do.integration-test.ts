@@ -25,6 +25,19 @@ export async function runYoutubeOAuthRefreshJournalDurableObjectTests(
   };
   const checks: Record<string, boolean> = {};
   try {
+    checks.operationLockStartsUnlocked =
+      await client.getOperationLock({ ownerId, credentialId }) === null;
+    await client.acquireOperation({ ownerId, credentialId, operationId, operation: 'REFRESH' });
+    const acquiredLock = await client.getOperationLock({ ownerId, credentialId });
+    checks.operationLockClientReadsValidLock = acquiredLock?.operation === 'REFRESH' &&
+      acquiredLock.operationId === operationId && acquiredLock.phase === 'ACQUIRED' &&
+      Number.isFinite(Date.parse(acquiredLock.acquiredAt));
+    checks.operationLockClientHidesOtherOwner =
+      await client.getOperationLock({ ownerId: otherOwnerId, credentialId }) === null;
+    await client.markOperationSafeToRelease({ ownerId, credentialId, operationId });
+    await client.releaseOperation({ ownerId, credentialId, operationId });
+    checks.operationLockClientReadsReleasedLockAsUnlocked =
+      await client.getOperationLock({ ownerId, credentialId }) === null;
     await client.savePending(record);
     const pending = await client.getPending({ ownerId, credentialId });
     checks.realDurableObjectPersistsPendingRecord = pending?.operationId === operationId &&
