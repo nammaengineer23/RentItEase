@@ -59,6 +59,24 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
   const empty = await journal.fetch(request('/pending'));
   assert(empty.status === 404, 'Completed journal payload was not removed.');
 
+  const expiredRecord = {
+    ...record,
+    operationId: 'expired-operation',
+    auditEventId: 'expired-audit',
+    expiresAt: new Date(Date.now() - 60_000).toISOString(),
+  };
+  const expiredSaved = await journal.fetch(request('/pending', expiredRecord));
+  assert(expiredSaved.status === 201, 'Expired-record fixture was not saved.');
+  const expiredRead = await journal.fetch(request('/pending'));
+  assert(expiredRead.status === 200, 'Expired journal payload was deleted instead of retained for recovery.');
+  const expiredBody = await expiredRead.json() as { record?: { status?: string } };
+  assert(expiredBody.record?.status === 'EXPIRED_NEEDS_REAUTH', 'Expired journal did not enter the explicit reauthorization state.');
+  const expiredComplete = await journal.fetch(request('/complete', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'expired-operation',
+  }));
+  assert(expiredComplete.status === 409, 'Expired journal was incorrectly cleared by completion.');
+  assert(storage.values.has('youtube-oauth-refresh-pending:v1'), 'Expired encrypted refresh envelope was lost.');
+
   const lockInput = { ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-op-1', operation: 'REFRESH' };
   const acquired = await journal.fetch(request('/operation-lock/acquire', lockInput));
   assert(acquired.status === 201, 'Credential operation lock was not acquired.');
@@ -100,6 +118,7 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     bindsExactOriginalCredentialSnapshot: true,
     rejectsMalformedOriginalCredentialSnapshot: true,
     usesFutureExpiryIndependentOfWallClock: true,
+    retainsExpiredEnvelopeForControlledReauthorization: true,
     idempotentPendingWrite: true,
     ownerScopedRead: true,
     rejectsConcurrentPendingOperation: true,
