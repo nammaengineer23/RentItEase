@@ -42,6 +42,10 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
 
   const saved = await journal.fetch(request('/pending', record));
   assert(saved.status === 201, 'Pending encrypted envelope was not saved.');
+  const lockBlockedByJournal = await journal.fetch(request('/operation-lock/acquire', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'new-operation', operation: 'REFRESH',
+  }));
+  assert(lockBlockedByJournal.status === 409, 'A new operation lock was acquired while refresh recovery remained unresolved.');
   const duplicate = await journal.fetch(request('/pending', record));
   assert(duplicate.status === 200, 'Identical pending operation was not idempotent.');
   const read = await journal.fetch(request('/pending'));
@@ -173,6 +177,7 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     preventsForeignOperationRelease: true,
     lockPersistsUntilExplicitRelease: true,
     rejectsCorruptPersistedOperationLock: true,
+    unresolvedJournalBlocksNewOperationLock: true,
     refusesReleaseBeforeSafePhase: true,
     requiresExplicitSafeReleaseTransition: true,
     blocksReleaseWhileRefreshJournalUnresolved: true,
