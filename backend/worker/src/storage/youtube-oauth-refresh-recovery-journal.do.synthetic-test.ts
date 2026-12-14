@@ -71,6 +71,12 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
   assert(expiredRead.status === 200, 'Expired journal payload was deleted instead of retained for recovery.');
   const expiredBody = await expiredRead.json() as { record?: { status?: string } };
   assert(expiredBody.record?.status === 'EXPIRED_NEEDS_REAUTH', 'Expired journal did not enter the explicit reauthorization state.');
+  const expiredWrongOwner = await journal.fetch(new Request('https://journal.internal/pending', {
+    headers: { 'X-REI-Owner-Id': 'other-owner', 'X-REI-Credential-Id': 'credential-1' },
+  }));
+  assert(expiredWrongOwner.status === 404, 'Expired journal state leaked across owners.');
+  const expiredReadAgain = await journal.fetch(request('/pending'));
+  assert(expiredReadAgain.status === 200, 'Retained expired journal could not be read after state transition.');
   const expiredComplete = await journal.fetch(request('/complete', {
     ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'expired-operation',
   }));
@@ -128,6 +134,7 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     rejectsMalformedOriginalCredentialSnapshot: true,
     usesFutureExpiryIndependentOfWallClock: true,
     retainsExpiredEnvelopeForControlledReauthorization: true,
+    expiredJournalRemainsOwnerScoped: true,
     expiredJournalBlocksOverwrite: true,
     explicitDisconnectCanInvalidateExpiredJournal: true,
     idempotentPendingWrite: true,
