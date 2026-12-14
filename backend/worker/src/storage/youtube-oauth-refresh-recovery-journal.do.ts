@@ -162,6 +162,20 @@ export class YoutubeOAuthRefreshRecoveryJournal {
           }
           return response(409, { error: 'credential_operation_locked' });
         }
+        // A durable unresolved refresh journal is itself a serialization barrier.
+        // This also protects the credential if the lock record was lost or corrupted
+        // after Google rotated the provider token.
+        const pending = await this.state.storage.get<unknown>(JOURNAL_KEY);
+        if (pending !== undefined) {
+          if (!validateRecord(pending)) return response(500, { error: 'journal_corrupt' });
+          if (pending.ownerId !== ownerId || pending.credentialId !== credentialId) {
+            return response(409, { error: 'journal_identity_conflict' });
+          }
+          if (pending.status === 'PENDING' || pending.status === 'CONFLICTED' ||
+              pending.status === 'EXPIRED_NEEDS_REAUTH') {
+            return response(409, { error: 'unresolved_refresh_journal' });
+          }
+        }
         const lock: CredentialOperationLock = { ownerId, credentialId, operationId, operation, phase: 'ACQUIRED', acquiredAt: new Date().toISOString() };
         await this.state.storage.put(OPERATION_LOCK_KEY, lock);
         return response(201, { status: 'acquired' });
