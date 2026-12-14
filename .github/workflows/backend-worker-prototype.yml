@@ -1322,7 +1322,7 @@ jobs:
           grep -q '"otherOwnerCannotRefreshOrCallProvider":true' /tmp/youtube-oauth-credential-refresh-orchestration.json
           grep -q '"ownerRefreshPersistsTimestampAndReturnsAccessToken":true' /tmp/youtube-oauth-credential-refresh-orchestration.json
           grep -q '"googleRotatedRefreshTokenPersistedEncrypted":true' /tmp/youtube-oauth-credential-refresh-orchestration.json
-          grep -q '"pendingJournalRecoveredBeforeNextProviderCall":true' /tmp/youtube-oauth-credential-refresh-orchestration.json
+          grep -q '"pendingJournalRecoveryStopsBeforeProviderCall":true' /tmp/youtube-oauth-credential-refresh-orchestration.json
           journal_do_status=$(curl --silent --show-error --output /tmp/youtube-oauth-refresh-journal-do.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-refresh-journal-durable-object-test)
           cat /tmp/youtube-oauth-refresh-journal-do.json
           test "$journal_do_status" = "200"
