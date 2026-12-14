@@ -35,6 +35,8 @@ export async function refreshStoredYoutubeOAuthCredential(input: {
   keyring: Keyring;
   repository: CredentialRepository;
   journal: RefreshJournal;
+  /** Shared with the orchestrator lock so recovery can prove operation ownership. */
+  operationId?: string;
   clientId: string;
   clientSecret: string;
   now: string;
@@ -74,7 +76,7 @@ export async function refreshStoredYoutubeOAuthCredential(input: {
         accountId: credential.id, keyVersion: input.keyring.activeVersion,
         rawKey: activeKey, refreshToken: token.rotatedRefreshToken,
       });
-      const operationId = crypto.randomUUID();
+      const operationId = input.operationId ?? crypto.randomUUID();
       const auditEventId = crypto.randomUUID();
       // This independent durable write MUST succeed before attempting the D1 CAS.
       await input.journal.savePending({
