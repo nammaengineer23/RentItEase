@@ -107,6 +107,14 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
   assert(wrongRelease.status === 409, 'A different operation released the credential lock.');
   const lockRead = await journal.fetch(request('/operation-lock'));
   assert(lockRead.status === 200, 'Durable operation lock was not retained.');
+  const foreignLockRead = await journal.fetch(new Request('https://journal.internal/operation-lock', {
+    headers: { 'X-REI-Owner-Id': 'other-owner', 'X-REI-Credential-Id': 'credential-1' },
+  }));
+  assert(foreignLockRead.status === 404, 'Operation lock state leaked across owners.');
+  const foreignCredentialLockRead = await journal.fetch(new Request('https://journal.internal/operation-lock', {
+    headers: { 'X-REI-Owner-Id': 'owner-1', 'X-REI-Credential-Id': 'other-credential' },
+  }));
+  assert(foreignCredentialLockRead.status === 404, 'Operation lock state leaked across credentials.');
   // A fresh Durable Object instance over the same persistent storage models an isolate restart.
   const restartedJournal = new YoutubeOAuthRefreshRecoveryJournal({ storage });
   const lockAfterRestart = await restartedJournal.fetch(request('/operation-lock'));
