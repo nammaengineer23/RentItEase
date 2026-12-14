@@ -15,7 +15,7 @@ export type YoutubeOAuthRefreshJournal = {
 };
 
 export type YoutubeOAuthCredentialRefreshOutcome =
-  | { status: 'not_found' | 'conflict' }
+  | { status: 'not_found' | 'conflict' | 'recovered' }
   | { status: 'refreshed'; accessToken: string; expiresIn: number; tokenType: 'Bearer' };
 
 /** Owner-scoped orchestration. ownerId must come from verified application auth context. */
@@ -70,6 +70,9 @@ export async function refreshOwnerYoutubeOAuthCredential(input: {
       });
       credential = await repository.findActiveForOwner({ id: input.credentialId, ownerId: input.ownerId });
       if (!credential) return { status: 'not_found' };
+      // The previous invocation's access token is gone. Finish recovery only;
+      // start a new provider refresh on a separate invocation.
+      return { status: 'recovered' };
     }
 
     let result;
