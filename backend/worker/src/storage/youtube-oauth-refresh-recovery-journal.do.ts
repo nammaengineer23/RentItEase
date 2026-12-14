@@ -152,6 +152,20 @@ export class YoutubeOAuthRefreshRecoveryJournal {
       if (!current || current.ownerId !== ownerId || current.credentialId !== credentialId ||
           current.operationId !== operationId) return response(409, { error: 'lock_owner_mismatch' });
       if (action.endsWith('/safe-to-release')) {
+        // Never permit a caller to release the serialization lock while an
+        // unresolved provider-rotation journal still holds the only durable
+        // copy of a replacement refresh token.
+        const pending = await this.state.storage.get<unknown>(JOURNAL_KEY);
+        if (pending !== undefined) {
+          if (!validateRecord(pending)) return response(500, { error: 'journal_corrupt' });
+          if (pending.ownerId !== ownerId || pending.credentialId !== credentialId) {
+            return response(409, { error: 'journal_identity_conflict' });
+          }
+          if (pending.status === 'PENDING' || pending.status === 'CONFLICTED' ||
+              pending.status === 'EXPIRED_NEEDS_REAUTH') {
+            return response(409, { error: 'unresolved_refresh_journal' });
+          }
+        }
         await this.state.storage.put(OPERATION_LOCK_KEY, { ...current, phase: 'SAFE_TO_RELEASE' });
         return response(200, { status: 'safe_to_release' });
       }
