@@ -48,6 +48,15 @@ function validEnvelope(value: unknown): value is EncryptedYoutubeRefreshToken {
     envelope.ciphertext.length >= 24 && envelope.ciphertext.length <= 32_768 &&
     /^[A-Za-z0-9+/]+={0,2}$/.test(envelope.ciphertext);
 }
+function validateOperationLock(value: unknown): value is CredentialOperationLock {
+  if (!value || typeof value !== 'object') return false;
+  const lock = value as Record<string, unknown>;
+  return validId(lock.ownerId) && validId(lock.credentialId) &&
+    validId(lock.operationId) &&
+    (lock.operation === 'REFRESH' || lock.operation === 'KEY_ROTATION') &&
+    (lock.phase === 'ACQUIRED' || lock.phase === 'SAFE_TO_RELEASE') &&
+    validTimestamp(lock.acquiredAt);
+}
 function validateRecord(value: unknown): value is YoutubeOAuthRefreshJournalRecord {
   if (!value || typeof value !== 'object') return false;
   const record = value as Record<string, unknown>;
@@ -109,8 +118,10 @@ export class YoutubeOAuthRefreshRecoveryJournal {
       const ownerId = request.headers.get('X-REI-Owner-Id') ?? '';
       const credentialId = request.headers.get('X-REI-Credential-Id') ?? '';
       if (!validId(ownerId) || !validId(credentialId)) return response(400, { error: 'invalid_request' });
-      const lock = await this.state.storage.get<CredentialOperationLock>(OPERATION_LOCK_KEY);
-      if (!lock || lock.ownerId !== ownerId || lock.credentialId !== credentialId) return response(404, { status: 'unlocked' });
+      const lock = await this.state.storage.get<unknown>(OPERATION_LOCK_KEY);
+      if (lock === undefined) return response(404, { status: 'unlocked' });
+      if (!validateOperationLock(lock)) return response(500, { error: 'operation_lock_corrupt' });
+      if (lock.ownerId !== ownerId || lock.credentialId !== credentialId) return response(404, { status: 'unlocked' });
       return response(200, { operation: lock.operation, operationId: lock.operationId, phase: lock.phase, acquiredAt: lock.acquiredAt });
     }
     if (request.method !== 'POST') return response(405, { error: 'method_not_allowed' });
@@ -136,8 +147,9 @@ export class YoutubeOAuthRefreshRecoveryJournal {
       if (action.endsWith('/acquire')) {
         const operation = input.operation;
         if (operation !== 'REFRESH' && operation !== 'KEY_ROTATION') return response(400, { error: 'invalid_operation' });
-        const current = await this.state.storage.get<CredentialOperationLock>(OPERATION_LOCK_KEY);
-        if (current) {
+        const current = await this.state.storage.get<unknown>(OPERATION_LOCK_KEY);
+        if (current !== undefined) {
+          if (!validateOperationLock(current)) return response(500, { error: 'operation_lock_corrupt' });
           if (current.ownerId === ownerId && current.credentialId === credentialId &&
               current.operationId === operationId && current.operation === operation) {
             // Idempotent acquisition is valid only while the operation is still
@@ -154,7 +166,10 @@ export class YoutubeOAuthRefreshRecoveryJournal {
         await this.state.storage.put(OPERATION_LOCK_KEY, lock);
         return response(201, { status: 'acquired' });
       }
-      const current = await this.state.storage.get<CredentialOperationLock>(OPERATION_LOCK_KEY);
+      const current = await this.state.storage.get<unknown>(OPERATION_LOCK_KEY);
+      if (current !== undefined && !validateOperationLock(current)) {
+        return response(500, { error: 'operation_lock_corrupt' });
+      }
       if (!current || current.ownerId !== ownerId || current.credentialId !== credentialId ||
           current.operationId !== operationId) return response(409, { error: 'lock_owner_mismatch' });
       if (action.endsWith('/safe-to-release')) {
