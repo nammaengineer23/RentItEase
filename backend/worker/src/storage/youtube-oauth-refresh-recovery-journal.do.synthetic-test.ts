@@ -169,6 +169,16 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
   }));
   assert(corruptLockAcquire.status === 500, 'Malformed persisted operation lock was overwritten by a new operation.');
 
+  for (const status of ['CONFLICTED', 'EXPIRED_NEEDS_REAUTH'] as const) {
+    const unresolvedStorage = new MemoryStorage();
+    unresolvedStorage.values.set('youtube-oauth-refresh-pending:v1', { ...record, status, version: 1 });
+    const unresolvedJournal = new YoutubeOAuthRefreshRecoveryJournal({ storage: unresolvedStorage });
+    const blocked = await unresolvedJournal.fetch(request('/operation-lock/acquire', {
+      ownerId: 'owner-1', credentialId: 'credential-1', operationId: `blocked-${status}`, operation: 'KEY_ROTATION',
+    }));
+    assert(blocked.status === 409, `A new credential operation was allowed with a ${status} journal.`);
+  }
+
   return {
     storesEncryptedEnvelopeOnly: true,
     serializesCredentialOperations: true,
@@ -178,6 +188,7 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     lockPersistsUntilExplicitRelease: true,
     rejectsCorruptPersistedOperationLock: true,
     unresolvedJournalBlocksNewOperationLock: true,
+    conflictedAndExpiredJournalsBlockNewOperationLocks: true,
     refusesReleaseBeforeSafePhase: true,
     requiresExplicitSafeReleaseTransition: true,
     blocksReleaseWhileRefreshJournalUnresolved: true,
