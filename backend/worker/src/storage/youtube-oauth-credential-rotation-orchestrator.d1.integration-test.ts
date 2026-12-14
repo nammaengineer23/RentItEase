@@ -67,11 +67,20 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
     });
     checks.otherOwnerCannotRotate = wrongOwner === 'not_found';
 
+    const recoveryOnly = await rotateOwnerYoutubeOAuthCredential({
+      db, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active', now, journal,
+    });
+    checks.pendingProviderRotationRecoveredWithoutRotating = recoveryOnly === 'recovered' &&
+      journalCompleted && !journalConflicted;
+
+    const afterRecovery = await db.prepare('SELECT "keyVersion","iv","ciphertext","status" FROM "YouTubeOAuthCredential" WHERE "id"=?')
+      .bind(credentialId).first<{keyVersion:string;iv:string|null;ciphertext:string|null;status:string}>();
+    checks.recoveryInvocationDoesNotRotateKey = afterRecovery?.keyVersion === 'provider';
+
     const rotated = await rotateOwnerYoutubeOAuthCredential({
       db, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active', now, journal,
     });
     checks.ownerRotationSucceeded = rotated === 'rotated';
-    checks.pendingProviderRotationRecoveredBeforeKeyRotation = journalCompleted && !journalConflicted;
 
     const stored = await db.prepare('SELECT "keyVersion","iv","ciphertext","status" FROM "YouTubeOAuthCredential" WHERE "id"=?')
       .bind(credentialId).first<{keyVersion:string;iv:string|null;ciphertext:string|null;status:string}>();
