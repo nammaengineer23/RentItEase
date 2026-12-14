@@ -140,6 +140,12 @@ export class YoutubeOAuthRefreshRecoveryJournal {
         if (current) {
           if (current.ownerId === ownerId && current.credentialId === credentialId &&
               current.operationId === operationId && current.operation === operation) {
+            // Idempotent acquisition is valid only while the operation is still
+            // active. Once marked safe, the same operation ID must not reopen
+            // work under a lock that is waiting to be released.
+            if (current.phase !== 'ACQUIRED') {
+              return response(409, { error: 'operation_already_safe_to_release' });
+            }
             return response(200, { status: 'already_acquired' });
           }
           return response(409, { error: 'credential_operation_locked' });
