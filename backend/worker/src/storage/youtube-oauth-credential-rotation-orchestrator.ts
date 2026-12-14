@@ -7,7 +7,7 @@ import type { YoutubeOAuthRefreshJournalRecord } from './youtube-oauth-refresh-r
 import { createYoutubeOAuthRefreshJournalClient, type YoutubeOAuthRefreshJournalNamespace } from './youtube-oauth-refresh-recovery-journal.client';
 
 export type YoutubeOAuthCredentialRotationOutcome =
-  | 'rotated' | 'already_current' | 'conflict' | 'not_found';
+  | 'rotated' | 'already_current' | 'conflict' | 'not_found' | 'recovered';
 
 /**
  * Owner-scoped Worker orchestration. The owner must come from verified auth
@@ -64,6 +64,9 @@ export async function rotateOwnerYoutubeOAuthCredential(input: {
       await journal.complete({
         ownerId: credential.ownerId, credentialId: credential.id, operationId: pending.operationId,
       });
+      // Recovery restores durable state, not the lost access-token response.
+      // Defer key rotation to a separate invocation.
+      return 'recovered';
     }
     const currentCredential = await repository.findActiveForOwner({
       id: input.credentialId, ownerId: input.ownerId,
