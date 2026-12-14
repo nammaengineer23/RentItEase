@@ -24,15 +24,19 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
   let providerCalls = 0;
   const pendingJournals = new Map<string, import('./youtube-oauth-refresh-recovery-journal.do').YoutubeOAuthRefreshJournalRecord>();
   let lastCompletedJournal: import('./youtube-oauth-refresh-recovery-journal.do').YoutubeOAuthRefreshJournalRecord | null = null;
+  let lastSavedJournalOperationId: string | null = null;
+  let lastCompletedJournalOperationId: string | null = null;
   const journal = {
     async getPending(input: { ownerId: string; credentialId: string }) {
       const record = pendingJournals.get(input.credentialId) ?? null;
       return record?.ownerId === input.ownerId ? record : null;
     },
     async savePending(record: Omit<import('./youtube-oauth-refresh-recovery-journal.do').YoutubeOAuthRefreshJournalRecord, 'version' | 'status'>) {
+      lastSavedJournalOperationId = record.operationId;
       pendingJournals.set(record.credentialId, { ...record, version: 1, status: 'PENDING' });
     },
     async complete(input: { credentialId: string; operationId: string }) {
+      lastCompletedJournalOperationId = input.operationId;
       const record = pendingJournals.get(input.credentialId);
       if (record?.operationId === input.operationId) { lastCompletedJournal = record; pendingJournals.delete(input.credentialId); }
     },
@@ -125,6 +129,10 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
     checks.googleRotatedRefreshTokenPersistedEncrypted = rotated.status === 'refreshed' &&
       rotated.accessToken === 'synthetic-rotated-access-token' && rotatedTokenRecovered;
     checks.rotationJournalClearedOnlyAfterD1Commit = !pendingJournals.has(credentialId) && lastCompletedJournal !== null;
+    checks.orchestratorOperationIdIsPersistedAndCompletedUnchanged =
+      typeof lastSavedJournalOperationId === 'string' && /^[0-9a-f-]{36}$/i.test(lastSavedJournalOperationId) &&
+      lastCompletedJournalOperationId === lastSavedJournalOperationId &&
+      lastCompletedJournal?.operationId === lastSavedJournalOperationId;
 
     // Simulate a Worker invocation ending after D1 committed but before journal cleanup.
     // Recovery must confirm the exact envelope/audit pair before invoking Google again.
