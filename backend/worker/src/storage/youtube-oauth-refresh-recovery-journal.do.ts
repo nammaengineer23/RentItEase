@@ -170,7 +170,7 @@ export class YoutubeOAuthRefreshRecoveryJournal {
             current.auditEventId === record.auditEventId) {
           return response(200, { status: 'already_pending' });
         }
-        if (current.status === 'PENDING' || current.status === 'CONFLICTED') {
+        if (current.status === 'PENDING' || current.status === 'CONFLICTED' || current.status === 'EXPIRED_NEEDS_REAUTH') {
           return response(409, { error: 'pending_operation_exists' });
         }
       }
@@ -191,8 +191,16 @@ export class YoutubeOAuthRefreshRecoveryJournal {
       if (current.ownerId !== ownerId || current.credentialId !== credentialId ||
           current.operationId !== operationId) return response(404, { error: 'not_found' });
       if (Date.parse(current.expiresAt) <= Date.now()) {
+        if (action === '/invalidate') {
+          await this.state.storage.delete(JOURNAL_KEY);
+          return response(200, { status: 'invalidated' });
+        }
         if (current.status === 'PENDING') {
           await this.state.storage.put(JOURNAL_KEY, { ...current, status: 'EXPIRED_NEEDS_REAUTH' });
+        }
+        if (action === '/conflict') {
+          await this.state.storage.put(JOURNAL_KEY, { ...current, status: 'CONFLICTED' });
+          return response(200, { status: 'conflicted' });
         }
         return response(409, { error: 'journal_expired_needs_reauth' });
       }
