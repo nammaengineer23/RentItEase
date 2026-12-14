@@ -131,6 +131,25 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     ...record, operationId: 'refresh-op-1', auditEventId: 'refresh-lock-audit',
   }));
   assert(unresolvedForLock.status === 201, 'Could not seed unresolved provider journal under the lock.');
+  const mismatchedRecovery = await journal.fetch(request('/operation-lock/recovery-only', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'different-operation',
+  }));
+  assert(mismatchedRecovery.status === 409, 'Recovery-only transition accepted a mismatched journal operation.');
+  const recoveryOnly = await journal.fetch(request('/operation-lock/recovery-only', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-op-1',
+  }));
+  assert(recoveryOnly.status === 200, 'Matching pending journal could not transition to recovery-only.');
+  const recoveryOnlyAgain = await journal.fetch(request('/operation-lock/recovery-only', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-op-1',
+  }));
+  assert(recoveryOnlyAgain.status === 200, 'Recovery-only transition was not idempotent.');
+  const recoveryLockRead = await journal.fetch(request('/operation-lock'));
+  const recoveryLockBody = await recoveryLockRead.json() as { phase?: string };
+  assert(recoveryLockBody.phase === 'RECOVERY_ONLY', 'Recovery-only phase was not durably visible.');
+  const competingDuringRecovery = await journal.fetch(request('/operation-lock/acquire', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'rotation-during-recovery', operation: 'KEY_ROTATION',
+  }));
+  assert(competingDuringRecovery.status === 409, 'Competing operation acquired lock during recovery-only phase.');
   const prematureRelease = await journal.fetch(request('/operation-lock/release', {
     ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-op-1',
   }));
@@ -155,6 +174,17 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
   assert(released.status === 200, 'Lock owner could not release its safely completed operation.');
   const unlocked = await journal.fetch(request('/operation-lock'));
   assert(unlocked.status === 404, 'Released credential lock remains active.');
+
+  const noJournalStorage = new MemoryStorage();
+  const noJournal = new YoutubeOAuthRefreshRecoveryJournal({ storage: noJournalStorage });
+  const noJournalLock = await noJournal.fetch(request('/operation-lock/acquire', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'no-journal-op', operation: 'REFRESH',
+  }));
+  assert(noJournalLock.status === 201, 'Could not seed lock for no-journal recovery test.');
+  const deniedRecovery = await noJournal.fetch(request('/operation-lock/recovery-only', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'no-journal-op',
+  }));
+  assert(deniedRecovery.status === 409, 'Recovery-only transition was allowed without a durable pending journal.');
 
   const corruptLockStorage = new MemoryStorage();
   corruptLockStorage.values.set('youtube-oauth-credential-operation-lock:v1', {
@@ -189,6 +219,10 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     rejectsCorruptPersistedOperationLock: true,
     unresolvedJournalBlocksNewOperationLock: true,
     conflictedAndExpiredJournalsBlockNewOperationLocks: true,
+    recoveryOnlyRequiresMatchingPendingJournal: true,
+    recoveryOnlyTransitionIsIdempotent: true,
+    recoveryOnlyBlocksCompetingOperations: true,
+    recoveryOnlyDeniedWithoutJournal: true,
     refusesReleaseBeforeSafePhase: true,
     requiresExplicitSafeReleaseTransition: true,
     blocksReleaseWhileRefreshJournalUnresolved: true,
