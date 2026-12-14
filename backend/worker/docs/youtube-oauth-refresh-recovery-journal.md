@@ -83,6 +83,22 @@ closed, must not return the access token, and must not blindly repeat refresh.
   replace the newer credential.
 - A Durable Object serializes operations for its credential identity. All
   transitions must still validate operation IDs to reject stale callers.
+- The persistent operation lock begins in `ACQUIRED` and cannot be released
+  directly. The caller must explicitly transition the matching operation to
+  `SAFE_TO_RELEASE` after proving its work is complete and durable; only then
+  may it release the lock. A Worker interruption leaves the lock held. Do not
+  add a lease timeout or automatically release a stale lock: after a provider
+  refresh, a timeout could permit a second call while Google's previous token
+  may already have rotated.
+- Recovery and key rotation must share the same per-credential lock. Recovery
+  is a separate invocation outcome: once a journal has been reconciled, return
+  without starting another provider refresh or key rotation in that invocation.
+  An unresolved lock without a recoverable journal remains fail-closed and
+  requires controlled operator reconciliation or reauthorization.
+- The lock is currently infrastructure only; it is not yet wired into the
+  refresh or rotation orchestrators. Do not claim concurrency protection at
+  those call sites until acquisition, phase transitions, failure handling and
+  crash-recovery tests are integrated.
 
 ## Expiry and cleanup
 
