@@ -1310,7 +1310,7 @@ jobs:
           test "$youtube_credential_rotation_status" = "200"
           grep -q '"status":"ok"' /tmp/youtube-oauth-credential-rotation-orchestration.json
           grep -q '"otherOwnerCannotRotate":true' /tmp/youtube-oauth-credential-rotation-orchestration.json
-          grep -q '"pendingProviderRotationRecoveredBeforeKeyRotation":true' /tmp/youtube-oauth-credential-rotation-orchestration.json
+          grep -q '"pendingProviderRotationRecoveredWithoutRotating":true' /tmp/youtube-oauth-credential-rotation-orchestration.json
           grep -q '"missingRecoveryJournalFailsClosed":true' /tmp/youtube-oauth-credential-rotation-orchestration.json
           grep -q '"refreshTokenSurvivesRotation":true' /tmp/youtube-oauth-credential-rotation-orchestration.json
           grep -q '"successfulRotationIsAudited":true' /tmp/youtube-oauth-credential-rotation-orchestration.json
