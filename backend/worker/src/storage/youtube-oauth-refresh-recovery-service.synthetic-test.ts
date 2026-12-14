@@ -49,17 +49,29 @@ export async function runYoutubeOAuthRefreshRecoveryServiceSyntheticTests(): Pro
   });
   assert(expired === 'conflict' && writes === 1, 'Expired journal was applied.');
 
+  let mismatchCasAttempts = 0;
+  const strictCasRepository = {
+    async replaceEnvelopeWithAudit(input: Record<string, unknown>) {
+      mismatchCasAttempts++;
+      return input.expectedKeyVersion === record.expectedEnvelope.keyVersion &&
+        input.expectedIv === record.expectedEnvelope.iv &&
+        input.expectedCiphertext === record.expectedEnvelope.ciphertext;
+    },
+    async confirmEnvelopeWithAudit() { return false; },
+  };
   const mismatch = await recoverJournaledYoutubeOAuthRefresh({
     record: { ...record, expectedEnvelope: { ...record.expectedEnvelope, ciphertext: 'C'.repeat(24) } },
-    repository, now,
+    repository: strictCasRepository, now,
   });
-  assert(mismatch === 'recovered' && writes === 2, 'CAS snapshot was not passed through for D1 to enforce.');
+  assert(mismatch === 'conflict' && mismatchCasAttempts === 1,
+    'Recovery accepted a journal whose original envelope did not match the D1 compare-and-set snapshot.');
 
   return {
     usesOriginalOwnerScopedCompareAndSet: true,
     preservesStableAuditEventId: true,
     confirmsAmbiguousCommitByExactEnvelopeAndAudit: true,
     rejectsExpiredRecovery: true,
+    rejectsMismatchedOriginalEnvelopeSnapshot: true,
     neverCallsProvider: true,
   };
 }
