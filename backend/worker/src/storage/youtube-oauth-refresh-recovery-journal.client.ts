@@ -21,8 +21,35 @@ async function parseResponse(response: Response): Promise<Record<string, unknown
   return body as Record<string, unknown>;
 }
 
+export type YoutubeOAuthCredentialOperationLock = {
+  operation: 'REFRESH' | 'KEY_ROTATION';
+  operationId: string;
+  phase: 'ACQUIRED' | 'RECOVERY_ONLY' | 'SAFE_TO_RELEASE';
+  acquiredAt: string;
+};
+
 export function createYoutubeOAuthRefreshJournalClient(namespace: YoutubeOAuthRefreshJournalNamespace) {
   return {
+    async getOperationLock(input: { ownerId: string; credentialId: string }): Promise<YoutubeOAuthCredentialOperationLock | null> {
+      const response = await journalStub(namespace, input.credentialId).fetch(new Request('https://journal.internal/operation-lock', {
+        headers: { 'X-REI-Owner-Id': input.ownerId, 'X-REI-Credential-Id': input.credentialId },
+      }));
+      const body = await parseResponse(response);
+      if (response.status === 404 && body.status === 'unlocked') return null;
+      if (!response.ok || (body.operation !== 'REFRESH' && body.operation !== 'KEY_ROTATION') ||
+          typeof body.operationId !== 'string' ||
+          !['ACQUIRED', 'RECOVERY_ONLY', 'SAFE_TO_RELEASE'].includes(String(body.phase)) ||
+          typeof body.acquiredAt !== 'string' || !Number.isFinite(Date.parse(body.acquiredAt))) {
+        throw new Error('Could not read YouTube credential operation lock.');
+      }
+      return {
+        operation: body.operation,
+        operationId: body.operationId,
+        phase: body.phase as YoutubeOAuthCredentialOperationLock['phase'],
+        acquiredAt: body.acquiredAt,
+      };
+    },
+
     async acquireOperation(input: { ownerId: string; credentialId: string; operationId: string; operation: 'REFRESH' | 'KEY_ROTATION' }): Promise<void> {
       const response = await journalStub(namespace, input.credentialId).fetch(new Request('https://journal.internal/operation-lock/acquire', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
