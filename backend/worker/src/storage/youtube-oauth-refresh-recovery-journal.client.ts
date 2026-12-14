@@ -30,6 +30,13 @@ export function createYoutubeOAuthRefreshJournalClient(namespace: YoutubeOAuthRe
       if (!response.ok) throw new Error('YouTube credential is busy with another operation.');
     },
 
+    async markOperationSafeToRelease(input: { ownerId: string; credentialId: string; operationId: string }): Promise<void> {
+      const response = await journalStub(namespace, input.credentialId).fetch(new Request('https://journal.internal/operation-lock/safe-to-release', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+      }));
+      if (!response.ok) throw new Error('Could not confirm YouTube credential operation is safe to release.');
+    },
+
     async releaseOperation(input: { ownerId: string; credentialId: string; operationId: string }): Promise<void> {
       const response = await journalStub(namespace, input.credentialId).fetch(new Request('https://journal.internal/operation-lock/release', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
