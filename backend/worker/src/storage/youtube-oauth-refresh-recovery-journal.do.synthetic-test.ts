@@ -115,10 +115,18 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     ...lockInput, operationId: 'rotation-after-restart', operation: 'KEY_ROTATION',
   }));
   assert(competingAfterRestart.status === 409, 'Restarted Durable Object allowed a competing operation.');
+  const prematureRelease = await journal.fetch(request('/operation-lock/release', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-op-1',
+  }));
+  assert(prematureRelease.status === 409, 'An in-flight credential operation lock was released prematurely.');
+  const safeToRelease = await journal.fetch(request('/operation-lock/safe-to-release', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-op-1',
+  }));
+  assert(safeToRelease.status === 200, 'Matching operation could not enter the explicit safe-to-release phase.');
   const released = await journal.fetch(request('/operation-lock/release', {
     ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-op-1',
   }));
-  assert(released.status === 200, 'Lock owner could not release its operation lock.');
+  assert(released.status === 200, 'Lock owner could not release its safely completed operation.');
   const unlocked = await journal.fetch(request('/operation-lock'));
   assert(unlocked.status === 404, 'Released credential lock remains active.');
 
@@ -129,6 +137,8 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     blocksRefreshAndKeyRotationOverlap: true,
     preventsForeignOperationRelease: true,
     lockPersistsUntilExplicitRelease: true,
+    refusesReleaseBeforeSafePhase: true,
+    requiresExplicitSafeReleaseTransition: true,
     lockSurvivesDurableObjectInstanceRestart: true,
     bindsExactOriginalCredentialSnapshot: true,
     rejectsMalformedOriginalCredentialSnapshot: true,
