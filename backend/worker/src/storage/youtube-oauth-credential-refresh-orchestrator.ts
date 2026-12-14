@@ -82,6 +82,7 @@ export async function refreshOwnerYoutubeOAuthCredential(input: {
         keyring,
         repository,
         journal,
+        operationId: crypto.randomUUID(),
         clientId: input.clientId,
         clientSecret: input.clientSecret,
         now: input.now,
