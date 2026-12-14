@@ -175,6 +175,36 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
   const unlocked = await journal.fetch(request('/operation-lock'));
   assert(unlocked.status === 404, 'Released credential lock remains active.');
 
+  // Exercise concurrent transition requests against one serialized Durable Object instance.
+  const concurrentStorage = new MemoryStorage();
+  const concurrentJournal = new YoutubeOAuthRefreshRecoveryJournal({ storage: concurrentStorage });
+  const concurrentRecord = { ...record, operationId: 'concurrent-refresh-op', auditEventId: 'concurrent-refresh-audit' };
+  const concurrentPending = await concurrentJournal.fetch(request('/pending', concurrentRecord));
+  assert(concurrentPending.status === 201, 'Could not seed concurrent recovery journal.');
+  const concurrentLock = await concurrentJournal.fetch(request('/operation-lock/acquire', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'concurrent-refresh-op', operation: 'REFRESH',
+  }));
+  assert(concurrentLock.status === 201, 'Could not seed concurrent refresh lock.');
+  const [firstRecovery, secondRecovery, competingAcquire] = await Promise.all([
+    concurrentJournal.fetch(request('/operation-lock/recovery-only', {
+      ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'concurrent-refresh-op',
+    })),
+    concurrentJournal.fetch(request('/operation-lock/recovery-only', {
+      ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'concurrent-refresh-op',
+    })),
+    concurrentJournal.fetch(request('/operation-lock/acquire', {
+      ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'concurrent-rotation-op', operation: 'KEY_ROTATION',
+    })),
+  ]);
+  assert(firstRecovery.status === 200 && secondRecovery.status === 200,
+    'Concurrent matching recovery-only transitions were not both safely idempotent.');
+  assert(competingAcquire.status === 409,
+    'A competing key rotation acquired the lock during concurrent recovery-only transitions.');
+  const concurrentLockRead = await concurrentJournal.fetch(request('/operation-lock'));
+  const concurrentLockBody = await concurrentLockRead.json() as { operationId?: string; phase?: string };
+  assert(concurrentLockBody.operationId === 'concurrent-refresh-op' && concurrentLockBody.phase === 'RECOVERY_ONLY',
+    'Concurrent recovery transition changed lock ownership or failed to persist recovery-only phase.');
+
   const noJournalStorage = new MemoryStorage();
   const noJournal = new YoutubeOAuthRefreshRecoveryJournal({ storage: noJournalStorage });
   const noJournalLock = await noJournal.fetch(request('/operation-lock/acquire', {
@@ -221,6 +251,8 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     conflictedAndExpiredJournalsBlockNewOperationLocks: true,
     recoveryOnlyRequiresMatchingPendingJournal: true,
     recoveryOnlyTransitionIsIdempotent: true,
+    concurrentRecoveryOnlyTransitionsAreIdempotent: true,
+    competingAcquireBlockedDuringConcurrentRecoveryTransition: true,
     recoveryOnlyBlocksCompetingOperations: true,
     recoveryOnlyDeniedWithoutJournal: true,
     refusesReleaseBeforeSafePhase: true,
