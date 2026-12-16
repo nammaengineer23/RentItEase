@@ -308,6 +308,22 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
       ownerId: 'owner-1', credentialId: 'credential-1', operationId: `blocked-${status}`, operation: 'KEY_ROTATION',
     }));
     assert(blocked.status === 409, `A new credential operation was allowed with a ${status} journal.`);
+
+    // Even the matching existing lock cannot enter SAFE_TO_RELEASE while
+    // a conflicted or expired journal still holds unresolved provider state.
+    unresolvedStorage.values.set('youtube-oauth-credential-operation-lock:v1', {
+      ownerId: 'owner-1', credentialId: 'credential-1', operationId: `blocked-${status}`,
+      operation: 'REFRESH', phase: 'RECOVERY_ONLY', acquiredAt: createdAt.toISOString(),
+    });
+    const unsafeRelease = await unresolvedJournal.fetch(request('/operation-lock/safe-to-release', {
+      ownerId: 'owner-1', credentialId: 'credential-1', operationId: `blocked-${status}`,
+    }));
+    assert(unsafeRelease.status === 409,
+      `A ${status} journal incorrectly allowed its matching operation lock to become safe to release.`);
+    const retainedLock = await unresolvedJournal.fetch(request('/operation-lock'));
+    const retainedLockBody = await retainedLock.json() as { phase?: string };
+    assert(retainedLock.status === 200 && retainedLockBody.phase === 'RECOVERY_ONLY',
+      `The matching lock was not retained in RECOVERY_ONLY for a ${status} journal.`);
   }
 
   return {
@@ -321,7 +337,7 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     lockPersistsUntilExplicitRelease: true,
     rejectsCorruptPersistedOperationLock: true,
     unresolvedJournalBlocksNewOperationLock: true,
-    conflictedAndExpiredJournalsBlockNewOperationLocks: true,
+    conflictedAndExpiredJournalsBlockNewOperationLocks: true,\n    conflictedAndExpiredJournalsBlockSafeRelease: true,
     recoveryOnlyRequiresMatchingPendingJournal: true,
     recoveryOnlyTransitionIsIdempotent: true,
     concurrentRecoveryOnlyTransitionsAreIdempotent: true,
