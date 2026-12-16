@@ -53,6 +53,7 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
   const keyringSecret = JSON.stringify({ 'test-key': encodeBase64(rawKey) });
   const checks: Record<string, boolean> = {};
   const journalNamespace = createTestJournalNamespace();
+  const journalClient = createYoutubeOAuthRefreshJournalClient(journalNamespace);
   try {
     for (const [id, label] of [[ownerId, 'Disconnect owner'], [otherOwnerId, 'Disconnect other owner']] as const) {
       const inserted = await db.prepare('INSERT INTO "User" ("id","fullName","email","updatedAt","passwordHash") VALUES (?,?,?,?,?)')
@@ -96,6 +97,10 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
       confirmedRow.ciphertext === null && typeof confirmedRow.revokedAt === 'string';
     checks.disconnectCompletesWithoutUnresolvedRefreshJournal =
       confirmed.local === 'revoked';
+    const confirmedOperationLock = await journalClient.getOperationLock({ ownerId, credentialId: confirmedId });
+    checks.successfulDisconnectReleasesLockAfterLocalTombstone =
+      confirmedRow?.status === 'REVOKED' && confirmedRow.iv === null &&
+      confirmedRow.ciphertext === null && confirmedOperationLock === null;
 
     let repeatedRemoteCalls = 0;
     const repeated = await disconnectOwnerYoutubeOAuthCredential({
@@ -117,7 +122,6 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
       rejected.local === 'revoked' && rejected.remote === 'rejected' &&
       rejectedRow?.status === 'REVOKED' && rejectedRow.iv === null && rejectedRow.ciphertext === null;
 
-    const journalClient = createYoutubeOAuthRefreshJournalClient(journalNamespace);
     const refreshLockOperationId = crypto.randomUUID();
     await journalClient.acquireOperation({
       ownerId, credentialId: unavailableId, operationId: refreshLockOperationId, operation: 'REFRESH',
