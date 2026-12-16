@@ -173,7 +173,15 @@ export class YoutubeOAuthRefreshRecoveryJournal {
           }
           if (pending.status === 'PENDING' || pending.status === 'CONFLICTED' ||
               pending.status === 'EXPIRED_NEEDS_REAUTH') {
-            return response(409, { error: 'unresolved_refresh_journal' });
+            // A lost lock may be reconstructed only for the exact pending
+            // REFRESH operation. Its caller must immediately transition to
+            // RECOVERY_ONLY; this does not authorize another provider call.
+            const matchingRefreshRecovery = operation === 'REFRESH' &&
+              pending.status === 'PENDING' &&
+              pending.operationId === operationId;
+            if (!matchingRefreshRecovery) {
+              return response(409, { error: 'unresolved_refresh_journal' });
+            }
           }
         }
         const lock: CredentialOperationLock = { ownerId, credentialId, operationId, operation, phase: 'ACQUIRED', acquiredAt: new Date().toISOString() };
