@@ -85,7 +85,7 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
       },
       async markOperationSafeToRelease(input: { ownerId: string; credentialId: string; operationId: string }) {
         if (!operationLock || operationLock.ownerId !== input.ownerId || operationLock.operationId !== input.operationId ||
-            (!journalCompleted && !journalConflicted)) throw new Error('Operation is not safe to release.');
+            !journalCompleted) throw new Error('Operation is not safe to release.');
         operationLock.phase = 'SAFE_TO_RELEASE';
       },
       async releaseOperation(input: { ownerId: string; credentialId: string; operationId: string }) {
@@ -209,6 +209,25 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
     }
     checks.ambiguousRotationRetryFailsClosed = competingRetryRejected &&
       operationLock?.operation === 'KEY_ROTATION' && operationLock.phase === 'ACQUIRED';
+
+    // A conflicted recovery journal is unresolved and must never authorize lock release.
+    journalCompleted = false;
+    journalConflicted = true;
+    operationLock = {
+      ownerId, credentialId, operationId: `conflicted-recovery-${suffix}`,
+      operation: 'REFRESH', phase: 'RECOVERY_ONLY', acquiredAt: now,
+    };
+    let conflictedJournalReleaseRejected = false;
+    try {
+      await journal.markOperationSafeToRelease({
+        ownerId, credentialId, operationId: `conflicted-recovery-${suffix}`,
+      });
+    } catch (error) {
+      conflictedJournalReleaseRejected = error instanceof Error &&
+        error.message === 'Operation is not safe to release.';
+    }
+    checks.conflictedRecoveryJournalRetainsLock = conflictedJournalReleaseRejected &&
+      operationLock?.phase === 'RECOVERY_ONLY';
 
     if (Object.values(checks).some((value) => value !== true)) {
       throw new Error(`YouTube credential rotation orchestration checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => key).join(', ')}`);
