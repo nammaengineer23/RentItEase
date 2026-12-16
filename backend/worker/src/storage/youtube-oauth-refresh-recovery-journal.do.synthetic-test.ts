@@ -229,6 +229,28 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
       : raceLockBody.operation === 'KEY_ROTATION' && raceLockBody.operationId === 'race-rotation-op'),
     'Concurrent acquisition did not preserve the winning operation identity.');
 
+  // An interrupted key rotation must retain its lock across a Durable Object
+  // restart and prevent a refresh from overlapping the unfinished operation.
+  const interruptedRotationStorage = new MemoryStorage();
+  const interruptedRotationJournal = new YoutubeOAuthRefreshRecoveryJournal({ storage: interruptedRotationStorage });
+  const interruptedRotationAcquire = await interruptedRotationJournal.fetch(request('/operation-lock/acquire', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'interrupted-rotation-op', operation: 'KEY_ROTATION',
+  }));
+  assert(interruptedRotationAcquire.status === 201, 'Could not acquire key-rotation lock for interruption test.');
+  const restartedInterruptedRotationJournal = new YoutubeOAuthRefreshRecoveryJournal({ storage: interruptedRotationStorage });
+  const competingRefreshAfterRotationRestart = await restartedInterruptedRotationJournal.fetch(request('/operation-lock/acquire', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-after-interrupted-rotation', operation: 'REFRESH',
+  }));
+  assert(competingRefreshAfterRotationRestart.status === 409,
+    'A refresh acquired the credential while an interrupted key rotation still held its lock.');
+  const interruptedRotationLockRead = await restartedInterruptedRotationJournal.fetch(request('/operation-lock'));
+  const interruptedRotationLockBody = await interruptedRotationLockRead.json() as {
+    operation?: string; operationId?: string; phase?: string;
+  };
+  assert(interruptedRotationLockRead.status === 200 && interruptedRotationLockBody.operation === 'KEY_ROTATION' &&
+    interruptedRotationLockBody.operationId === 'interrupted-rotation-op' && interruptedRotationLockBody.phase === 'ACQUIRED',
+    'Interrupted key-rotation lock was not preserved after restart and competing refresh rejection.');
+
   const noJournalStorage = new MemoryStorage();
   const noJournal = new YoutubeOAuthRefreshRecoveryJournal({ storage: noJournalStorage });
   const noJournalLock = await noJournal.fetch(request('/operation-lock/acquire', {
@@ -268,7 +290,7 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     serializesCredentialOperations: true,
     lockAcquisitionIsIdempotent: true,
     blocksRefreshAndKeyRotationOverlap: true,
-    concurrentRefreshAndKeyRotationAcquireHasSingleWinner: true,
+    concurrentRefreshAndKeyRotationAcquireHasSingleWinner: true,\n    interruptedKeyRotationLockBlocksRefreshAfterRestart: true,
     preventsForeignOperationRelease: true,
     lockPersistsUntilExplicitRelease: true,
     rejectsCorruptPersistedOperationLock: true,
