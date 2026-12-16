@@ -19,6 +19,7 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
   const misconfiguredId = `yt-disconnect-misconfigured-${suffix}`;
   const corruptedId = `yt-disconnect-corrupted-${suffix}`;
   const rejectedId = `yt-disconnect-rejected-${suffix}`;
+  const journalFailureId = `yt-disconnect-journal-failure-${suffix}`;
   const now = new Date().toISOString();
   const rawKey = crypto.getRandomValues(new Uint8Array(32));
   const keyringSecret = JSON.stringify({ 'test-key': encodeBase64(rawKey) });
@@ -29,7 +30,7 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
         .bind(id, label, `${id}@example.invalid`, now, 'synthetic-only').run();
       if (!inserted.success || inserted.meta?.changes !== 1) throw new Error('Could not create synthetic disconnect owner.');
     }
-    for (const [id, channel] of [[confirmedId, 'confirmed'], [unavailableId, 'unavailable'], [misconfiguredId, 'misconfigured'], [corruptedId, 'corrupted'], [rejectedId, 'rejected']] as const) {
+    for (const [id, channel] of [[confirmedId, 'confirmed'], [unavailableId, 'unavailable'], [misconfiguredId, 'misconfigured'], [corruptedId, 'corrupted'], [rejectedId, 'rejected'], [journalFailureId, 'journal-failure']] as const) {
       const envelope = await encryptYoutubeRefreshToken({
         accountId: id, keyVersion: 'test-key', rawKey, refreshToken: `synthetic-${channel}-refresh-token`,
       });
@@ -115,6 +116,22 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
       unavailable.local === 'revoked' && unavailable.remote === 'unavailable' &&
       unavailableRow?.status === 'REVOKED' && unavailableRow.iv === null && unavailableRow.ciphertext === null;
 
+    const journalFailure = await disconnectOwnerYoutubeOAuthCredential({
+      db, credentialId: journalFailureId, ownerId, keyringSecret,
+      activeKeyVersion: 'test-key', now,
+      journal: {
+        async getPending() { throw new Error('synthetic journal outage'); },
+        async invalidate() { throw new Error('must not run without a pending journal'); },
+      },
+      remoteRevoker: async () => 'confirmed',
+    });
+    const journalFailureRow = await db.prepare('SELECT "status","iv","ciphertext" FROM "YouTubeOAuthCredential" WHERE "id"=?')
+      .bind(journalFailureId).first<{status:string;iv:string|null;ciphertext:string|null}>();
+    checks.journalCleanupFailureDoesNotUndoLocalTombstone =
+      journalFailure.local === 'revoked' && journalFailure.remote === 'confirmed' &&
+      journalFailureRow?.status === 'REVOKED' && journalFailureRow.iv === null &&
+      journalFailureRow.ciphertext === null;
+
     const misconfigured = await disconnectOwnerYoutubeOAuthCredential({
       db, credentialId: misconfiguredId, ownerId, keyringSecret: '{malformed',
       activeKeyVersion: 'test-key', now,
@@ -143,10 +160,10 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
       .bind(ownerId).all<{eventType:string;outcome:string}>();
     const auditTypes = (auditRows.results ?? []).map((row) => row.eventType);
     checks.remoteOutcomesAndLocalRevocationsAreAudited = auditTypes.filter((type) =>
-      type === 'DISCONNECT_REMOTE_CONFIRMED').length === 1 &&
+      type === 'DISCONNECT_REMOTE_CONFIRMED').length === 2 &&
       auditTypes.filter((type) => type === 'DISCONNECT_REMOTE_REJECTED').length === 1 &&
       auditTypes.filter((type) => type === 'DISCONNECT_REMOTE_UNAVAILABLE').length === 3 &&
-      auditTypes.filter((type) => type === 'LOCAL_REVOKED').length === 5;
+      auditTypes.filter((type) => type === 'LOCAL_REVOKED').length === 6;
 
     if (Object.values(checks).some((value) => value !== true)) {
       throw new Error(`YouTube credential disconnect checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => key).join(', ')}`);
