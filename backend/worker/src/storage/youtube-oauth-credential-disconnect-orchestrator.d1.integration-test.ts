@@ -1,5 +1,6 @@
 import { encryptYoutubeRefreshToken } from './youtube-oauth-credential-vault';
 import { YoutubeOAuthRefreshRecoveryJournal } from './youtube-oauth-refresh-recovery-journal.do';
+import { createYoutubeOAuthRefreshJournalClient } from './youtube-oauth-refresh-recovery-journal.client';
 import type { YoutubeOAuthRefreshJournalNamespace } from './youtube-oauth-refresh-recovery-journal.client';
 import { disconnectOwnerYoutubeOAuthCredential } from './youtube-oauth-credential-disconnect-orchestrator';
 import type { YoutubeOAuthCredentialD1Database } from './youtube-oauth-credential.d1-repository';
