@@ -85,6 +85,13 @@ export async function runYoutubeOAuthRefreshJournalDurableObjectTests(
       await client.savePending({ ...record, operationId: crypto.randomUUID(), auditEventId: crypto.randomUUID() });
     } catch { competingWriteRejected = true; }
     checks.unresolvedOperationBlocksReplacement = competingWriteRejected;
+    let disconnectBlockedByPendingRefresh = false;
+    try {
+      await client.acquireOperation({
+        ownerId, credentialId, operationId: crypto.randomUUID(), operation: 'DISCONNECT',
+      });
+    } catch { disconnectBlockedByPendingRefresh = true; }
+    checks.pendingRefreshJournalBlocksDisconnect = disconnectBlockedByPendingRefresh;
     await client.acquireOperation({ ownerId, credentialId, operationId, operation: 'REFRESH' });
     await client.markOperationRecoveryOnly({ ownerId, credentialId, operationId });
     const recoveryLock = await client.getOperationLock({ ownerId, credentialId });
@@ -104,6 +111,23 @@ export async function runYoutubeOAuthRefreshJournalDurableObjectTests(
     checks.completedOperationIsRemoved =
       await client.getPending({ ownerId, credentialId }) === null &&
       await client.getOperationLock({ ownerId, credentialId }) === null;
+    const disconnectOperationId = crypto.randomUUID();
+    await client.acquireOperation({
+      ownerId, credentialId, operationId: disconnectOperationId, operation: 'DISCONNECT',
+    });
+    const disconnectLock = await client.getOperationLock({ ownerId, credentialId });
+    checks.disconnectOperationLockIsSupported =
+      disconnectLock?.operation === 'DISCONNECT' &&
+      disconnectLock.operationId === disconnectOperationId && disconnectLock.phase === 'ACQUIRED';
+    let competingRefreshBlockedDuringDisconnect = false;
+    try {
+      await client.acquireOperation({
+        ownerId, credentialId, operationId: crypto.randomUUID(), operation: 'REFRESH',
+      });
+    } catch { competingRefreshBlockedDuringDisconnect = true; }
+    checks.disconnectLockBlocksConcurrentRefresh = competingRefreshBlockedDuringDisconnect;
+    await client.markOperationSafeToRelease({ ownerId, credentialId, operationId: disconnectOperationId });
+    await client.releaseOperation({ ownerId, credentialId, operationId: disconnectOperationId });
     const malformedRejected = await (async () => {
       const id = namespace.idFromName(`rentitease:youtube-oauth-refresh:v1:${credentialId}`);
       const stub = namespace.get(id);
