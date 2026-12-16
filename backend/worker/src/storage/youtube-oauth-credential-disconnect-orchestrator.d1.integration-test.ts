@@ -83,12 +83,6 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
     const confirmed = await disconnectOwnerYoutubeOAuthCredential({
       db, journalNamespace, credentialId: confirmedId, ownerId, keyringSecret,
       activeKeyVersion: 'test-key', now,
-      journal: {
-        async getPending() { return pendingJournal; },
-        async invalidate(input) {
-          journalInvalidated = input.operationId === pendingJournal.operationId;
-        },
-      },
       remoteRevoker: async (token) => { receivedToken = token; return 'confirmed'; },
     });
     const confirmedRow = await db.prepare('SELECT "status","iv","ciphertext","revokedAt" FROM "YouTubeOAuthCredential" WHERE "id"=?')
@@ -136,10 +130,6 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
     const journalFailure = await disconnectOwnerYoutubeOAuthCredential({
       db, journalNamespace, credentialId: journalFailureId, ownerId, keyringSecret,
       activeKeyVersion: 'test-key', now,
-      journal: {
-        async getPending() { throw new Error('synthetic journal outage'); },
-        async invalidate() { throw new Error('must not run without a pending journal'); },
-      },
       remoteRevoker: async () => 'confirmed',
     });
     const journalFailureRow = await db.prepare('SELECT "status","iv","ciphertext" FROM "YouTubeOAuthCredential" WHERE "id"=?')
