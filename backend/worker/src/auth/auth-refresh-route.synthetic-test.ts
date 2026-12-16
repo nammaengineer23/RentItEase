@@ -4,7 +4,8 @@ import { createAuthRefreshHandler } from './auth-refresh-route';
 import type { MatchedCanonicalRefreshSession } from './application-refresh-session';
 
 export async function runAuthRefreshRouteSyntheticTests(): Promise<Record<string, boolean>> {
-  const now = new Date('2026-12-07T12:00:00.000Z');
+  // The rotation helper validates expiry against the real clock, so keep this fixture current.
+  const now = new Date();
   const matched: MatchedCanonicalRefreshSession = {
     user: {
       id: 'synthetic-refresh-user',
