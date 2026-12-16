@@ -220,6 +220,7 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
     // A conflicted recovery journal is unresolved and must never authorize lock release.
     journalCompleted = false;
     journalConflicted = true;
+    pendingRecord.status = 'CONFLICTED';
     operationLock = {
       ownerId, credentialId, operationId: `conflicted-recovery-${suffix}`,
       operation: 'REFRESH', phase: 'RECOVERY_ONLY', acquiredAt: now,
