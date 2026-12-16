@@ -50,6 +50,10 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
     };
     let journalCompleted = false;
     let journalConflicted = false;
+    let operationLock: {
+      ownerId: string; operation: 'REFRESH' | 'KEY_ROTATION'; operationId: string;
+      phase: 'ACQUIRED' | 'RECOVERY_ONLY' | 'SAFE_TO_RELEASE'; acquiredAt: string;
+    } | null = null;
     const journal = {
       async getPending(input: { ownerId: string; credentialId: string }) {
         return input.ownerId === ownerId && input.credentialId === credentialId && !journalCompleted
@@ -60,6 +64,35 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
           input.operationId === pendingRecord.operationId;
       },
       async markConflict() { journalConflicted = true; },
+      async getOperationLock(input: { ownerId: string; credentialId: string }) {
+        if (!operationLock || input.ownerId !== operationLock.ownerId || input.credentialId !== credentialId) return null;
+        const { ownerId: _ownerId, ...visible } = operationLock;
+        return visible;
+      },
+      async acquireOperation(input: { ownerId: string; credentialId: string; operationId: string; operation: 'REFRESH' | 'KEY_ROTATION' }) {
+        if (operationLock) throw new Error('YouTube credential is busy with another operation.');
+        if (!journalCompleted && (input.operation !== 'REFRESH' || input.operationId !== pendingRecord.operationId)) {
+          throw new Error('Pending refresh journal requires its exact refresh lock.');
+        }
+        operationLock = { ...input, phase: 'ACQUIRED', acquiredAt: now };
+      },
+      async markOperationRecoveryOnly(input: { ownerId: string; credentialId: string; operationId: string }) {
+        if (!operationLock || operationLock.ownerId !== input.ownerId || operationLock.operation !== 'REFRESH' ||
+            operationLock.operationId !== input.operationId || journalCompleted) {
+          throw new Error('Recovery-only transition is not authorized.');
+        }
+        operationLock.phase = 'RECOVERY_ONLY';
+      },
+      async markOperationSafeToRelease(input: { ownerId: string; credentialId: string; operationId: string }) {
+        if (!operationLock || operationLock.ownerId !== input.ownerId || operationLock.operationId !== input.operationId ||
+            (!journalCompleted && !journalConflicted)) throw new Error('Operation is not safe to release.');
+        operationLock.phase = 'SAFE_TO_RELEASE';
+      },
+      async releaseOperation(input: { ownerId: string; credentialId: string; operationId: string }) {
+        if (!operationLock || operationLock.ownerId !== input.ownerId || operationLock.operationId !== input.operationId ||
+            operationLock.phase !== 'SAFE_TO_RELEASE') throw new Error('Operation lock cannot be released.');
+        operationLock = null;
+      },
     };
 
     const wrongOwner = await rotateOwnerYoutubeOAuthCredential({
