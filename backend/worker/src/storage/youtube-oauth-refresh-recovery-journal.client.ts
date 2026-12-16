@@ -22,7 +22,7 @@ async function parseResponse(response: Response): Promise<Record<string, unknown
 }
 
 export type YoutubeOAuthCredentialOperationLock = {
-  operation: 'REFRESH' | 'KEY_ROTATION';
+  operation: 'REFRESH' | 'KEY_ROTATION' | 'DISCONNECT';
   operationId: string;
   phase: 'ACQUIRED' | 'RECOVERY_ONLY' | 'SAFE_TO_RELEASE';
   acquiredAt: string;
@@ -36,7 +36,7 @@ export function createYoutubeOAuthRefreshJournalClient(namespace: YoutubeOAuthRe
       }));
       const body = await parseResponse(response);
       if (response.status === 404 && body.status === 'unlocked') return null;
-      if (!response.ok || (body.operation !== 'REFRESH' && body.operation !== 'KEY_ROTATION') ||
+      if (!response.ok || (body.operation !== 'REFRESH' && body.operation !== 'KEY_ROTATION' && body.operation !== 'DISCONNECT') ||
           typeof body.operationId !== 'string' ||
           !['ACQUIRED', 'RECOVERY_ONLY', 'SAFE_TO_RELEASE'].includes(String(body.phase)) ||
           typeof body.acquiredAt !== 'string' || !Number.isFinite(Date.parse(body.acquiredAt))) {
@@ -50,7 +50,7 @@ export function createYoutubeOAuthRefreshJournalClient(namespace: YoutubeOAuthRe
       };
     },
 
-    async acquireOperation(input: { ownerId: string; credentialId: string; operationId: string; operation: 'REFRESH' | 'KEY_ROTATION' }): Promise<void> {
+    async acquireOperation(input: { ownerId: string; credentialId: string; operationId: string; operation: 'REFRESH' | 'KEY_ROTATION' | 'DISCONNECT' }): Promise<void> {
       const response = await journalStub(namespace, input.credentialId).fetch(new Request('https://journal.internal/operation-lock/acquire', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
       }));
