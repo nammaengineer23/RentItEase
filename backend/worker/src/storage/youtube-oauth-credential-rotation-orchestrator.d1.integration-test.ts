@@ -74,14 +74,16 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
       },
       async acquireOperation(input: { ownerId: string; credentialId: string; operationId: string; operation: 'REFRESH' | 'KEY_ROTATION' }) {
         if (operationLock) throw new Error('YouTube credential is busy with another operation.');
-        if (!journalCompleted && (input.operation !== 'REFRESH' || input.operationId !== pendingRecord.operationId)) {
+        if (!journalCompleted && (pendingRecord.status !== 'PENDING' ||
+            input.operation !== 'REFRESH' || input.operationId !== pendingRecord.operationId)) {
           throw new Error('Pending refresh journal requires its exact refresh lock.');
         }
         operationLock = { ...input, phase: 'ACQUIRED', acquiredAt: now };
       },
       async markOperationRecoveryOnly(input: { ownerId: string; credentialId: string; operationId: string }) {
         if (!operationLock || operationLock.ownerId !== input.ownerId || operationLock.operation !== 'REFRESH' ||
-            operationLock.operationId !== input.operationId || journalCompleted) {
+            operationLock.operationId !== input.operationId || journalCompleted ||
+            pendingRecord.status !== 'PENDING') {
           throw new Error('Recovery-only transition is not authorized.');
         }
         operationLock.phase = 'RECOVERY_ONLY';
@@ -233,6 +235,35 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
     }
     checks.conflictedRecoveryJournalRetainsLock = conflictedJournalReleaseRejected &&
       operationLock?.phase === 'RECOVERY_ONLY';
+
+    operationLock = null;
+    let conflictedJournalCannotReconstructRefreshLock = false;
+    try {
+      await journal.acquireOperation({
+        ownerId, credentialId, operationId: pendingRecord.operationId, operation: 'REFRESH',
+      });
+    } catch (error) {
+      conflictedJournalCannotReconstructRefreshLock = error instanceof Error &&
+        error.message === 'Pending refresh journal requires its exact refresh lock.';
+    }
+    checks.conflictedJournalCannotReconstructRefreshLock =
+      conflictedJournalCannotReconstructRefreshLock && operationLock === null;
+
+    operationLock = {
+      ownerId, credentialId, operationId: pendingRecord.operationId,
+      operation: 'REFRESH', phase: 'RECOVERY_ONLY', acquiredAt: now,
+    };
+    let conflictedJournalCannotEnterRecoveryOnly = false;
+    try {
+      await journal.markOperationRecoveryOnly({
+        ownerId, credentialId, operationId: pendingRecord.operationId,
+      });
+    } catch (error) {
+      conflictedJournalCannotEnterRecoveryOnly = error instanceof Error &&
+        error.message === 'Recovery-only transition is not authorized.';
+    }
+    checks.conflictedJournalCannotEnterRecoveryOnly =
+      conflictedJournalCannotEnterRecoveryOnly && operationLock.phase === 'RECOVERY_ONLY';
 
     if (Object.values(checks).some((value) => value !== true)) {
       throw new Error(`YouTube credential rotation orchestration checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => key).join(', ')}`);
