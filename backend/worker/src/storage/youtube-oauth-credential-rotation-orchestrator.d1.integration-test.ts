@@ -63,7 +63,10 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
         journalCompleted = input.ownerId === ownerId && input.credentialId === credentialId &&
           input.operationId === pendingRecord.operationId;
       },
-      async markConflict() { journalConflicted = true; },
+      async markConflict() {
+        journalConflicted = true;
+        pendingRecord.status = 'CONFLICTED';
+      },
       async getOperationLock(input: { ownerId: string; credentialId: string }) {
         if (!operationLock || input.ownerId !== operationLock.ownerId || input.credentialId !== credentialId) return null;
         const { ownerId: _ownerId, ...visible } = operationLock;
@@ -85,7 +88,9 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
       },
       async markOperationSafeToRelease(input: { ownerId: string; credentialId: string; operationId: string }) {
         if (!operationLock || operationLock.ownerId !== input.ownerId || operationLock.operationId !== input.operationId ||
-            !journalCompleted) throw new Error('Operation is not safe to release.');
+            journalConflicted || pendingRecord.status === 'CONFLICTED' || !journalCompleted) {
+          throw new Error('Operation is not safe to release.');
+        }
         operationLock.phase = 'SAFE_TO_RELEASE';
       },
       async releaseOperation(input: { ownerId: string; credentialId: string; operationId: string }) {
