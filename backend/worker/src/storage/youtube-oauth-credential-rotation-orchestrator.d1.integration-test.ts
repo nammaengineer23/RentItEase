@@ -179,6 +179,37 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
     checks.recoveredProviderRefreshIsAudited = (auditRows.results ?? []).filter((row) =>
       row.eventType === 'REFRESHED' && row.outcome === 'SUCCESS').length === 1;
 
+    // Simulate a D1 persistence error after lock acquisition. The lock must
+    // remain ACQUIRED; a retry must not assume the rotation did not partially run.
+    await db.prepare('UPDATE "YouTubeOAuthCredential" SET "keyVersion"=?,"iv"=?,"ciphertext"=? WHERE "id"=?')
+      .bind(envelope.keyVersion, envelope.iv, envelope.ciphertext, credentialId).run();
+    let persistenceFailureRejected = false;
+    const failingDb: YoutubeOAuthCredentialD1Database = {
+      prepare: (sql) => db.prepare(sql),
+      batch: async (_statements) => { throw new Error('synthetic ambiguous rotation persistence failure'); },
+    };
+    try {
+      await rotateOwnerYoutubeOAuthCredential({
+        db: failingDb, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active', now, journal,
+      });
+    } catch (error) {
+      persistenceFailureRejected = error instanceof Error &&
+        error.message === 'synthetic ambiguous rotation persistence failure';
+    }
+    checks.rotationPersistenceFailureRetainsLock = persistenceFailureRejected &&
+      operationLock?.operation === 'KEY_ROTATION' && operationLock.phase === 'ACQUIRED';
+    let competingRetryRejected = false;
+    try {
+      await rotateOwnerYoutubeOAuthCredential({
+        db, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active', now, journal,
+      });
+    } catch (error) {
+      competingRetryRejected = error instanceof Error &&
+        error.message === 'YouTube credential is busy with an unresolved operation.';
+    }
+    checks.ambiguousRotationRetryFailsClosed = competingRetryRejected &&
+      operationLock?.operation === 'KEY_ROTATION' && operationLock.phase === 'ACQUIRED';
+
     if (Object.values(checks).some((value) => value !== true)) {
       throw new Error(`YouTube credential rotation orchestration checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => key).join(', ')}`);
     }
