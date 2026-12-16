@@ -60,6 +60,14 @@ export async function runYoutubeOAuthRefreshJournalDurableObjectTests(
       Number.isFinite(Date.parse(acquiredLock.acquiredAt));
     checks.operationLockClientHidesOtherOwner =
       await client.getOperationLock({ ownerId: otherOwnerId, credentialId }) === null;
+    let disconnectBlockedByActiveRefreshLock = false;
+    try {
+      await client.acquireOperation({
+        ownerId, credentialId, operationId: crypto.randomUUID(), operation: 'DISCONNECT',
+      });
+    } catch { disconnectBlockedByActiveRefreshLock = true; }
+    checks.activeRefreshLockBlocksDisconnect = disconnectBlockedByActiveRefreshLock &&
+      (await client.getOperationLock({ ownerId, credentialId }))?.operation === 'REFRESH';
     await client.markOperationSafeToRelease({ ownerId, credentialId, operationId });
     await client.releaseOperation({ ownerId, credentialId, operationId });
     checks.operationLockClientReadsReleasedLockAsUnlocked =
