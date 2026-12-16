@@ -1,5 +1,27 @@
 import { createYoutubeOAuthRefreshJournalClient, type YoutubeOAuthRefreshJournalNamespace } from './youtube-oauth-refresh-recovery-journal.client';
 
+async function rejectsInvalidOperationLockResponse(body: string, status = 200): Promise<boolean> {
+  const fakeNamespace: YoutubeOAuthRefreshJournalNamespace = {
+    idFromName: () => 'synthetic-operation-lock',
+    get: () => ({
+      fetch: async () => new Response(body, {
+        status,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    }),
+  };
+  try {
+    await createYoutubeOAuthRefreshJournalClient(fakeNamespace).getOperationLock({
+      ownerId: 'synthetic-owner',
+      credentialId: 'synthetic-credential',
+    });
+    return false;
+  } catch (error) {
+    return error instanceof Error &&
+      error.message === 'Could not read YouTube credential operation lock.';
+  }
+}
+
 export async function runYoutubeOAuthRefreshJournalDurableObjectTests(
   namespace: YoutubeOAuthRefreshJournalNamespace,
 ): Promise<Record<string, boolean>> {
@@ -38,6 +60,14 @@ export async function runYoutubeOAuthRefreshJournalDurableObjectTests(
     await client.releaseOperation({ ownerId, credentialId, operationId });
     checks.operationLockClientReadsReleasedLockAsUnlocked =
       await client.getOperationLock({ ownerId, credentialId }) === null;
+    checks.operationLockClientRejectsMalformedJson =
+      await rejectsInvalidOperationLockResponse('not-json');
+    checks.operationLockClientRejectsInvalidShape =
+      await rejectsInvalidOperationLockResponse(JSON.stringify({
+        operation: 'REFRESH', operationId: '', phase: 'ACQUIRED', acquiredAt: 'not-a-date',
+      }));
+    checks.operationLockClientRejectsServerError =
+      await rejectsInvalidOperationLockResponse(JSON.stringify({ error: 'internal details' }), 503);
     await client.savePending(record);
     const pending = await client.getPending({ ownerId, credentialId });
     checks.realDurableObjectPersistsPendingRecord = pending?.operationId === operationId &&
