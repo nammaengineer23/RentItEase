@@ -1,6 +1,10 @@
 import { createYoutubeOAuthRefreshJournalClient, type YoutubeOAuthRefreshJournalNamespace } from './youtube-oauth-refresh-recovery-journal.client';
 
-async function rejectsInvalidOperationLockResponse(body: string, status = 200): Promise<boolean> {
+async function rejectsInvalidOperationLockResponse(
+  body: string,
+  status = 200,
+  expectedMessage = 'Could not read YouTube credential operation lock.',
+): Promise<boolean> {
   const fakeNamespace: YoutubeOAuthRefreshJournalNamespace = {
     idFromName: () => 'synthetic-operation-lock',
     get: () => ({
@@ -18,7 +22,7 @@ async function rejectsInvalidOperationLockResponse(body: string, status = 200): 
     return false;
   } catch (error) {
     return error instanceof Error &&
-      error.message === 'Could not read YouTube credential operation lock.';
+      error.message === expectedMessage;
   }
 }
 
@@ -61,7 +65,9 @@ export async function runYoutubeOAuthRefreshJournalDurableObjectTests(
     checks.operationLockClientReadsReleasedLockAsUnlocked =
       await client.getOperationLock({ ownerId, credentialId }) === null;
     checks.operationLockClientRejectsMalformedJson =
-      await rejectsInvalidOperationLockResponse('not-json');
+      await rejectsInvalidOperationLockResponse(
+        'not-json', 200, 'Recovery journal returned an invalid response.',
+      );
     checks.operationLockClientRejectsInvalidShape =
       await rejectsInvalidOperationLockResponse(JSON.stringify({
         operation: 'REFRESH', operationId: '', phase: 'ACQUIRED', acquiredAt: 'not-a-date',
