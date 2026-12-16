@@ -116,6 +116,35 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
       rejected.local === 'revoked' && rejected.remote === 'rejected' &&
       rejectedRow?.status === 'REVOKED' && rejectedRow.iv === null && rejectedRow.ciphertext === null;
 
+    const journalClient = createYoutubeOAuthRefreshJournalClient(journalNamespace);
+    const refreshLockOperationId = crypto.randomUUID();
+    await journalClient.acquireOperation({
+      ownerId, credentialId: unavailableId, operationId: refreshLockOperationId, operation: 'REFRESH',
+    });
+    let activeRefreshBlockedDisconnect = false;
+    let blockedDisconnectRemoteCalls = 0;
+    try {
+      await disconnectOwnerYoutubeOAuthCredential({
+        db, journalNamespace, credentialId: unavailableId, ownerId, keyringSecret,
+        activeKeyVersion: 'test-key', now,
+        remoteRevoker: async () => { blockedDisconnectRemoteCalls += 1; return 'confirmed'; },
+      });
+    } catch {
+      activeRefreshBlockedDisconnect = true;
+    }
+    const refreshLockedRow = await db.prepare('SELECT "status","iv","ciphertext" FROM "YouTubeOAuthCredential" WHERE "id"=?')
+      .bind(unavailableId).first<{status:string;iv:string|null;ciphertext:string|null}>();
+    checks.activeRefreshLockBlocksDisconnectBeforeProviderOrTombstone =
+      activeRefreshBlockedDisconnect && blockedDisconnectRemoteCalls === 0 &&
+      refreshLockedRow?.status === 'ACTIVE' && refreshLockedRow.iv !== null &&
+      refreshLockedRow.ciphertext !== null;
+    await journalClient.markOperationSafeToRelease({
+      ownerId, credentialId: unavailableId, operationId: refreshLockOperationId,
+    });
+    await journalClient.releaseOperation({
+      ownerId, credentialId: unavailableId, operationId: refreshLockOperationId,
+    });
+
     const unavailable = await disconnectOwnerYoutubeOAuthCredential({
       db, journalNamespace, credentialId: unavailableId, ownerId, keyringSecret,
       activeKeyVersion: 'test-key', now,
