@@ -146,6 +146,38 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
       ownerId, credentialId: unavailableId, operationId: refreshLockOperationId,
     });
 
+    const pendingEnvelope = await encryptYoutubeRefreshToken({
+      accountId: journalFailureId, keyVersion: 'test-key', rawKey,
+      refreshToken: 'synthetic-pending-refresh-token',
+    });
+    const pendingOperationId = crypto.randomUUID();
+    await journalClient.savePending({
+      ownerId, credentialId: journalFailureId, operationId: pendingOperationId,
+      auditEventId: crypto.randomUUID(), expectedEnvelope: pendingEnvelope,
+      envelope: pendingEnvelope, createdAt: now,
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+    let pendingJournalBlockedDisconnect = false;
+    let pendingJournalRemoteCalls = 0;
+    try {
+      await disconnectOwnerYoutubeOAuthCredential({
+        db, journalNamespace, credentialId: journalFailureId, ownerId, keyringSecret,
+        activeKeyVersion: 'test-key', now,
+        remoteRevoker: async () => { pendingJournalRemoteCalls += 1; return 'confirmed'; },
+      });
+    } catch {
+      pendingJournalBlockedDisconnect = true;
+    }
+    const pendingJournalRow = await db.prepare('SELECT "status","iv","ciphertext" FROM "YouTubeOAuthCredential" WHERE "id"=?')
+      .bind(journalFailureId).first<{status:string;iv:string|null;ciphertext:string|null}>();
+    checks.pendingRefreshJournalBlocksDisconnectBeforeProviderOrTombstone =
+      pendingJournalBlockedDisconnect && pendingJournalRemoteCalls === 0 &&
+      pendingJournalRow?.status === 'ACTIVE' && pendingJournalRow.iv !== null &&
+      pendingJournalRow.ciphertext !== null;
+    await journalClient.invalidate({
+      ownerId, credentialId: journalFailureId, operationId: pendingOperationId,
+    });
+
     const unavailable = await disconnectOwnerYoutubeOAuthCredential({
       db, journalNamespace, credentialId: unavailableId, ownerId, keyringSecret,
       activeKeyVersion: 'test-key', now,
