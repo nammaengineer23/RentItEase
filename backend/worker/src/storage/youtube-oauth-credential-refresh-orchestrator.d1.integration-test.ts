@@ -23,6 +23,13 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
   const checks: Record<string, boolean> = {};
   let providerCalls = 0;
   const pendingJournals = new Map<string, import('./youtube-oauth-refresh-recovery-journal.do').YoutubeOAuthRefreshJournalRecord>();
+  const operationLocks = new Map<string, {
+    ownerId: string;
+    operation: 'REFRESH' | 'KEY_ROTATION';
+    operationId: string;
+    phase: 'ACQUIRED' | 'RECOVERY_ONLY' | 'SAFE_TO_RELEASE';
+    acquiredAt: string;
+  }>();
   let lastCompletedJournal: import('./youtube-oauth-refresh-recovery-journal.do').YoutubeOAuthRefreshJournalRecord | null = null;
   let lastSavedJournalOperationId: string | null = null;
   let lastCompletedJournalOperationId: string | null = null;
@@ -47,6 +54,46 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
     async invalidate(input: { credentialId: string; operationId: string }) {
       const record = pendingJournals.get(input.credentialId);
       if (record?.operationId === input.operationId) pendingJournals.delete(input.credentialId);
+    },
+    async getOperationLock(input: { ownerId: string; credentialId: string }) {
+      const lock = operationLocks.get(input.credentialId);
+      if (!lock || lock.ownerId !== input.ownerId) return null;
+      const { ownerId: _ownerId, ...publicLock } = lock;
+      return publicLock;
+    },
+    async acquireOperation(input: { ownerId: string; credentialId: string; operationId: string; operation: 'REFRESH' | 'KEY_ROTATION' }) {
+      const existing = operationLocks.get(input.credentialId);
+      if (existing) throw new Error('Synthetic credential operation lock is already held.');
+      operationLocks.set(input.credentialId, {
+        ownerId: input.ownerId, operation: input.operation, operationId: input.operationId,
+        phase: 'ACQUIRED', acquiredAt: new Date().toISOString(),
+      });
+    },
+    async markOperationRecoveryOnly(input: { ownerId: string; credentialId: string; operationId: string }) {
+      const lock = operationLocks.get(input.credentialId);
+      const pending = pendingJournals.get(input.credentialId);
+      if (!lock || lock.ownerId !== input.ownerId || lock.operation !== 'REFRESH' ||
+          lock.operationId !== input.operationId || !pending || pending.operationId !== input.operationId ||
+          pending.status !== 'PENDING') {
+        throw new Error('Synthetic recovery-only transition is not authorized.');
+      }
+      lock.phase = 'RECOVERY_ONLY';
+    },
+    async markOperationSafeToRelease(input: { ownerId: string; credentialId: string; operationId: string }) {
+      const lock = operationLocks.get(input.credentialId);
+      if (!lock || lock.ownerId !== input.ownerId || lock.operationId !== input.operationId ||
+          pendingJournals.has(input.credentialId)) {
+        throw new Error('Synthetic operation is not safe to release.');
+      }
+      lock.phase = 'SAFE_TO_RELEASE';
+    },
+    async releaseOperation(input: { ownerId: string; credentialId: string; operationId: string }) {
+      const lock = operationLocks.get(input.credentialId);
+      if (!lock || lock.ownerId !== input.ownerId || lock.operationId !== input.operationId ||
+          lock.phase !== 'SAFE_TO_RELEASE') {
+        throw new Error('Synthetic operation lock cannot be released.');
+      }
+      operationLocks.delete(input.credentialId);
     },
   };
   let stage = 'seed synthetic owners';
