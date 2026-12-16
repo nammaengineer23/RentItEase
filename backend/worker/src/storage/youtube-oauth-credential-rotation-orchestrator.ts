@@ -67,7 +67,9 @@ export async function rotateOwnerYoutubeOAuthCredential(input: {
     if (lock?.phase === 'SAFE_TO_RELEASE') {
       if (pending) throw new Error('YouTube credential has an inconsistent safe-to-release lock.');
       await journal.releaseOperation({ ...identity, operationId: lock.operationId });
-      lock = null;
+      // The prior operation already completed its durable work. Finish only
+      // its interrupted release; do not start a second rotation in this retry.
+      return lock.operation === 'KEY_ROTATION' ? 'already_current' : 'recovered';
     }
 
     if (pending) {
