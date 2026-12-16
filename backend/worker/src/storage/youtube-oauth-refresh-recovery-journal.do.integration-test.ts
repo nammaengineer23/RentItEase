@@ -85,9 +85,25 @@ export async function runYoutubeOAuthRefreshJournalDurableObjectTests(
       await client.savePending({ ...record, operationId: crypto.randomUUID(), auditEventId: crypto.randomUUID() });
     } catch { competingWriteRejected = true; }
     checks.unresolvedOperationBlocksReplacement = competingWriteRejected;
+    await client.acquireOperation({ ownerId, credentialId, operationId, operation: 'REFRESH' });
+    await client.markOperationRecoveryOnly({ ownerId, credentialId, operationId });
+    const recoveryLock = await client.getOperationLock({ ownerId, credentialId });
+    checks.exactPendingRefreshCanReconstructRecoveryOnlyLock =
+      recoveryLock?.operation === 'REFRESH' && recoveryLock.operationId === operationId &&
+      recoveryLock.phase === 'RECOVERY_ONLY';
+    let keyRotationBlockedByPendingRecovery = false;
+    try {
+      await client.acquireOperation({
+        ownerId, credentialId, operationId: crypto.randomUUID(), operation: 'KEY_ROTATION',
+      });
+    } catch { keyRotationBlockedByPendingRecovery = true; }
+    checks.pendingRecoveryBlocksKeyRotation = keyRotationBlockedByPendingRecovery;
     await client.complete({ ownerId, credentialId, operationId });
+    await client.markOperationSafeToRelease({ ownerId, credentialId, operationId });
+    await client.releaseOperation({ ownerId, credentialId, operationId });
     checks.completedOperationIsRemoved =
-      await client.getPending({ ownerId, credentialId }) === null;
+      await client.getPending({ ownerId, credentialId }) === null &&
+      await client.getOperationLock({ ownerId, credentialId }) === null;
     const malformedRejected = await (async () => {
       const id = namespace.idFromName(`rentitease:youtube-oauth-refresh:v1:${credentialId}`);
       const stub = namespace.get(id);
