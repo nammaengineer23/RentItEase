@@ -49,6 +49,7 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
   const rejectedId = `yt-disconnect-rejected-${suffix}`;
   const journalFailureId = `yt-disconnect-journal-failure-${suffix}`;
   const casConflictId = `yt-disconnect-cas-conflict-${suffix}`;
+  const unresolvedJournalId = `yt-disconnect-unresolved-journal-${suffix}`;
   const now = new Date().toISOString();
   const rawKey = crypto.getRandomValues(new Uint8Array(32));
   const keyringSecret = JSON.stringify({ 'test-key': encodeBase64(rawKey) });
@@ -61,7 +62,7 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
         .bind(id, label, `${id}@example.invalid`, now, 'synthetic-only').run();
       if (!inserted.success || inserted.meta?.changes !== 1) throw new Error('Could not create synthetic disconnect owner.');
     }
-    for (const [id, channel] of [[confirmedId, 'confirmed'], [unavailableId, 'unavailable'], [misconfiguredId, 'misconfigured'], [corruptedId, 'corrupted'], [rejectedId, 'rejected'], [journalFailureId, 'journal-failure'], [casConflictId, 'cas-conflict']] as const) {
+    for (const [id, channel] of [[confirmedId, 'confirmed'], [unavailableId, 'unavailable'], [misconfiguredId, 'misconfigured'], [corruptedId, 'corrupted'], [rejectedId, 'rejected'], [journalFailureId, 'journal-failure'], [casConflictId, 'cas-conflict'], [unresolvedJournalId, 'unresolved-journal']] as const) {
       const envelope = await encryptYoutubeRefreshToken({
         accountId: id, keyVersion: 'test-key', rawKey, refreshToken: `synthetic-${channel}-refresh-token`,
       });
@@ -231,6 +232,53 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
       journalFailureRow?.status === 'REVOKED' && journalFailureRow.iv === null &&
       journalFailureRow.ciphertext === null;
 
+    const unresolvedEnvelope = await encryptYoutubeRefreshToken({
+      accountId: unresolvedJournalId, keyVersion: 'test-key', rawKey,
+      refreshToken: 'synthetic-unresolved-refresh-token',
+    });
+    const unresolvedOperationId = crypto.randomUUID();
+    await journalClient.savePending({
+      ownerId, credentialId: unresolvedJournalId, operationId: unresolvedOperationId,
+      auditEventId: crypto.randomUUID(), expectedEnvelope: unresolvedEnvelope,
+      envelope: unresolvedEnvelope, createdAt: now,
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+    const failingInvalidationNamespace: YoutubeOAuthRefreshJournalNamespace = {
+      idFromName: (name) => journalNamespace.idFromName(name),
+      get: (id) => {
+        const stub = journalNamespace.get(id);
+        return {
+          fetch: async (request: Request) => {
+            if (new URL(request.url).pathname === '/invalidate') {
+              return Response.json({ error: 'synthetic_journal_unavailable' }, { status: 503 });
+            }
+            return stub.fetch(request);
+          },
+        };
+      },
+    };
+    let unresolvedJournalReleaseBlocked = false;
+    try {
+      await disconnectOwnerYoutubeOAuthCredential({
+        db, journalNamespace: failingInvalidationNamespace, credentialId: unresolvedJournalId,
+        ownerId, keyringSecret, activeKeyVersion: 'test-key', now,
+        remoteRevoker: async () => 'confirmed',
+      });
+    } catch {
+      unresolvedJournalReleaseBlocked = true;
+    }
+    const unresolvedJournalRow = await db.prepare('SELECT "status","iv","ciphertext" FROM "YouTubeOAuthCredential" WHERE "id"=?')
+      .bind(unresolvedJournalId).first<{status:string;iv:string|null;ciphertext:string|null}>();
+    const unresolvedJournalLock = await journalClient.getOperationLock({ ownerId, credentialId: unresolvedJournalId });
+    checks.unresolvedJournalAfterCleanupFailureRetainsDisconnectLock =
+      unresolvedJournalReleaseBlocked && unresolvedJournalRow?.status === 'REVOKED' &&
+      unresolvedJournalRow.iv === null && unresolvedJournalRow.ciphertext === null &&
+      unresolvedJournalLock?.operation === 'DISCONNECT' &&
+      unresolvedJournalLock.phase === 'ACQUIRED';
+    await journalClient.invalidate({
+      ownerId, credentialId: unresolvedJournalId, operationId: unresolvedOperationId,
+    });
+
     const misconfigured = await disconnectOwnerYoutubeOAuthCredential({
       db, journalNamespace, credentialId: misconfiguredId, ownerId, keyringSecret: '{malformed',
       activeKeyVersion: 'test-key', now,
@@ -259,10 +307,10 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
       .bind(ownerId).all<{eventType:string;outcome:string}>();
     const auditTypes = (auditRows.results ?? []).map((row) => row.eventType);
     checks.remoteOutcomesAndLocalRevocationsAreAudited = auditTypes.filter((type) =>
-      type === 'DISCONNECT_REMOTE_CONFIRMED').length === 2 &&
+      type === 'DISCONNECT_REMOTE_CONFIRMED').length === 3 &&
       auditTypes.filter((type) => type === 'DISCONNECT_REMOTE_REJECTED').length === 1 &&
       auditTypes.filter((type) => type === 'DISCONNECT_REMOTE_UNAVAILABLE').length === 3 &&
-      auditTypes.filter((type) => type === 'LOCAL_REVOKED').length === 6;
+      auditTypes.filter((type) => type === 'LOCAL_REVOKED').length === 7;
 
     if (Object.values(checks).some((value) => value !== true)) {
       throw new Error(`YouTube credential disconnect checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => key).join(', ')}`);
