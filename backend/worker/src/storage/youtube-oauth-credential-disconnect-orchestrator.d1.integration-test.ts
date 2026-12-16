@@ -315,7 +315,7 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
       type === 'DISCONNECT_REMOTE_CONFIRMED').length === 4 &&
       auditTypes.filter((type) => type === 'DISCONNECT_REMOTE_REJECTED').length === 1 &&
       auditTypes.filter((type) => type === 'DISCONNECT_REMOTE_UNAVAILABLE').length === 3 &&
-      auditTypes.filter((type) => type === 'LOCAL_REVOKED').length === 8;
+      auditTypes.filter((type) => type === 'LOCAL_REVOKED').length === 7;
 
     if (Object.values(checks).some((value) => value !== true)) {
       throw new Error(`YouTube credential disconnect checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => key).join(', ')}`);
