@@ -251,6 +251,31 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     interruptedRotationLockBody.operationId === 'interrupted-rotation-op' && interruptedRotationLockBody.phase === 'ACQUIRED',
     'Interrupted key-rotation lock was not preserved after restart and competing refresh rejection.');
 
+  // A crash after SAFE_TO_RELEASE but before release must be recoverable:
+  // the restarted instance can finish that exact release, while competitors
+  // remain blocked until it does.
+  const safeReleaseRestartStorage = new MemoryStorage();
+  const safeReleaseRestartJournal = new YoutubeOAuthRefreshRecoveryJournal({ storage: safeReleaseRestartStorage });
+  const safeReleaseLock = await safeReleaseRestartJournal.fetch(request('/operation-lock/acquire', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'safe-release-restart-op', operation: 'KEY_ROTATION',
+  }));
+  assert(safeReleaseLock.status === 201, 'Could not acquire lock for safe-release restart test.');
+  const markSafeBeforeCrash = await safeReleaseRestartJournal.fetch(request('/operation-lock/safe-to-release', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'safe-release-restart-op',
+  }));
+  assert(markSafeBeforeCrash.status === 200, 'Could not mark completed key rotation safe before simulated crash.');
+  const afterSafeReleaseCrash = new YoutubeOAuthRefreshRecoveryJournal({ storage: safeReleaseRestartStorage });
+  const blockedUntilRelease = await afterSafeReleaseCrash.fetch(request('/operation-lock/acquire', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-before-release', operation: 'REFRESH',
+  }));
+  assert(blockedUntilRelease.status === 409, 'Competing refresh bypassed a safe-to-release lock after restart.');
+  const finishInterruptedRelease = await afterSafeReleaseCrash.fetch(request('/operation-lock/release', {
+    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'safe-release-restart-op',
+  }));
+  assert(finishInterruptedRelease.status === 200, 'Restarted instance could not finish the exact safe lock release.');
+  const releasedAfterCrash = await afterSafeReleaseCrash.fetch(request('/operation-lock'));
+  assert(releasedAfterCrash.status === 404, 'Safe-to-release lock remained after crash recovery.');
+
   const noJournalStorage = new MemoryStorage();
   const noJournal = new YoutubeOAuthRefreshRecoveryJournal({ storage: noJournalStorage });
   const noJournalLock = await noJournal.fetch(request('/operation-lock/acquire', {
@@ -291,6 +316,7 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     lockAcquisitionIsIdempotent: true,
     blocksRefreshAndKeyRotationOverlap: true,
     concurrentRefreshAndKeyRotationAcquireHasSingleWinner: true,\n    interruptedKeyRotationLockBlocksRefreshAfterRestart: true,
+    safeToReleaseLockCanBeReleasedAfterRestart: true,
     preventsForeignOperationRelease: true,
     lockPersistsUntilExplicitRelease: true,
     rejectsCorruptPersistedOperationLock: true,
