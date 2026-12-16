@@ -48,6 +48,7 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
   const corruptedId = `yt-disconnect-corrupted-${suffix}`;
   const rejectedId = `yt-disconnect-rejected-${suffix}`;
   const journalFailureId = `yt-disconnect-journal-failure-${suffix}`;
+  const casConflictId = `yt-disconnect-cas-conflict-${suffix}`;
   const now = new Date().toISOString();
   const rawKey = crypto.getRandomValues(new Uint8Array(32));
   const keyringSecret = JSON.stringify({ 'test-key': encodeBase64(rawKey) });
@@ -60,7 +61,7 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
         .bind(id, label, `${id}@example.invalid`, now, 'synthetic-only').run();
       if (!inserted.success || inserted.meta?.changes !== 1) throw new Error('Could not create synthetic disconnect owner.');
     }
-    for (const [id, channel] of [[confirmedId, 'confirmed'], [unavailableId, 'unavailable'], [misconfiguredId, 'misconfigured'], [corruptedId, 'corrupted'], [rejectedId, 'rejected'], [journalFailureId, 'journal-failure']] as const) {
+    for (const [id, channel] of [[confirmedId, 'confirmed'], [unavailableId, 'unavailable'], [misconfiguredId, 'misconfigured'], [corruptedId, 'corrupted'], [rejectedId, 'rejected'], [journalFailureId, 'journal-failure'], [casConflictId, 'cas-conflict']] as const) {
       const envelope = await encryptYoutubeRefreshToken({
         accountId: id, keyVersion: 'test-key', rawKey, refreshToken: `synthetic-${channel}-refresh-token`,
       });
@@ -121,6 +122,31 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
     checks.remoteRejectionStillTombstonesLocally =
       rejected.local === 'revoked' && rejected.remote === 'rejected' &&
       rejectedRow?.status === 'REVOKED' && rejectedRow.iv === null && rejectedRow.ciphertext === null;
+
+    let casConflictRemoteCalls = 0;
+    const casConflict = await disconnectOwnerYoutubeOAuthCredential({
+      db, journalNamespace, credentialId: casConflictId, ownerId, keyringSecret,
+      activeKeyVersion: 'test-key', now,
+      remoteRevoker: async () => {
+        casConflictRemoteCalls += 1;
+        const concurrentEnvelope = await encryptYoutubeRefreshToken({
+          accountId: casConflictId, keyVersion: 'test-key', rawKey,
+          refreshToken: 'synthetic-concurrent-rotated-token',
+        });
+        await db.prepare('UPDATE "YouTubeOAuthCredential" SET "keyVersion"=?,"iv"=?,"ciphertext"=? WHERE "id"=? AND "status"=\'ACTIVE\'')
+          .bind(concurrentEnvelope.keyVersion, concurrentEnvelope.iv, concurrentEnvelope.ciphertext, casConflictId).run();
+        return 'confirmed';
+      },
+    });
+    const casConflictRow = await db.prepare('SELECT "status","keyVersion","iv","ciphertext" FROM "YouTubeOAuthCredential" WHERE "id"=?')
+      .bind(casConflictId).first<{status:string;keyVersion:string;iv:string|null;ciphertext:string|null}>();
+    const casConflictLock = await journalClient.getOperationLock({ ownerId, credentialId: casConflictId });
+    checks.casConflictRetainsActiveEnvelopeAndDisconnectLock =
+      casConflict.local === 'conflict' && casConflict.remote === 'confirmed' &&
+      casConflictRemoteCalls === 1 && casConflictRow?.status === 'ACTIVE' &&
+      casConflictRow.iv !== null && casConflictRow.ciphertext !== null &&
+      casConflictLock?.operation === 'DISCONNECT' &&
+      casConflictLock.phase === 'ACQUIRED';
 
     const refreshLockOperationId = crypto.randomUUID();
     await journalClient.acquireOperation({
