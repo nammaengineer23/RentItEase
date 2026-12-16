@@ -205,6 +205,30 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
   assert(concurrentLockBody.operationId === 'concurrent-refresh-op' && concurrentLockBody.phase === 'RECOVERY_ONLY',
     'Concurrent recovery transition changed lock ownership or failed to persist recovery-only phase.');
 
+  // Two independent credential operations racing for an empty lock must
+  // serialize to exactly one winner, regardless of request scheduling.
+  const acquireRaceStorage = new MemoryStorage();
+  const acquireRaceJournal = new YoutubeOAuthRefreshRecoveryJournal({ storage: acquireRaceStorage });
+  const [refreshAcquireRace, rotationAcquireRace] = await Promise.all([
+    acquireRaceJournal.fetch(request('/operation-lock/acquire', {
+      ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'race-refresh-op', operation: 'REFRESH',
+    })),
+    acquireRaceJournal.fetch(request('/operation-lock/acquire', {
+      ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'race-rotation-op', operation: 'KEY_ROTATION',
+    })),
+  ]);
+  const raceStatuses = [refreshAcquireRace.status, rotationAcquireRace.status].sort((a, b) => a - b);
+  assert(raceStatuses[0] === 201 && raceStatuses[1] === 409,
+    'Concurrent refresh and key rotation acquisitions did not produce exactly one lock winner.');
+  const raceLockRead = await acquireRaceJournal.fetch(request('/operation-lock'));
+  const raceLockBody = await raceLockRead.json() as { operation?: string; operationId?: string; phase?: string };
+  const refreshWon = refreshAcquireRace.status === 201;
+  assert(raceLockRead.status === 200 && raceLockBody.phase === 'ACQUIRED' &&
+    (refreshWon
+      ? raceLockBody.operation === 'REFRESH' && raceLockBody.operationId === 'race-refresh-op'
+      : raceLockBody.operation === 'KEY_ROTATION' && raceLockBody.operationId === 'race-rotation-op'),
+    'Concurrent acquisition did not preserve the winning operation identity.');
+
   const noJournalStorage = new MemoryStorage();
   const noJournal = new YoutubeOAuthRefreshRecoveryJournal({ storage: noJournalStorage });
   const noJournalLock = await noJournal.fetch(request('/operation-lock/acquire', {
@@ -244,6 +268,7 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     serializesCredentialOperations: true,
     lockAcquisitionIsIdempotent: true,
     blocksRefreshAndKeyRotationOverlap: true,
+    concurrentRefreshAndKeyRotationAcquireHasSingleWinner: true,
     preventsForeignOperationRelease: true,
     lockPersistsUntilExplicitRelease: true,
     rejectsCorruptPersistedOperationLock: true,
