@@ -6,7 +6,7 @@ const MAX_RECORD_BYTES = 48_000;
 const MAX_ID_LENGTH = 256;
 
 type JournalStatus = 'PENDING' | 'COMPLETED' | 'INVALIDATED' | 'CONFLICTED' | 'EXPIRED_NEEDS_REAUTH';
-type CredentialOperationLock = { ownerId: string; credentialId: string; operationId: string; operation: 'REFRESH' | 'KEY_ROTATION'; phase: 'ACQUIRED' | 'RECOVERY_ONLY' | 'SAFE_TO_RELEASE'; acquiredAt: string };
+type CredentialOperationLock = { ownerId: string; credentialId: string; operationId: string; operation: 'REFRESH' | 'KEY_ROTATION' | 'DISCONNECT'; phase: 'ACQUIRED' | 'RECOVERY_ONLY' | 'SAFE_TO_RELEASE'; acquiredAt: string };
 
 export type YoutubeOAuthRefreshJournalRecord = {
   version: 1;
@@ -53,7 +53,7 @@ function validateOperationLock(value: unknown): value is CredentialOperationLock
   const lock = value as Record<string, unknown>;
   return validId(lock.ownerId) && validId(lock.credentialId) &&
     validId(lock.operationId) &&
-    (lock.operation === 'REFRESH' || lock.operation === 'KEY_ROTATION') &&
+    (lock.operation === 'REFRESH' || lock.operation === 'KEY_ROTATION' || lock.operation === 'DISCONNECT') &&
     (lock.phase === 'ACQUIRED' || lock.phase === 'RECOVERY_ONLY' || lock.phase === 'SAFE_TO_RELEASE') &&
     validTimestamp(lock.acquiredAt);
 }
@@ -146,7 +146,7 @@ export class YoutubeOAuthRefreshRecoveryJournal {
       }
       if (action.endsWith('/acquire')) {
         const operation = input.operation;
-        if (operation !== 'REFRESH' && operation !== 'KEY_ROTATION') return response(400, { error: 'invalid_operation' });
+        if (operation !== 'REFRESH' && operation !== 'KEY_ROTATION' && operation !== 'DISCONNECT') return response(400, { error: 'invalid_operation' });
         const current = await this.state.storage.get<unknown>(OPERATION_LOCK_KEY);
         if (current !== undefined) {
           if (!validateOperationLock(current)) return response(500, { error: 'operation_lock_corrupt' });
