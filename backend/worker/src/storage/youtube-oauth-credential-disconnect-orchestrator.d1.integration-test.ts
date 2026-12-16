@@ -237,12 +237,6 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
       refreshToken: 'synthetic-unresolved-refresh-token',
     });
     const unresolvedOperationId = crypto.randomUUID();
-    await journalClient.savePending({
-      ownerId, credentialId: unresolvedJournalId, operationId: unresolvedOperationId,
-      auditEventId: crypto.randomUUID(), expectedEnvelope: unresolvedEnvelope,
-      envelope: unresolvedEnvelope, createdAt: now,
-      expiresAt: new Date(Date.now() + 60_000).toISOString(),
-    });
     const failingInvalidationNamespace: YoutubeOAuthRefreshJournalNamespace = {
       idFromName: (name) => journalNamespace.idFromName(name),
       get: (id) => {
@@ -262,7 +256,18 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
       await disconnectOwnerYoutubeOAuthCredential({
         db, journalNamespace: failingInvalidationNamespace, credentialId: unresolvedJournalId,
         ownerId, keyringSecret, activeKeyVersion: 'test-key', now,
-        remoteRevoker: async () => 'confirmed',
+        remoteRevoker: async () => {
+          // Introduce a journal only after DISCONNECT owns the lock and passed
+          // its initial pending-journal check. Cleanup then fails, so the DO's
+          // independent safe-to-release check must retain the lock.
+          await journalClient.savePending({
+            ownerId, credentialId: unresolvedJournalId, operationId: unresolvedOperationId,
+            auditEventId: crypto.randomUUID(), expectedEnvelope: unresolvedEnvelope,
+            envelope: unresolvedEnvelope, createdAt: now,
+            expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          });
+          return 'confirmed';
+        },
       });
     } catch {
       unresolvedJournalReleaseBlocked = true;
@@ -307,10 +312,10 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
       .bind(ownerId).all<{eventType:string;outcome:string}>();
     const auditTypes = (auditRows.results ?? []).map((row) => row.eventType);
     checks.remoteOutcomesAndLocalRevocationsAreAudited = auditTypes.filter((type) =>
-      type === 'DISCONNECT_REMOTE_CONFIRMED').length === 3 &&
+      type === 'DISCONNECT_REMOTE_CONFIRMED').length === 4 &&
       auditTypes.filter((type) => type === 'DISCONNECT_REMOTE_REJECTED').length === 1 &&
       auditTypes.filter((type) => type === 'DISCONNECT_REMOTE_UNAVAILABLE').length === 3 &&
-      auditTypes.filter((type) => type === 'LOCAL_REVOKED').length === 7;
+      auditTypes.filter((type) => type === 'LOCAL_REVOKED').length === 8;
 
     if (Object.values(checks).some((value) => value !== true)) {
       throw new Error(`YouTube credential disconnect checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => key).join(', ')}`);
