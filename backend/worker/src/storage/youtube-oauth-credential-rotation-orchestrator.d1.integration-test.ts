@@ -115,6 +115,25 @@ export async function runYoutubeOAuthCredentialRotationOrchestrationD1Tests(
     });
     checks.ownerRotationSucceeded = rotated === 'rotated';
 
+    // Simulate a crash after durable rotation and SAFE_TO_RELEASE, before
+    // releasing the lock. A retry must finish only the release.
+    operationLock = {
+      ownerId, credentialId, operationId: `interrupted-safe-release-${suffix}`,
+      operation: 'KEY_ROTATION', phase: 'SAFE_TO_RELEASE', acquiredAt: now,
+    };
+    const rotationAuditBeforeReleaseRetry = await db.prepare(
+      'SELECT COUNT(*) AS count FROM "YouTubeOAuthAuditEvent" WHERE "ownerId"=? AND "eventType"=? AND "outcome"=?',
+    ).bind(ownerId, 'ROTATED', 'SUCCESS').first<{count:number}>();
+    const safeReleaseRetry = await rotateOwnerYoutubeOAuthCredential({
+      db, credentialId, ownerId, keyringSecret, activeKeyVersion: 'active', now, journal,
+    });
+    const rotationAuditAfterReleaseRetry = await db.prepare(
+      'SELECT COUNT(*) AS count FROM "YouTubeOAuthAuditEvent" WHERE "ownerId"=? AND "eventType"=? AND "outcome"=?',
+    ).bind(ownerId, 'ROTATED', 'SUCCESS').first<{count:number}>();
+    checks.safeReleaseCrashRecoveryDoesNotRotateAgain = safeReleaseRetry === 'already_current' &&
+      operationLock === null && rotationAuditBeforeReleaseRetry?.count === 1 &&
+      rotationAuditAfterReleaseRetry?.count === 1;
+
     const stored = await db.prepare('SELECT "keyVersion","iv","ciphertext","status" FROM "YouTubeOAuthCredential" WHERE "id"=?')
       .bind(credentialId).first<{keyVersion:string;iv:string|null;ciphertext:string|null;status:string}>();
     checks.activeKeyVersionPersisted = stored?.keyVersion === 'active' && stored.status === 'ACTIVE' &&
