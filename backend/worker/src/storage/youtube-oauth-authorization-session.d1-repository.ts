@@ -88,7 +88,7 @@ export function createYoutubeOAuthAuthorizationSessionD1Repository(db: YoutubeOA
     async deleteExpired(input: { now: string }): Promise<number> {
       if (!Number.isFinite(Date.parse(input.now))) return 0;
       const result = await db.prepare(`DELETE FROM "YouTubeOAuthAuthorizationSession"
-        WHERE "expiresAt"<=?`).bind(input.now).run();
+        WHERE "expiresAt"<=? AND "consumedAt" IS NULL`).bind(input.now).run();
       return result.success === true ? Math.max(0, result.meta?.changes ?? 0) : 0;
     },
   };
