@@ -33,6 +33,8 @@ function dependencies(options: {
         return { ...reel(options.asset ?? {}), marketingConsentActive: options.consent ?? true };
       },
       async markUploadStarted() { state.uploadStarts += 1; return true; },
+      async recordProviderVideoId() { return true; },
+      async findReconciliation() { return { providerVideoId: 'yt_video_123', status: 'RECONCILIATION_REQUIRED' as const }; },
       async markReconciliationRequired() { state.reconciliation += 1; },
       async releasePreUploadAttempt() { state.releases += 1; },
       async recordConfirmedPublication() { state.persisted += 1; return true; },
