@@ -33,6 +33,7 @@ import { runYoutubePublicationConfirmationSyntheticTests } from './storage/youtu
 import { runYoutubePublicationD1StoreSyntheticTests } from './storage/youtube-publication-d1-store.synthetic-test';
 import { runYoutubeStatusClientSyntheticTests } from './storage/youtube-status-client.synthetic-test';
 import { runYoutubeVideoUploadClientSyntheticTests } from './storage/youtube-video-upload-client.synthetic-test';
+import { runYoutubePublishOrchestratorSyntheticTests } from './storage/youtube-publish-orchestrator.synthetic-test';
 import { runYoutubeOAuthTokenSyntheticTests } from './storage/youtube-oauth-token.synthetic-test';
 import { runYoutubeOAuthCodeExchangeSyntheticTests } from './storage/youtube-oauth-code-exchange.synthetic-test';
 import { completeYoutubeOAuthCallback, consumeYoutubeOAuthCallbackDenial } from './storage/youtube-oauth-callback';
@@ -774,6 +775,17 @@ app.post('/db/youtube-video-upload-client-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-video-upload-client', ...checks }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'failed', test: 'youtube-video-upload-client', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
+  }
+});
+
+app.post('/db/youtube-publish-orchestrator-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runYoutubePublishOrchestratorSyntheticTests();
+    const passed = Object.values(checks).every(Boolean);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-publish-orchestrator', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'youtube-publish-orchestrator', message: error instanceof Error ? error.message : 'Unknown failure' }, 500);
   }
 });
 
