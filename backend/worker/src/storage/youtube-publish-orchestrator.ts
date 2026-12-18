@@ -20,6 +20,10 @@ export interface YoutubePublishStore extends YoutubePublicationStore {
   findGeneratedReel(input: { assetId: string; ownerId: string }): Promise<YoutubePublishAsset | null>;
   /** Atomic idempotency claim; duplicate/in-flight attempt IDs must return false. */
   claimAttempt(input: { assetId: string; ownerId: string; attemptId: string }): Promise<boolean>;
+  /** Durable transition before any request can transmit video bytes. */
+  markUploadStarted(input: { assetId: string; attemptId: string }): Promise<boolean>;
+  /** Retains the unique claim after any post-start error for operator reconciliation. */
+  markReconciliationRequired(input: { assetId: string; attemptId: string }): Promise<void>;
   /** Releases only a claim known not to have uploaded a video. */
   releasePreUploadAttempt(input: { assetId: string; attemptId: string }): Promise<void>;
 }
@@ -93,6 +97,11 @@ export async function publishRegisteredYoutubeReel(input: {
     const object = await dependencies.r2.get(asset.objectKey);
     if (!object?.body) throw new Error('Generated reel is missing from private R2 storage.');
     const accessToken = await dependencies.credentials.getFreshAccessToken(input.ownerId);
+    const markedUploading = await dependencies.store.markUploadStarted({
+      assetId: input.assetId,
+      attemptId: input.attemptId,
+    });
+    if (!markedUploading) throw new Error('The publication attempt could not enter the uploading state.');
     uploadStarted = true;
     const uploaded = await uploadYoutubeVideo({
       accessToken,
@@ -136,6 +145,7 @@ export async function publishRegisteredYoutubeReel(input: {
 
     return await confirmYoutubePublication({
       assetId: asset.id,
+      attemptId: input.attemptId,
       video: status,
       expectedPrivacy: dependencies.expectedPrivacy ?? 'public',
       publishedAt: (dependencies.now ?? (() => new Date()))(),
@@ -149,6 +159,11 @@ export async function publishRegisteredYoutubeReel(input: {
         assetId: input.assetId,
         attemptId: input.attemptId,
       });
+    } else {
+      await dependencies.store.markReconciliationRequired({
+        assetId: input.assetId,
+        attemptId: input.attemptId,
+      }).catch(() => undefined);
     }
     throw error;
   }
