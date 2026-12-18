@@ -22,6 +22,37 @@ export async function runYoutubeOAuthCredentialD1IntegrationTests(db: YoutubeOAu
     checks.encryptedCredentialInserted = await repo.insertActive({
       id: credentialId, ownerId, youtubeChannelId: channelId, channelTitle: 'Synthetic channel', envelope: firstEnvelope, now,
     });
+    const callbackCredentialId = `yt-callback-credential-${suffix}`;
+    const callbackAuditId = `yt-callback-audit-${suffix}`;
+    const callbackChannelId = `UC-callback-${suffix}`;
+    const callbackEnvelope = { envelopeVersion: 1 as const, keyVersion: 'integration-callback-k1', iv: 'CCCCCCCCCCCCCCCC', ciphertext: 'C'.repeat(32) };
+    checks.callbackCredentialAndConnectedAuditPersistAtomically = await repo.insertActiveWithAudit({
+      id: callbackCredentialId, ownerId, youtubeChannelId: callbackChannelId,
+      channelTitle: 'Synthetic callback channel', envelope: callbackEnvelope, now,
+      auditEventId: callbackAuditId,
+    });
+    const callbackRead = await repo.findActiveForOwner({ id: callbackCredentialId, ownerId });
+    const callbackAudit = await db.prepare(`SELECT "ownerId","credentialId","eventType","outcome" FROM "YouTubeOAuthAuditEvent" WHERE "id"=?`)
+      .bind(callbackAuditId).first<{ownerId:string;credentialId:string;eventType:string;outcome:string}>();
+    checks.callbackPersistsOnlySessionResolvedOwnerAndEncryptedEnvelope =
+      callbackRead?.ownerId === ownerId && callbackRead.keyVersion === callbackEnvelope.keyVersion &&
+      callbackRead.ciphertext === callbackEnvelope.ciphertext &&
+      callbackAudit?.ownerId === ownerId && callbackAudit.credentialId === callbackCredentialId &&
+      callbackAudit.eventType === 'CONNECTED' && callbackAudit.outcome === 'SUCCESS';
+    checks.callbackCredentialCannotBeReadByOtherOwner =
+      await repo.findActiveForOwner({ id: callbackCredentialId, ownerId: otherOwnerId }) === null;
+    const collisionCredentialId = `yt-callback-collision-${suffix}`;
+    let auditCollisionRejected = false;
+    try {
+      await repo.insertActiveWithAudit({
+        id: collisionCredentialId, ownerId, youtubeChannelId: `UC-collision-${suffix}`,
+        envelope: { ...callbackEnvelope, keyVersion: 'integration-callback-k2' }, now,
+        auditEventId: callbackAuditId,
+      });
+    } catch { auditCollisionRejected = true; }
+    const collisionCredential = await db.prepare('SELECT "id" FROM "YouTubeOAuthCredential" WHERE "id"=?')
+      .bind(collisionCredentialId).first<{id:string}>();
+    checks.auditCollisionRollsBackCredentialInsert = auditCollisionRejected && collisionCredential === null;
     const ownerRead = await repo.findActiveForOwner({ id: credentialId, ownerId });
     checks.ownerCanReadActiveEnvelope = ownerRead?.ownerId === ownerId &&
       ownerRead.keyVersion === firstEnvelope.keyVersion && ownerRead.ciphertext === firstEnvelope.ciphertext;
