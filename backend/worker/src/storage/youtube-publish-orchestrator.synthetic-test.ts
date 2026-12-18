@@ -24,7 +24,7 @@ function dependencies(options: {
   consent?: boolean;
   uploadFailure?: boolean;
 } = {}) {
-  const state = { claims: 0, releases: 0, persisted: 0, uploaded: 0, statusCalls: 0, tokenCalls: 0 };
+  const state = { claims: 0, releases: 0, persisted: 0, uploaded: 0, statusCalls: 0, tokenCalls: 0, uploadStarts: 0, reconciliation: 0 };
   const deps: YoutubePublishDependencies = {
     store: {
       async claimAttempt() { state.claims += 1; return true; },
@@ -32,6 +32,8 @@ function dependencies(options: {
         if (options.asset === null) return null;
         return { ...reel(options.asset ?? {}), marketingConsentActive: options.consent ?? true };
       },
+      async markUploadStarted() { state.uploadStarts += 1; return true; },
+      async markReconciliationRequired() { state.reconciliation += 1; },
       async releasePreUploadAttempt() { state.releases += 1; },
       async recordConfirmedPublication() { state.persisted += 1; return true; },
     },
@@ -76,7 +78,7 @@ export async function runYoutubePublishOrchestratorSyntheticTests(): Promise<Rec
   const ambiguous = dependencies({ uploadFailure: true });
   let ambiguousFailed = false;
   try { await publishRegisteredYoutubeReel(request, ambiguous.deps); } catch { ambiguousFailed = true; }
-  assert(ambiguousFailed && ambiguous.state.releases === 0 && ambiguous.state.persisted === 0, 'ambiguous upload must retain claim and avoid persistence');
+  assert(ambiguousFailed && ambiguous.state.releases === 0 && ambiguous.state.persisted === 0 && ambiguous.state.reconciliation === 1, 'ambiguous upload must transition to reconciliation and retain claim');
 
   const processingFailure = dependencies({ status: {
     id: 'yt_video_123', status: { uploadStatus: 'failed', privacyStatus: 'public' },
@@ -90,13 +92,14 @@ export async function runYoutubePublishOrchestratorSyntheticTests(): Promise<Rec
   const result = await publishRegisteredYoutubeReel(request, success.deps);
   assert(result.publicationId === 'yt_video_123' && result.url.endsWith('yt_video_123'), 'successful verified publication should return canonical URL');
   assert(success.state.persisted === 1 && success.state.uploaded === 1 && success.state.statusCalls === 1, 'successful flow must upload, verify, then persist exactly once');
-  assert(success.state.releases === 0, 'successful publication must not release claim');
+  assert(success.state.releases === 0 && success.state.uploadStarts === 1 && success.state.reconciliation === 0, 'successful publication must durably enter UPLOADING and not require reconciliation');
 
   return {
     revokedConsentRejected: true,
     ownerMismatchRejected: true,
     duplicateAttemptRejected: true,
-    ambiguousUploadRetainsClaim: true,
+    ambiguousUploadRetainsClaimAndMarksReconciliation: true,
+    uploadStartDurablyRecordedBeforeProviderRequest: true,
     failedProcessingNotPersisted: true,
     verifiedPublicationPersisted: true,
   };
