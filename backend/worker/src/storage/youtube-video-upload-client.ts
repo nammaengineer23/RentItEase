@@ -95,7 +95,6 @@ export async function uploadYoutubeVideo(input: {
       headers: {
         Authorization: 'Bearer ' + input.accessToken,
         'Content-Type': input.contentType,
-        'Content-Length': String(input.byteSize),
       },
       body: input.media,
     });
