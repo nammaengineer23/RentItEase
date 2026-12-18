@@ -182,6 +182,56 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
     channelFailureRejected && channelFailureInsertCalls === 0 && channelFailureRevocations === 1 &&
     channelFailureReplay.status === 'invalid_state' && channelFailureReplayCalls === 0;
 
+  const missingOfflineState = await createState('owner-missing-offline');
+  let missingOfflineRevokedAccessToken = false;
+  let missingOfflinePersistCalls = 0;
+  let missingOfflineRejected = false;
+  try {
+    await completeYoutubeOAuthCallback({
+      state: missingOfflineState, code: 'synthetic-no-offline-code',
+      clientId: 'synthetic-client', clientSecret: 'synthetic-secret',
+      redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
+      keyring, sessionRepository: sessions, now,
+      credentialRepository: { async insertActiveWithAudit() { missingOfflinePersistCalls += 1; return true; } },
+      exchange: async () => ({
+        accessToken: 'synthetic-access-only', tokenType: 'Bearer', expiresIn: 3600,
+      } as never),
+      revoke: async (value) => {
+        if (value !== 'synthetic-access-only') throw new Error('Unexpected compensation token.');
+        missingOfflineRevokedAccessToken = true;
+      },
+    });
+  } catch (error) {
+    missingOfflineRejected = error instanceof Error &&
+      error.message.includes('offline refresh token');
+  }
+  const missingOfflineGrantIsRevokedAndNeverPersisted =
+    missingOfflineRejected && missingOfflineRevokedAccessToken && missingOfflinePersistCalls === 0;
+
+  const revokeFailureState = await createState('owner-revoke-failure');
+  let revokeFailureInsertCalls = 0;
+  let revokeFailurePreservesOriginalError = false;
+  try {
+    await completeYoutubeOAuthCallback({
+      state: revokeFailureState, code: 'synthetic-revoke-failure-code',
+      clientId: 'synthetic-client', clientSecret: 'synthetic-secret',
+      redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
+      keyring, sessionRepository: sessions, now,
+      credentialRepository: { async insertActiveWithAudit() { revokeFailureInsertCalls += 1; return false; } },
+      exchange: async () => ({
+        accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh',
+        tokenType: 'Bearer', expiresIn: 3600,
+      }),
+      lookupChannel: async () => ({ channelId: 'UC1234567890123456789012', title: 'Synthetic Channel' }),
+      revoke: async () => { throw new Error('Synthetic provider revocation failure with secret-like detail.'); },
+    });
+  } catch (error) {
+    revokeFailurePreservesOriginalError = error instanceof Error &&
+      error.message === 'YouTube connection could not be stored.';
+  }
+  const revokeFailureDoesNotMaskPersistenceFailure =
+    revokeFailurePreservesOriginalError && revokeFailureInsertCalls === 1;
+
   const persistenceFailureState = await createState('owner-persistence-failure');
   let persistenceFailureRejected = false;
   let persistenceFailureCalls = 0;
@@ -234,6 +284,8 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
     rejectsStateReplayBeforeExchange: replay.status === 'invalid_state',
     exchangeFailureIsTerminalAndUnpersisted,
     channelFailureIsTerminalAndUnpersisted,
+    missingOfflineGrantIsRevokedAndNeverPersisted,
+    revokeFailureDoesNotMaskPersistenceFailure,
     persistenceFailureIsTerminalAndUnpersisted,
   };
   if (Object.values(checks).some((value) => !value)) {
