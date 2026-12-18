@@ -42,14 +42,12 @@ export async function runYoutubeOAuthCredentialD1IntegrationTests(db: YoutubeOAu
     checks.callbackCredentialCannotBeReadByOtherOwner =
       await repo.findActiveForOwner({ id: callbackCredentialId, ownerId: otherOwnerId }) === null;
     const collisionCredentialId = `yt-callback-collision-${suffix}`;
-    let auditCollisionRejected = false;
-    try {
-      await repo.insertActiveWithAudit({
-        id: collisionCredentialId, ownerId, youtubeChannelId: `UC-collision-${suffix}`,
-        envelope: { ...callbackEnvelope, keyVersion: 'integration-callback-k2' }, now,
-        auditEventId: callbackAuditId,
-      });
-    } catch { auditCollisionRejected = true; }
+    const collisionWriteSucceeded = await repo.insertActiveWithAudit({
+      id: collisionCredentialId, ownerId, youtubeChannelId: `UC-collision-${suffix}`,
+      envelope: { ...callbackEnvelope, keyVersion: 'integration-callback-k2' }, now,
+      auditEventId: callbackAuditId,
+    }).catch(() => false);
+    const auditCollisionRejected = collisionWriteSucceeded === false;
     const collisionCredential = await db.prepare('SELECT "id" FROM "YouTubeOAuthCredential" WHERE "id"=?')
       .bind(collisionCredentialId).first<{id:string}>();
     checks.auditCollisionRollsBackCredentialInsert = auditCollisionRejected && collisionCredential === null;
