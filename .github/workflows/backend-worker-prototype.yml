@@ -1556,6 +1556,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-publish-orchestrator-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-publish-d1-store-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-publish-d1-integration-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-publish-reconciliation-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-authorization-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-token-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-audit-test)" = "404"
@@ -1675,6 +1676,16 @@ jobs:
           grep -q '"untrustedUploadSessionRejected":true' /tmp/youtube-video-upload-client.json
           grep -q '"invalidVideoIdRejected":true' /tmp/youtube-video-upload-client.json
           
+          youtube_publish_reconciliation_status=$(curl --silent --show-error --output /tmp/youtube-publish-reconciliation.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-publish-reconciliation-test)
+          cat /tmp/youtube-publish-reconciliation.json
+          test "$youtube_publish_reconciliation_status" = "200"
+          grep -q '"status":"ok"' /tmp/youtube-publish-reconciliation.json
+          grep -q '"knownProviderIdReconcilesWithoutReupload":true' /tmp/youtube-publish-reconciliation.json
+          grep -q '"missingProviderIdRequiresManualReview":true' /tmp/youtube-publish-reconciliation.json
+          grep -q '"revokedConsentBlocksReconciliation":true' /tmp/youtube-publish-reconciliation.json
+          grep -q '"pendingProcessingRemainsPending":true' /tmp/youtube-publish-reconciliation.json
+          grep -q '"visibilityMismatchNotPublished":true' /tmp/youtube-publish-reconciliation.json
+
           youtube_publish_d1_integration_status=$(curl --silent --show-error --output /tmp/youtube-publish-d1-integration.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-publish-d1-integration-test)
           cat /tmp/youtube-publish-d1-integration.json
           test "$youtube_publish_d1_integration_status" = "200"
