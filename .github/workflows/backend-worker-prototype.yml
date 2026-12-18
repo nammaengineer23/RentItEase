@@ -1552,6 +1552,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-publication-confirmation-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-publication-d1-store-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-status-client-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-video-upload-client-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-authorization-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-token-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-audit-test)" = "404"
@@ -1660,6 +1661,16 @@ jobs:
           grep -q '"rejectsProviderAuthorizationFailure":true' /tmp/youtube-status-client.json
           grep -q '"rejectsMissingOrMismatchedVideo":true' /tmp/youtube-status-client.json
           grep -q '"rejectsMalformedProviderJson":true' /tmp/youtube-status-client.json
+
+          youtube_video_upload_status=$(curl --silent --show-error --output /tmp/youtube-video-upload-client.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-video-upload-client-test)
+          cat /tmp/youtube-video-upload-client.json
+          test "$youtube_video_upload_status" = "200"
+          grep -q '"status":"ok"' /tmp/youtube-video-upload-client.json
+          grep -q '"resumableUploadUsesServerToken":true' /tmp/youtube-video-upload-client.json
+          grep -q '"publicPrivacyIsDefault":true' /tmp/youtube-video-upload-client.json
+          grep -q '"mediaStreamIsForwarded":true' /tmp/youtube-video-upload-client.json
+          grep -q '"untrustedUploadSessionRejected":true' /tmp/youtube-video-upload-client.json
+          grep -q '"invalidVideoIdRejected":true' /tmp/youtube-video-upload-client.json
           
           youtube_oauth_audit_d1_status=$(curl --silent --show-error --output /tmp/youtube-oauth-audit-d1.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-audit-d1-integration-test)
           cat /tmp/youtube-oauth-audit-d1.json
