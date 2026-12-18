@@ -1676,6 +1676,15 @@ jobs:
           grep -q '"untrustedUploadSessionRejected":true' /tmp/youtube-video-upload-client.json
           grep -q '"invalidVideoIdRejected":true' /tmp/youtube-video-upload-client.json
           
+          youtube_reconciliation_admin_route_auth_status=$(curl --silent --show-error --output /tmp/youtube-reconciliation-admin-route-auth.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-reconciliation-admin-route-auth-test)
+          cat /tmp/youtube-reconciliation-admin-route-auth.json
+          test "$youtube_reconciliation_admin_route_auth_status" = "200"
+          grep -q '"status":"ok"' /tmp/youtube-reconciliation-admin-route-auth.json
+          grep -q '"unauthenticatedRejected":true' /tmp/youtube-reconciliation-admin-route-auth.json
+          grep -q '"canonicalUserRejectedDespiteAdminJwtClaim":true' /tmp/youtube-reconciliation-admin-route-auth.json
+          grep -q '"canonicalAdminAllowedDespiteUserJwtClaim":true' /tmp/youtube-reconciliation-admin-route-auth.json
+          grep -q '"rejectedRequestsDoNotWriteAuditOrReadQueue":true' /tmp/youtube-reconciliation-admin-route-auth.json
+
           youtube_reconciliation_admin_queue_status=$(curl --silent --show-error --output /tmp/youtube-reconciliation-admin-queue.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-reconciliation-admin-queue-test)
           cat /tmp/youtube-reconciliation-admin-queue.json
           test "$youtube_reconciliation_admin_queue_status" = "200"
