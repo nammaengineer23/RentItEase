@@ -69,6 +69,31 @@ export function createYoutubePublishD1Store(db: YoutubePublishD1Database): Youtu
       return result.success && result.meta?.changes === 1;
     },
 
+    async recordProviderVideoId(input) {
+      const result = await db.prepare(
+        `UPDATE "YoutubePublicationAttempt"
+            SET "providerVideoId" = ?, "updatedAt" = ?
+          WHERE "assetId" = ? AND "id" = ? AND "status" = 'UPLOADING'
+            AND ("providerVideoId" IS NULL OR "providerVideoId" = ?)`
+      ).bind(input.videoId, new Date().toISOString(), input.assetId, input.attemptId, input.videoId).run();
+      return result.success && result.meta?.changes === 1;
+    },
+
+    async findReconciliation(input) {
+      const row = await db.prepare(
+        `SELECT a."providerVideoId", a."status"
+           FROM "YoutubePublicationAttempt" a
+           INNER JOIN "PropertyGeneratedReel" r ON r."id" = a."assetId"
+          WHERE a."assetId" = ? AND a."ownerId" = ? AND a."id" = ?
+            AND a."status" IN ('UPLOADING', 'RECONCILIATION_REQUIRED')`
+      ).bind(input.assetId, input.ownerId, input.attemptId).first<Record<string, unknown>>();
+      if (!row) return null;
+      return {
+        providerVideoId: typeof row.providerVideoId === 'string' ? row.providerVideoId : null,
+        status: row.status === 'UPLOADING' ? 'UPLOADING' as const : 'RECONCILIATION_REQUIRED' as const,
+      };
+    },
+
     async markReconciliationRequired(input) {
       await db.prepare(
         `UPDATE "YoutubePublicationAttempt"
