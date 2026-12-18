@@ -95,8 +95,11 @@ export async function runYoutubeOAuthCredentialD1IntegrationTests(db: YoutubeOAu
     checks.revokedRowHasNoEncryptedMaterial = revoked?.status === 'REVOKED' &&
       revoked.iv === null && revoked.ciphertext === null && revoked.revokedAt === revokedAt;
     checks.revokedCredentialCannotBeRead = await repo.findActiveForOwner({ id: credentialId, ownerId }) === null;
+    const remainingOwnerMetadata = await repo.listActiveMetadataForOwner({ ownerId, limit: 50 });
     checks.revokedCredentialAbsentFromSafeMetadata =
-      (await repo.listActiveMetadataForOwner({ ownerId })).length === 0;
+      remainingOwnerMetadata.length === 1 &&
+      remainingOwnerMetadata[0].id === callbackCredentialId &&
+      remainingOwnerMetadata[0].youtubeChannelId === callbackChannelId;
     if (Object.values(checks).some((value) => value !== true)) {
       throw new Error(`YouTube OAuth credential D1 integration checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => key).join(', ')}`);
     }
