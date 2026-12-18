@@ -23,6 +23,8 @@ export async function runYoutubeOAuthAuthorizationSessionD1IntegrationTests(
       verifierEnvelope: { envelopeVersion: 1, keyVersion: 'integration-race-k1', iv: 'R'.repeat(16), ciphertext: 'C'.repeat(32) },
       createdAt: now, expiresAt,
     });
+    checks.crossOwnerConsumeRejectedWithoutBurningSession =
+      await repo.consume({ stateHash, ownerId: `different-owner-${suffix}`, now }) === null;
     const results = await Promise.all([
       repo.consumeForCallback({ stateHash, now }),
       repo.consumeForCallback({ stateHash, now }),
@@ -36,9 +38,25 @@ export async function runYoutubeOAuthAuthorizationSessionD1IntegrationTests(
     const persisted = await db.prepare('SELECT "consumedAt" FROM "YouTubeOAuthAuthorizationSession" WHERE "id"=?')
       .bind(sessionId).first<{ consumedAt: string | null }>();
     checks.d1SessionMarkedConsumed = typeof persisted?.consumedAt === 'string';
+
+    const expiredSessionId = `oauth-session-expired-${suffix}`;
+    const expiredStateHash = crypto.randomUUID().replace(/-/g, '').padEnd(43, 'B').slice(0, 43);
+    const expiredCreatedAt = new Date(Date.now() - 20 * 60 * 1000).toISOString();
+    const expiredAt = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    checks.expiredSessionCreatedInD1 = await repo.create({
+      id: expiredSessionId, ownerId, stateHash: expiredStateHash,
+      verifierEnvelope: { envelopeVersion: 1, keyVersion: 'integration-expired-k1', iv: 'E'.repeat(16), ciphertext: 'X'.repeat(32) },
+      createdAt: expiredCreatedAt, expiresAt: expiredAt,
+    });
+    checks.expiredSessionCannotBeConsumed =
+      await repo.consumeForCallback({ stateHash: expiredStateHash, now }) === null;
+    const cleanupCount = await repo.deleteExpired({ now });
+    checks.expiredSessionCleanupRemovesExpiredRow = cleanupCount >= 1 &&
+      await db.prepare('SELECT "id" FROM "YouTubeOAuthAuthorizationSession" WHERE "id"=?')
+        .bind(expiredSessionId).first<{ id: string }>() === null;
     return checks;
   } finally {
-    await db.prepare('DELETE FROM "YouTubeOAuthAuthorizationSession" WHERE "id"=?').bind(sessionId).run();
+    await db.prepare('DELETE FROM "YouTubeOAuthAuthorizationSession" WHERE "ownerId"=?').bind(ownerId).run();
     await db.prepare('DELETE FROM "User" WHERE "id"=?').bind(ownerId).run();
   }
 }
