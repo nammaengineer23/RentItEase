@@ -531,6 +531,18 @@ app.post('/social-media/youtube/reels/:assetId/reconcile', youtubeOAuthAuthoriza
   }
 });
 
+// Admin-only owner-request review. OWNER capability is not granted here; property approval remains the capability gate.
+const adminOwnerRequestAuth = [
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try { return await resolveCanonicalApplicationUser(prisma, userId); }
+      finally { await prisma.$disconnect(); }
+    },
+  }),
+  requireApplicationRoles('ADMIN'),
+] as const;
+
 // Admin-only, read-only queue for ambiguous YouTube publication attempts.
 app.use('/admin/social-media/youtube/reconciliation', createAuthRateLimitMiddleware(
   (context) => context.env.DB as never,
@@ -665,18 +677,6 @@ app.patch('/users/request-owner',
     } finally { await prisma.$disconnect(); }
   },
 );
-
-// Admin-only owner-request review. OWNER capability is not granted here; property approval remains the capability gate.
-const adminOwnerRequestAuth = [
-  createApplicationJwtMiddleware<WorkerEnv>({
-    resolveUser: async (userId, env) => {
-      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
-      try { return await resolveCanonicalApplicationUser(prisma, userId); }
-      finally { await prisma.$disconnect(); }
-    },
-  }),
-  requireApplicationRoles('ADMIN'),
-] as const;
 
 app.get('/users/owner-requests', ...adminOwnerRequestAuth, async (context) => {
   const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
