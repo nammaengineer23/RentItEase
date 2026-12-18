@@ -8,6 +8,7 @@ CREATE TABLE "YoutubePublicationAttempt" (
   "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" DATETIME NOT NULL,
   "completedAt" DATETIME,
+  "providerVideoId" TEXT,
   CONSTRAINT "YoutubePublicationAttempt_assetId_fkey"
     FOREIGN KEY ("assetId") REFERENCES "PropertyGeneratedReel" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT "YoutubePublicationAttempt_ownerId_fkey"
