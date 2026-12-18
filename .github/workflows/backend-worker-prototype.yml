@@ -1676,6 +1676,14 @@ jobs:
           grep -q '"untrustedUploadSessionRejected":true' /tmp/youtube-video-upload-client.json
           grep -q '"invalidVideoIdRejected":true' /tmp/youtube-video-upload-client.json
           
+          youtube_reconciliation_admin_queue_status=$(curl --silent --show-error --output /tmp/youtube-reconciliation-admin-queue.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-reconciliation-admin-queue-test)
+          cat /tmp/youtube-reconciliation-admin-queue.json
+          test "$youtube_reconciliation_admin_queue_status" = "200"
+          grep -q '"status":"ok"' /tmp/youtube-reconciliation-admin-queue.json
+          grep -q '"auditedAdminQueueReturnsMinimalMetadata":true' /tmp/youtube-reconciliation-admin-queue.json
+          grep -q '"auditFailureFailsClosedBeforeQueueRead":true' /tmp/youtube-reconciliation-admin-queue.json
+          grep -q '"auditWrittenForEachAuthorizedRead":true' /tmp/youtube-reconciliation-admin-queue.json
+
           youtube_publish_reconciliation_status=$(curl --silent --show-error --output /tmp/youtube-publish-reconciliation.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-publish-reconciliation-test)
           cat /tmp/youtube-publish-reconciliation.json
           test "$youtube_publish_reconciliation_status" = "200"
