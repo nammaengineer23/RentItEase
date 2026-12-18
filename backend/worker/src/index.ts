@@ -531,6 +531,50 @@ app.post('/social-media/youtube/reels/:assetId/reconcile', youtubeOAuthAuthoriza
   }
 });
 
+// Admin-only, read-only queue for ambiguous YouTube publication attempts.
+app.use('/admin/social-media/youtube/reconciliation', createAuthRateLimitMiddleware(
+  (context) => context.env.DB as never,
+  '/admin/social-media/youtube/reconciliation',
+  20,
+));
+app.get('/admin/social-media/youtube/reconciliation', ...adminOwnerRequestAuth, async (context) => {
+  context.header('Cache-Control', 'no-store');
+  context.header('Pragma', 'no-cache');
+  try {
+    const requestedLimit = Number(context.req.query('limit') ?? '25');
+    const limit = Number.isInteger(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 50) : 25;
+    const result = await context.env.DB.prepare(
+      `SELECT a."id" AS "attemptId", a."assetId", a."ownerId", a."status",
+              a."providerVideoId", a."createdAt", a."updatedAt",
+              r."status" AS "assetStatus", r."youtubePublicationId",
+              c."approved" AS "consentApproved", c."revokedAt"
+         FROM "YoutubePublicationAttempt" a
+         INNER JOIN "PropertyGeneratedReel" r ON r."id" = a."assetId"
+         LEFT JOIN "SocialMarketingConsent" c
+           ON c."propertyId" = r."propertyId" AND c."ownerId" = r."ownerId"
+        WHERE a."status" IN ('UPLOADING', 'RECONCILIATION_REQUIRED')
+        ORDER BY a."updatedAt" ASC
+        LIMIT ?`
+    ).bind(limit).all<Record<string, unknown>>();
+    const attempts = (result.results ?? []).map((row) => ({
+      attemptId: String(row.attemptId),
+      assetId: String(row.assetId),
+      ownerId: String(row.ownerId),
+      status: String(row.status),
+      providerVideoId: typeof row.providerVideoId === 'string' ? row.providerVideoId : null,
+      createdAt: String(row.createdAt),
+      updatedAt: String(row.updatedAt),
+      assetStatus: String(row.assetStatus),
+      alreadyPublished: row.youtubePublicationId != null,
+      marketingConsentActive: row.consentApproved === 1 && row.revokedAt == null,
+      manualReviewRequired: row.providerVideoId == null || !(row.consentApproved === 1 && row.revokedAt == null),
+    }));
+    return context.json({ status: 'ok', count: attempts.length, attempts });
+  } catch {
+    return context.json({ status: 'unavailable', error: 'The YouTube reconciliation queue is unavailable.' }, 503);
+  }
+});
+
 // Public Google redirect: the one-time state capability recovers its stored owner.
 app.use('/oauth/youtube/callback', createAuthRateLimitMiddleware(
   (context) => context.env.DB as never,
