@@ -36,6 +36,9 @@ import { runYoutubeVideoUploadClientSyntheticTests } from './storage/youtube-vid
 import { runYoutubePublishOrchestratorSyntheticTests } from './storage/youtube-publish-orchestrator.synthetic-test';
 import { runYoutubePublishD1StoreSyntheticTests } from './storage/youtube-publish.d1-store.synthetic-test';
 import { runYoutubePublishD1IntegrationTests } from './storage/youtube-publish.d1.integration-test';
+import { reconcileYoutubePublishAttempt } from './storage/youtube-publish-reconciliation';
+import { createYoutubePublishD1Store } from './storage/youtube-publish.d1-store';
+import { createOwnerYoutubePublishCredentials } from './storage/youtube-publish-credentials';
 import { runYoutubePublishReconciliationSyntheticTests } from './storage/youtube-publish-reconciliation.synthetic-test';
 import { runYoutubeOAuthTokenSyntheticTests } from './storage/youtube-oauth-token.synthetic-test';
 import { runYoutubeOAuthCodeExchangeSyntheticTests } from './storage/youtube-oauth-code-exchange.synthetic-test';
@@ -475,6 +478,56 @@ app.delete('/social-media/youtube/connection/:credentialId', youtubeOAuthAuthori
     return context.json(httpResult.body, httpResult.statusCode);
   } catch {
     return context.json({ status: 'failed', error: 'YouTube connection could not be disconnected safely.' }, 503);
+  }
+});
+
+
+// Owner-scoped recovery only: this endpoint checks a known YouTube upload and
+// never starts a new upload. The owner identity comes exclusively from JWT auth.
+app.use('/social-media/youtube/reels/*/reconcile', createAuthRateLimitMiddleware(
+  (context) => context.env.DB as never,
+  '/social-media/youtube/reels/reconcile',
+  10,
+));
+app.post('/social-media/youtube/reels/:assetId/reconcile', youtubeOAuthAuthorizationAuth, async (context) => {
+  const user = context.get('applicationUser');
+  context.header('Cache-Control', 'no-store');
+  context.header('Pragma', 'no-cache');
+  if (user.role !== 'OWNER' && user.role !== 'ADMIN') {
+    return context.json({ status: 'forbidden' }, 403);
+  }
+  const assetId = context.req.param('assetId');
+  if (!assetId || assetId.length > 128 || !/^[A-Za-z0-9_-]+$/.test(assetId)) {
+    return context.json({ status: 'invalid_request', error: 'A valid generated-reel ID is required.' }, 400);
+  }
+  let body: { attemptId?: unknown };
+  try { body = await context.req.json(); }
+  catch { return context.json({ status: 'invalid_request', error: 'A valid reconciliation request is required.' }, 400); }
+  if (typeof body.attemptId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(body.attemptId)) {
+    return context.json({ status: 'invalid_request', error: 'A valid publication attempt ID is required.' }, 400);
+  }
+  try {
+    const store = createYoutubePublishD1Store(context.env.DB as never);
+    const credentials = createOwnerYoutubePublishCredentials({
+      db: context.env.DB as never,
+      keyringSecret: context.env.YOUTUBE_OAUTH_ENCRYPTION_KEYRING,
+      activeKeyVersion: context.env.YOUTUBE_OAUTH_ACTIVE_KEY_VERSION,
+      clientId: context.env.YOUTUBE_OAUTH_CLIENT_ID,
+      clientSecret: context.env.YOUTUBE_OAUTH_CLIENT_SECRET,
+      journalNamespace: context.env.YOUTUBE_OAUTH_RECOVERY_JOURNAL,
+    });
+    const result = await reconcileYoutubePublishAttempt({
+      ownerId: user.id,
+      assetId,
+      attemptId: body.attemptId,
+    }, {
+      store,
+      getFreshAccessToken: credentials.getFreshAccessToken,
+      expectedPrivacy: 'public',
+    });
+    return context.json(result);
+  } catch {
+    return context.json({ status: 'unavailable', error: 'YouTube reconciliation could not be completed safely. Retry later or contact support.' }, 503);
   }
 });
 
