@@ -40,7 +40,7 @@ export function createYoutubePublishD1Store(db: YoutubePublishD1Database): Youtu
         title: typeof row.preparedTitle === 'string' && row.preparedTitle.trim()
           ? row.preparedTitle : 'RentItEase property reel',
         description: typeof row.preparedCaption === 'string' ? row.preparedCaption : '',
-        status: row.status === 'AVAILABLE' ? 'AVAILABLE' : 'RETIRED',
+        status: row.status === 'AVAILABLE' ? 'AVAILABLE' : 'DELETED',
         youtubePublicationId: typeof row.youtubePublicationId === 'string' ? row.youtubePublicationId : null,
         marketingConsentActive: row.consentApproved === 1 && row.revokedAt == null,
       };
@@ -68,18 +68,31 @@ export function createYoutubePublishD1Store(db: YoutubePublishD1Database): Youtu
     },
 
     async recordConfirmedPublication(input) {
+      const now = new Date().toISOString();
+      // D1 batches are transactional. First transition the exact claimed attempt
+      // only when its asset is still publishable; then persist the asset only
+      // when that same attempt reached PUBLISHED in this transaction.
       const statements = [
-        db.prepare(
-          `UPDATE "PropertyGeneratedReel"
-              SET "youtubePublicationId" = ?, "youtubeUrl" = ?, "youtubePublishedAt" = ?, "updatedAt" = ?
-            WHERE "id" = ? AND "status" = 'AVAILABLE' AND "youtubePublicationId" IS NULL`
-        ).bind(input.publicationId, input.url, input.publishedAt.toISOString(),
-          new Date().toISOString(), input.assetId),
         db.prepare(
           `UPDATE "YoutubePublicationAttempt"
               SET "status" = 'PUBLISHED', "completedAt" = ?, "updatedAt" = ?
-            WHERE "assetId" = ? AND "status" IN ('CLAIMED', 'UPLOADING', 'RECONCILIATION_REQUIRED')`
-        ).bind(new Date().toISOString(), new Date().toISOString(), input.assetId),
+            WHERE "assetId" = ? AND "status" IN ('CLAIMED', 'UPLOADING', 'RECONCILIATION_REQUIRED')
+              AND EXISTS (
+                SELECT 1 FROM "PropertyGeneratedReel" r
+                 WHERE r."id" = "YoutubePublicationAttempt"."assetId"
+                   AND r."status" = 'AVAILABLE' AND r."youtubePublicationId" IS NULL
+              )`
+        ).bind(now, now, input.assetId),
+        db.prepare(
+          `UPDATE "PropertyGeneratedReel"
+              SET "youtubePublicationId" = ?, "youtubeUrl" = ?, "youtubePublishedAt" = ?, "updatedAt" = ?
+            WHERE "id" = ? AND "status" = 'AVAILABLE' AND "youtubePublicationId" IS NULL
+              AND EXISTS (
+                SELECT 1 FROM "YoutubePublicationAttempt" a
+                 WHERE a."assetId" = "PropertyGeneratedReel"."id" AND a."status" = 'PUBLISHED'
+              )`
+        ).bind(input.publicationId, input.url, input.publishedAt.toISOString(),
+          now, input.assetId),
       ];
       const results = await db.batch(statements);
       return results.length === 2 &&
