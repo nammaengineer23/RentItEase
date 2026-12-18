@@ -95,10 +95,14 @@ closed, must not return the access token, and must not blindly repeat refresh.
   without starting another provider refresh or key rotation in that invocation.
   An unresolved lock without a recoverable journal remains fail-closed and
   requires controlled operator reconciliation or reauthorization.
-- The lock is currently infrastructure only; it is not yet wired into the
-  refresh or rotation orchestrators. Do not claim concurrency protection at
-  those call sites until acquisition, phase transitions, failure handling and
-  crash-recovery tests are integrated.
+- The lock is wired into the refresh, key-rotation, and disconnect
+  orchestrators. Each path acquires and verifies the per-credential lock before
+  sensitive work, re-reads durable state after acquisition, and releases only
+  after an explicit `SAFE_TO_RELEASE` transition. Uncertain outcomes retain
+  the lock for recovery. The Worker integration tests exercise refresh
+  recovery, rotation recovery, disconnect exclusion, and interrupted safe
+  release. This is prototype-level coverage; staging concurrency and crash
+  behavior still require acceptance testing.
 
 ## Expiry and cleanup
 
@@ -121,11 +125,13 @@ must preserve audit evidence and must never log envelope contents.
 
 ## Required Durable Object binding
 
-The Worker prototype will need a binding such as
-`YOUTUBE_OAUTH_RECOVERY_JOURNAL`, backed by a SQLite-backed Durable Object
-class and a Wrangler `new_sqlite_classes` migration. This is a new staging
-resource prerequisite. Do not deploy or create the remote namespace until the
-staging resource owner explicitly approves it.
+The Worker prototype now declares the `YOUTUBE_OAUTH_RECOVERY_JOURNAL` binding,
+exports the `YoutubeOAuthRefreshRecoveryJournal` class, and includes a Wrangler
+`new_sqlite_classes` migration. The checked-in Wrangler configuration remains
+local/prototype configuration; it does not prove that a remote staging
+namespace exists or has been migrated. Creating or migrating remote staging
+resources remains an approval-gated prerequisite. Do not deploy or create the
+remote namespace until the staging resource owner explicitly approves it.
 
 The binding is independent of D1 but shares the Worker deployment boundary.
 Availability and durability assumptions must be verified against Cloudflare's
@@ -133,17 +139,18 @@ current Durable Objects platform behavior during staging acceptance.
 
 ## Implementation and test gates
 
-- [ ] Implement the Durable Object journal class and typed Worker binding.
-- [ ] Implement encrypted, owner/credential-bound pending-record write/read.
-- [ ] Implement idempotent completion and safe invalidation.
-- [ ] Recover pending records before any new Google refresh request.
-- [ ] Write journal before D1 when Google returns a replacement token.
-- [ ] Keep D1 CAS and audit-event persistence atomic.
+- [x] Implement the Durable Object journal class, typed Worker binding, and
+      local SQLite-class migration declaration.
+- [x] Implement encrypted, owner/credential-bound pending-record write/read.
+- [x] Implement idempotent completion and safe invalidation.
+- [x] Recover pending records before any new Google refresh request.
+- [x] Write journal before D1 when Google returns a replacement token.
+- [x] Keep D1 CAS and audit-event persistence atomic.
 - [ ] Verify D1 outage after journal persistence; later invocation recovers
       without another Google call.
 - [ ] Verify journal unavailable before first write fails closed and returns no
       access token.
-- [ ] Verify ambiguous D1 commit is confirmed by exact envelope plus audit ID.
+- [x] Verify ambiguous D1 commit is confirmed by exact envelope plus audit ID.
 - [ ] Verify owner mismatch, credential mismatch, replay, stale operation,
       conflicting pending operation and expired record retention without data loss.
 - [ ] Verify revoke/disconnect invalidates any pending journal record safely.
