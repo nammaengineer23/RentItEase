@@ -18,6 +18,7 @@ export type ConfirmedYoutubePublication = {
 export interface YoutubePublicationStore {
   recordConfirmedPublication(input: {
     assetId: string;
+    attemptId: string;
     publicationId: string;
     url: string;
     publishedAt: Date;
@@ -31,6 +32,7 @@ export interface YoutubePublicationStore {
  */
 export async function confirmYoutubePublication(input: {
   assetId: string;
+  attemptId: string;
   video: YoutubeVideoStatus;
   expectedPrivacy?: 'public' | 'unlisted';
   publishedAt: Date;
@@ -63,6 +65,7 @@ export async function confirmYoutubePublication(input: {
   };
   const persisted = await input.store.recordConfirmedPublication({
     assetId: input.assetId,
+    attemptId: input.attemptId,
     ...publication,
   });
   if (!persisted) {
