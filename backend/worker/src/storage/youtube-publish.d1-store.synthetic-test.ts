@@ -7,7 +7,7 @@ export async function runYoutubePublishD1StoreSyntheticTests(): Promise<Record<s
     id: 'reel-1', ownerId: 'owner-1', objectKey: 'generated/reel-1.mp4',
     contentType: 'video/mp4', byteSize: 1024, status: 'AVAILABLE',
     youtubePublicationId: null, consentApproved: 1, revokedAt: null,
-    providerVideoId: 'yt-provider-123', status: 'UPLOADING',
+    providerVideoId: 'yt-provider-123',
     preparedTitle: 'Approved reel', preparedCaption: 'Approved caption',
   };
   let runChanges = 1;
