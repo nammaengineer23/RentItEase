@@ -33,8 +33,8 @@ function createQueueDb() {
 export async function runYoutubeReconciliationAdminRouteAuthTests() {
   const secret = 'synthetic-admin-route-secret-with-at-least-32-bytes';
   const now = Math.floor(Date.now() / 1000);
-  const adminToken = await signApplicationJwtTestToken({ sub: 'synthetic-admin', role: 'USER', iat: now - 5, exp: now + 300 }, secret);
-  const userToken = await signApplicationJwtTestToken({ sub: 'synthetic-user', role: 'ADMIN', iat: now - 5, exp: now + 300 }, secret);
+  const adminToken = await signApplicationJwtTestToken({ sub: 'synthetic-admin', email: 'synthetic-admin@example.invalid', role: 'USER', iat: now - 5, exp: now + 300 }, secret);
+  const userToken = await signApplicationJwtTestToken({ sub: 'synthetic-user', email: 'synthetic-user@example.invalid', role: 'ADMIN', iat: now - 5, exp: now + 300 }, secret);
   const db = createQueueDb();
   const app = new Hono<{ Bindings: TestBindings; Variables: ApplicationJwtVariables }>();
   app.use('/admin/social-media/youtube/reconciliation', createApplicationJwtMiddleware<TestBindings>({
