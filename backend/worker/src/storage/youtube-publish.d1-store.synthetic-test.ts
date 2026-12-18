@@ -7,6 +7,7 @@ export async function runYoutubePublishD1StoreSyntheticTests(): Promise<Record<s
     id: 'reel-1', ownerId: 'owner-1', objectKey: 'generated/reel-1.mp4',
     contentType: 'video/mp4', byteSize: 1024, status: 'AVAILABLE',
     youtubePublicationId: null, consentApproved: 1, revokedAt: null,
+    providerVideoId: 'yt-provider-123', status: 'UPLOADING',
     preparedTitle: 'Approved reel', preparedCaption: 'Approved caption',
   };
   let runChanges = 1;
@@ -62,6 +63,17 @@ export async function runYoutubePublishD1StoreSyntheticTests(): Promise<Record<s
       !uploadingSql.includes("AND \"status\" = 'CLAIMED'")) {
     throw new Error('Upload start must be a compare-and-set from CLAIMED.');
   }
+  if (!(await store.recordProviderVideoId({ assetId: 'reel-1', attemptId: 'attempt-1', videoId: 'yt-provider-123' }))) {
+    throw new Error('The exact uploading attempt must persist its YouTube video ID.');
+  }
+  const providerIdSql = queries[queries.length - 1];
+  if (!providerIdSql.includes('"providerVideoId" = ?') || !providerIdSql.includes("AND \"status\" = 'UPLOADING'")) {
+    throw new Error('Provider video ID must be persisted only for the matching UPLOADING attempt.');
+  }
+  const recovery = await store.findReconciliation({ assetId: 'reel-1', ownerId: 'owner-1', attemptId: 'attempt-1' });
+  if (!recovery || recovery.providerVideoId !== 'yt-provider-123') {
+    throw new Error('Reconciliation lookup must return the owner-scoped persisted provider ID.');
+  }
   await store.markReconciliationRequired({ assetId: 'reel-1', attemptId: 'attempt-1' });
   const reconciliationSql = queries[queries.length - 1];
   if (!reconciliationSql.includes("SET \"status\" = 'RECONCILIATION_REQUIRED'") ||
@@ -96,6 +108,8 @@ export async function runYoutubePublishD1StoreSyntheticTests(): Promise<Record<s
     preUploadReleaseRestrictedToClaimedAttempt: true,
     uploadStartedCompareAndSet: true,
     ambiguousUploadRequiresReconciliation: true,
+    providerVideoIdPersistedBeforeStatusPolling: true,
+    ownerScopedReconciliationLookup: true,
     publicationCompletionBoundToAttemptId: true,
     publicationAndAttemptCompletionBatched: true,
     noR2DeleteOperationAvailable: true,
