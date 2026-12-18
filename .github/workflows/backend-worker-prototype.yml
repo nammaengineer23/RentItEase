@@ -1305,6 +1305,15 @@ jobs:
           grep -q '"otherOwnerCannotListConnectionMetadata":true' /tmp/youtube-oauth-credential-d1-integration.json
           grep -q '"revokedCredentialAbsentFromSafeMetadata":true' /tmp/youtube-oauth-credential-d1-integration.json
 
+          youtube_oauth_session_d1_status=$(curl --silent --show-error --output /tmp/youtube-oauth-session-d1-integration.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-authorization-session-d1-test)
+          cat /tmp/youtube-oauth-session-d1-integration.json
+          test "$youtube_oauth_session_d1_status" = "200"
+          grep -q '"status":"ok"' /tmp/youtube-oauth-session-d1-integration.json
+          grep -q '"sessionCreatedInD1":true' /tmp/youtube-oauth-session-d1-integration.json
+          grep -q '"concurrentD1ConsumeHasExactlyOneWinner":true' /tmp/youtube-oauth-session-d1-integration.json
+          grep -q '"replayAfterConcurrentConsumeRejected":true' /tmp/youtube-oauth-session-d1-integration.json
+          grep -q '"d1SessionMarkedConsumed":true' /tmp/youtube-oauth-session-d1-integration.json
+
           youtube_credential_rotation_status=$(curl --silent --show-error --output /tmp/youtube-oauth-credential-rotation-orchestration.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-credential-rotation-orchestration-test)
           cat /tmp/youtube-oauth-credential-rotation-orchestration.json
           test "$youtube_credential_rotation_status" = "200"
