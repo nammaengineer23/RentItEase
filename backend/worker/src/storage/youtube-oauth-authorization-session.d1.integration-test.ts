@@ -41,8 +41,9 @@ export async function runYoutubeOAuthAuthorizationSessionD1IntegrationTests(
 
     const expiredSessionId = `oauth-session-expired-${suffix}`;
     const expiredStateHash = crypto.randomUUID().replace(/-/g, '').padEnd(43, 'B').slice(0, 43);
-    const expiredCreatedAt = new Date(Date.now() - 20 * 60 * 1000).toISOString();
-    const expiredAt = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    const nowMs = Date.parse(now);
+    const expiredCreatedAt = new Date(nowMs - 20 * 60 * 1000).toISOString();
+    const expiredAt = new Date(nowMs - 10 * 60 * 1000).toISOString();
     checks.expiredSessionCreatedInD1 = await repo.create({
       id: expiredSessionId, ownerId, stateHash: expiredStateHash,
       verifierEnvelope: { envelopeVersion: 1, keyVersion: 'integration-expired-k1', iv: 'E'.repeat(16), ciphertext: 'X'.repeat(32) },
