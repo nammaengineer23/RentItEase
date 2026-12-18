@@ -34,9 +34,22 @@ export async function runYoutubeReconciliationAdminQueueSyntheticTests(): Promis
     headers.get('pragma') === 'no-cache' && body.count === 1 &&
     body.attempts[0]?.manualReviewRequired === false &&
     !JSON.stringify(body).includes('objectKey') && !JSON.stringify(body).includes('accessToken');
+  row.youtubePublicationId = 'already-published';
+  const published = await handler(context);
+  const publishedBody = await published.json() as { attempts: Array<Record<string, unknown>> };
+  const publishedFlagged = published.status === 200 &&
+    publishedBody.attempts[0]?.alreadyPublished === true &&
+    publishedBody.attempts[0]?.manualReviewRequired === true;
+  row.youtubePublicationId = null;
+  row.assetStatus = 'DELETED';
+  const unavailable = await handler(context);
+  const unavailableBody = await unavailable.json() as { attempts: Array<Record<string, unknown>> };
+  const unavailableFlagged = unavailable.status === 200 &&
+    unavailableBody.attempts[0]?.manualReviewRequired === true;
+  row.assetStatus = 'AVAILABLE';
   auditSucceeds = false;
   const readsBeforeFailure = queueReads;
   const failed = await handler(context);
   const failClosed = failed.status === 503 && queueReads === readsBeforeFailure;
-  return { auditedAdminQueueReturnsMinimalMetadata: success, auditFailureFailsClosedBeforeQueueRead: failClosed, auditWrittenForEachAuthorizedRead: auditWrites === 2 };
+  return { auditedAdminQueueReturnsMinimalMetadata: success, alreadyPublishedAttemptFlaggedForReview: publishedFlagged, unavailableAssetFlaggedForReview: unavailableFlagged, auditFailureFailsClosedBeforeQueueRead: failClosed, auditWrittenForEachAuthorizedRead: auditWrites === 4 };
 }
