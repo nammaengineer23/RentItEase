@@ -119,22 +119,23 @@ export function createYoutubePublishD1Store(db: YoutubePublishD1Database): Youtu
           `UPDATE "YoutubePublicationAttempt"
               SET "status" = 'PUBLISHED', "completedAt" = ?, "updatedAt" = ?
             WHERE "assetId" = ? AND "id" = ? AND "status" IN ('UPLOADING', 'RECONCILIATION_REQUIRED')
+              AND "providerVideoId" = ?
               AND EXISTS (
                 SELECT 1 FROM "PropertyGeneratedReel" r
                  WHERE r."id" = "YoutubePublicationAttempt"."assetId"
                    AND r."status" = 'AVAILABLE' AND r."youtubePublicationId" IS NULL
               )`
-        ).bind(now, now, input.assetId, input.attemptId),
+        ).bind(now, now, input.assetId, input.attemptId, input.publicationId),
         db.prepare(
           `UPDATE "PropertyGeneratedReel"
               SET "youtubePublicationId" = ?, "youtubeUrl" = ?, "youtubePublishedAt" = ?, "updatedAt" = ?
             WHERE "id" = ? AND "status" = 'AVAILABLE' AND "youtubePublicationId" IS NULL
               AND EXISTS (
                 SELECT 1 FROM "YoutubePublicationAttempt" a
-                 WHERE a."assetId" = "PropertyGeneratedReel"."id" AND a."status" = 'PUBLISHED'
+                 WHERE a."assetId" = "PropertyGeneratedReel"."id" AND a."id" = ? AND a."status" = 'PUBLISHED'
               )`
         ).bind(input.publicationId, input.url, input.publishedAt.toISOString(),
-          now, input.assetId),
+          now, input.assetId, input.attemptId),
       ];
       const results = await db.batch(statements);
       return results.length === 2 &&
