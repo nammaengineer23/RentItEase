@@ -51,10 +51,21 @@ export async function runYoutubeOAuthAuthorizationSessionD1IntegrationTests(
     });
     checks.expiredSessionCannotBeConsumed =
       await repo.consumeForCallback({ stateHash: expiredStateHash, now }) === null;
-    const cleanupCount = await repo.deleteExpired({ now });
-    checks.expiredSessionCleanupRemovesExpiredRow = cleanupCount >= 1 &&
+    const consumedExpiredSessionId = `oauth-session-consumed-expired-${suffix}`;
+    const consumedExpiredStateHash = crypto.randomUUID().replace(/-/g, '').padEnd(43, 'D').slice(0, 43);
+    checks.consumedSessionCreatedInD1 = await repo.create({
+      id: consumedExpiredSessionId, ownerId, stateHash: consumedExpiredStateHash,
+      verifierEnvelope: { envelopeVersion: 1, keyVersion: 'integration-consumed-k1', iv: 'K'.repeat(16), ciphertext: 'Y'.repeat(32) },
+      createdAt: now, expiresAt,
+    });
+    checks.consumedSessionMarkedConsumed = await repo.consumeForCallback({ stateHash: consumedExpiredStateHash, now }) !== null;
+    const cleanupNow = new Date(Date.parse(now) + 20 * 60 * 1000).toISOString();
+    const cleanupCount = await repo.deleteExpired({ now: cleanupNow });
+    checks.expiredSessionCleanupRemovesOnlyExpiredActiveRows = cleanupCount >= 1 &&
       await db.prepare('SELECT "id" FROM "YouTubeOAuthAuthorizationSession" WHERE "id"=?')
-        .bind(expiredSessionId).first<{ id: string }>() === null;
+        .bind(expiredSessionId).first<{ id: string }>() === null &&
+      await db.prepare('SELECT "id" FROM "YouTubeOAuthAuthorizationSession" WHERE "id"=?')
+        .bind(consumedExpiredSessionId).first<{ id: string }>() !== null;
     return checks;
   } finally {
     await db.prepare('DELETE FROM "YouTubeOAuthAuthorizationSession" WHERE "ownerId"=?').bind(ownerId).run();
