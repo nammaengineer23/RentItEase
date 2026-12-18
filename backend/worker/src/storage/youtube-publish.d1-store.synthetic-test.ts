@@ -54,6 +54,20 @@ export async function runYoutubePublishD1StoreSyntheticTests(): Promise<Record<s
     throw new Error('A conflicting D1 claim must fail closed.');
   }
 
+  if (!(await store.markUploadStarted({ assetId: 'reel-1', attemptId: 'attempt-1' }))) {
+    throw new Error('A matching CLAIMED attempt must transition to UPLOADING.');
+  }
+  const uploadingSql = queries[queries.length - 1];
+  if (!uploadingSql.includes("SET \"status\" = 'UPLOADING'") ||
+      !uploadingSql.includes("AND \"status\" = 'CLAIMED'")) {
+    throw new Error('Upload start must be a compare-and-set from CLAIMED.');
+  }
+  await store.markReconciliationRequired({ assetId: 'reel-1', attemptId: 'attempt-1' });
+  const reconciliationSql = queries[queries.length - 1];
+  if (!reconciliationSql.includes("SET \"status\" = 'RECONCILIATION_REQUIRED'") ||
+      !reconciliationSql.includes("AND \"status\" = 'UPLOADING'")) {
+    throw new Error('Ambiguous outcomes must transition only UPLOADING attempts to reconciliation.');
+  }
   await store.releasePreUploadAttempt({ assetId: 'reel-1', attemptId: 'attempt-1' });
   const releaseSql = queries[queries.length - 1];
   if (!releaseSql.includes('"status" = \'CLAIMED\'') || !releaseSql.includes('"id" = ?')) {
@@ -61,7 +75,7 @@ export async function runYoutubePublishD1StoreSyntheticTests(): Promise<Record<s
   }
 
   const persisted = await store.recordConfirmedPublication({
-    assetId: 'reel-1', publicationId: 'yt-123',
+    assetId: 'reel-1', attemptId: 'attempt-1', publicationId: 'yt-123',
     url: 'https://www.youtube.com/watch?v=yt-123',
     publishedAt: new Date('2026-12-18T00:00:00.000Z'),
   });
@@ -80,6 +94,9 @@ export async function runYoutubePublishD1StoreSyntheticTests(): Promise<Record<s
     atomicUniqueAttemptClaim: true,
     conflictingClaimRejected: true,
     preUploadReleaseRestrictedToClaimedAttempt: true,
+    uploadStartedCompareAndSet: true,
+    ambiguousUploadRequiresReconciliation: true,
+    publicationCompletionBoundToAttemptId: true,
     publicationAndAttemptCompletionBatched: true,
     noR2DeleteOperationAvailable: true,
   };
