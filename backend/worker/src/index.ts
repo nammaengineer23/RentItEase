@@ -38,6 +38,8 @@ import { runYoutubePublishD1StoreSyntheticTests } from './storage/youtube-publis
 import { runYoutubePublishD1IntegrationTests } from './storage/youtube-publish.d1.integration-test';
 import { reconcileYoutubePublishAttempt } from './storage/youtube-publish-reconciliation';
 import { createYoutubePublishD1Store } from './storage/youtube-publish.d1-store';
+import { createAdminYoutubeReconciliationQueueHandler } from './storage/youtube-reconciliation-admin-queue';
+import { runYoutubeReconciliationAdminQueueSyntheticTests } from './storage/youtube-reconciliation-admin-queue.synthetic-test';
 import { createOwnerYoutubePublishCredentials } from './storage/youtube-publish-credentials';
 import { runYoutubePublishReconciliationSyntheticTests } from './storage/youtube-publish-reconciliation.synthetic-test';
 import { runYoutubeOAuthTokenSyntheticTests } from './storage/youtube-oauth-token.synthetic-test';
@@ -549,50 +551,19 @@ app.use('/admin/social-media/youtube/reconciliation', createAuthRateLimitMiddlew
   '/admin/social-media/youtube/reconciliation',
   20,
 ));
-app.get('/admin/social-media/youtube/reconciliation', ...adminOwnerRequestAuth, async (context) => {
-  context.header('Cache-Control', 'no-store');
-  context.header('Pragma', 'no-cache');
+app.get('/admin/social-media/youtube/reconciliation', ...adminOwnerRequestAuth,
+  createAdminYoutubeReconciliationQueueHandler(),
+);
+
+// Synthetic queue-handler test uses a fake D1 adapter and never accesses account data.
+app.post('/db/youtube-reconciliation-admin-queue-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
   try {
-    const admin = context.get('applicationUser') as { id: string };
-    const audit = await context.env.DB.prepare(
-      `INSERT INTO "AdminAuditLog"
-        ("id", "adminId", "action", "resource", "resourceId", "createdAt")
-       VALUES (?, ?, 'VIEW_YOUTUBE_RECONCILIATION_QUEUE', 'YOUTUBE_PUBLICATION_ATTEMPT', NULL, ?)`
-    ).bind(crypto.randomUUID(), admin.id, new Date().toISOString()).run();
-    if (!audit.success || audit.meta?.changes !== 1) {
-      return context.json({ status: 'unavailable', error: 'The reconciliation audit record could not be saved.' }, 503);
-    }
-    const requestedLimit = Number(context.req.query('limit') ?? '25');
-    const limit = Number.isInteger(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 50) : 25;
-    const result = await context.env.DB.prepare(
-      `SELECT a."id" AS "attemptId", a."assetId", a."ownerId", a."status",
-              a."providerVideoId", a."createdAt", a."updatedAt",
-              r."status" AS "assetStatus", r."youtubePublicationId",
-              c."approved" AS "consentApproved", c."revokedAt"
-         FROM "YoutubePublicationAttempt" a
-         INNER JOIN "PropertyGeneratedReel" r ON r."id" = a."assetId"
-         LEFT JOIN "SocialMarketingConsent" c
-           ON c."propertyId" = r."propertyId" AND c."ownerId" = r."ownerId"
-        WHERE a."status" IN ('UPLOADING', 'RECONCILIATION_REQUIRED')
-        ORDER BY a."updatedAt" ASC
-        LIMIT ?`
-    ).bind(limit).all<Record<string, unknown>>();
-    const attempts = (result.results ?? []).map((row) => ({
-      attemptId: String(row.attemptId),
-      assetId: String(row.assetId),
-      ownerId: String(row.ownerId),
-      status: String(row.status),
-      providerVideoId: typeof row.providerVideoId === 'string' ? row.providerVideoId : null,
-      createdAt: String(row.createdAt),
-      updatedAt: String(row.updatedAt),
-      assetStatus: String(row.assetStatus),
-      alreadyPublished: row.youtubePublicationId != null,
-      marketingConsentActive: row.consentApproved === 1 && row.revokedAt == null,
-      manualReviewRequired: row.providerVideoId == null || !(row.consentApproved === 1 && row.revokedAt == null),
-    }));
-    return context.json({ status: 'ok', count: attempts.length, attempts });
+    const checks = await runYoutubeReconciliationAdminQueueSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-reconciliation-admin-queue', ...checks }, passed ? 200 : 500);
   } catch {
-    return context.json({ status: 'unavailable', error: 'The YouTube reconciliation queue is unavailable.' }, 503);
+    return context.json({ status: 'failed', test: 'youtube-reconciliation-admin-queue' }, 500);
   }
 });
 
