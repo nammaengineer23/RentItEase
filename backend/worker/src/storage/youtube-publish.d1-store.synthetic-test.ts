@@ -87,8 +87,8 @@ export async function runYoutubePublishD1StoreSyntheticTests(): Promise<Record<s
   }
 
   const persisted = await store.recordConfirmedPublication({
-    assetId: 'reel-1', attemptId: 'attempt-1', publicationId: 'yt-123',
-    url: 'https://www.youtube.com/watch?v=yt-123',
+    assetId: 'reel-1', attemptId: 'attempt-1', publicationId: 'yt-provider-123',
+    url: 'https://www.youtube.com/watch?v=yt-provider-123',
     publishedAt: new Date('2026-12-18T00:00:00.000Z'),
   });
   if (!persisted || batches.length !== 1 || batches[0].length !== 2) {
