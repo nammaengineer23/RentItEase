@@ -50,6 +50,19 @@ export async function runYoutubeOAuthAuthorizationSessionSyntheticTests(): Promi
   checks.rejectsReplay = replay === null;
   const malformed = await consumeYoutubeOAuthAuthorization({ ownerId: 'owner-a', state: 'invalid', keyring, repository, now });
   checks.rejectsMalformedState = malformed === null;
+
+  const concurrentStarted = await startYoutubeOAuthAuthorization({
+    ownerId: 'owner-a', clientId: 'synthetic.apps.googleusercontent.com',
+    redirectUri: 'https://staging.example.invalid/oauth/youtube/callback',
+    keyring, repository, now, createId: () => 'session-concurrent',
+  });
+  const concurrentState = new URL(concurrentStarted.authorizationUrl).searchParams.get('state')!;
+  const concurrentResults = await Promise.all([
+    consumeYoutubeOAuthAuthorization({ ownerId: 'owner-a', state: concurrentState, keyring, repository, now }),
+    consumeYoutubeOAuthAuthorization({ ownerId: 'owner-a', state: concurrentState, keyring, repository, now }),
+  ]);
+  checks.concurrentConsumeIsOneTime = concurrentResults.filter((result) => result !== null).length === 1 &&
+    concurrentResults.filter((result) => result === null).length === 1;
   if (Object.values(checks).some((value) => value !== true)) throw new Error(`YouTube OAuth orchestration failed: ${Object.entries(checks).filter(([,v])=>!v).map(([k])=>k).join(', ')}`);
   return checks;
 }
