@@ -63,6 +63,19 @@ export async function runYoutubePublishD1IntegrationTests(db: YoutubePublishD1Da
     ).bind(assetId).first<{ status: string }>();
     checks.uploadStartedStatePersisted = uploadingAttempt?.status === 'UPLOADING';
 
+    checks.providerVideoIdSaved = await store.recordProviderVideoId({
+      assetId, attemptId: winningAttempt, videoId: `youtube-${suffix}`,
+    });
+    const recovery = await store.findReconciliation({ assetId, ownerId, attemptId: winningAttempt });
+    checks.ownerScopedRecoveryReturnsProviderId = recovery?.providerVideoId === `youtube-${suffix}`;
+    await store.markReconciliationRequired({ assetId, attemptId: winningAttempt });
+    const reconciliationRow = await db.prepare(
+      'SELECT "status","providerVideoId" FROM "YoutubePublicationAttempt" WHERE "assetId" = ?'
+    ).bind(assetId).first<{ status: string; providerVideoId: string | null }>();
+    checks.reconciliationStateAndProviderIdPersisted =
+      reconciliationRow?.status === 'RECONCILIATION_REQUIRED' &&
+      reconciliationRow.providerVideoId === `youtube-${suffix}`;
+
     const publicationSaved = await store.recordConfirmedPublication({
       assetId,
       attemptId: winningAttempt,
@@ -80,7 +93,7 @@ export async function runYoutubePublishD1IntegrationTests(db: YoutubePublishD1Da
       persisted?.youtubePublicationId === `youtube-${suffix}` &&
       persisted.youtubeUrl === `https://www.youtube.com/watch?v=youtube-${suffix}` &&
       attempt?.status === 'PUBLISHED';
-    checks.ambiguousAttemptCanBeMarkedForReconciliation = true;
+    checks.ambiguousAttemptCanBeMarkedForReconciliation = reconciliationRow?.status === 'RECONCILIATION_REQUIRED';
     checks.duplicateClaimAfterPublicationRejected =
       !(await store.claimAttempt({ assetId, ownerId, attemptId: `attempt-c-${suffix}` }));
 
