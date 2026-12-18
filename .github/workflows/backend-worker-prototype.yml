@@ -1553,6 +1553,7 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-publication-d1-store-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-status-client-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-video-upload-client-test)" = "404"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-publish-orchestrator-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-authorization-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-token-test)" = "404"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8788/db/youtube-oauth-audit-test)" = "404"
@@ -1672,6 +1673,17 @@ jobs:
           grep -q '"untrustedUploadSessionRejected":true' /tmp/youtube-video-upload-client.json
           grep -q '"invalidVideoIdRejected":true' /tmp/youtube-video-upload-client.json
           
+          youtube_publish_orchestrator_status=$(curl --silent --show-error --output /tmp/youtube-publish-orchestrator.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-publish-orchestrator-test)
+          cat /tmp/youtube-publish-orchestrator.json
+          test "$youtube_publish_orchestrator_status" = "200"
+          grep -q '"status":"ok"' /tmp/youtube-publish-orchestrator.json
+          grep -q '"revokedConsentRejected":true' /tmp/youtube-publish-orchestrator.json
+          grep -q '"ownerMismatchRejected":true' /tmp/youtube-publish-orchestrator.json
+          grep -q '"duplicateAttemptRejected":true' /tmp/youtube-publish-orchestrator.json
+          grep -q '"ambiguousUploadRetainsClaim":true' /tmp/youtube-publish-orchestrator.json
+          grep -q '"failedProcessingNotPersisted":true' /tmp/youtube-publish-orchestrator.json
+          grep -q '"verifiedPublicationPersisted":true' /tmp/youtube-publish-orchestrator.json
+
           youtube_oauth_audit_d1_status=$(curl --silent --show-error --output /tmp/youtube-oauth-audit-d1.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/youtube-oauth-audit-d1-integration-test)
           cat /tmp/youtube-oauth-audit-d1.json
           test "$youtube_oauth_audit_d1_status" = "200"
