@@ -40,6 +40,7 @@ import { reconcileYoutubePublishAttempt } from './storage/youtube-publish-reconc
 import { createYoutubePublishD1Store } from './storage/youtube-publish.d1-store';
 import { createAdminYoutubeReconciliationQueueHandler } from './storage/youtube-reconciliation-admin-queue';
 import { runYoutubeReconciliationAdminQueueSyntheticTests } from './storage/youtube-reconciliation-admin-queue.synthetic-test';
+import { runYoutubeReconciliationAdminRouteAuthTests } from './storage/youtube-reconciliation-admin-route-auth.synthetic-test';
 import { createOwnerYoutubePublishCredentials } from './storage/youtube-publish-credentials';
 import { runYoutubePublishReconciliationSyntheticTests } from './storage/youtube-publish-reconciliation.synthetic-test';
 import { runYoutubeOAuthTokenSyntheticTests } from './storage/youtube-oauth-token.synthetic-test';
@@ -564,6 +565,18 @@ app.post('/db/youtube-reconciliation-admin-queue-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-reconciliation-admin-queue', ...checks }, passed ? 200 : 500);
   } catch {
     return context.json({ status: 'failed', test: 'youtube-reconciliation-admin-queue' }, 500);
+  }
+});
+
+// Synthetic route-auth test; unavailable outside isolated prototype mode.
+app.post('/db/youtube-reconciliation-admin-route-auth-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runYoutubeReconciliationAdminRouteAuthTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'youtube-reconciliation-admin-route-auth', ...checks }, passed ? 200 : 500);
+  } catch {
+    return context.json({ status: 'failed', test: 'youtube-reconciliation-admin-route-auth' }, 500);
   }
 });
 
