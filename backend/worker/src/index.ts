@@ -553,6 +553,15 @@ app.get('/admin/social-media/youtube/reconciliation', ...adminOwnerRequestAuth, 
   context.header('Cache-Control', 'no-store');
   context.header('Pragma', 'no-cache');
   try {
+    const admin = context.get('applicationUser') as { id: string };
+    const audit = await context.env.DB.prepare(
+      `INSERT INTO "AdminAuditLog"
+        ("id", "adminId", "action", "resource", "resourceId", "createdAt")
+       VALUES (?, ?, 'VIEW_YOUTUBE_RECONCILIATION_QUEUE', 'YOUTUBE_PUBLICATION_ATTEMPT', NULL, ?)`
+    ).bind(crypto.randomUUID(), admin.id, new Date().toISOString()).run();
+    if (!audit.success || audit.meta?.changes !== 1) {
+      return context.json({ status: 'unavailable', error: 'The reconciliation audit record could not be saved.' }, 503);
+    }
     const requestedLimit = Number(context.req.query('limit') ?? '25');
     const limit = Number.isInteger(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 50) : 25;
     const result = await context.env.DB.prepare(
