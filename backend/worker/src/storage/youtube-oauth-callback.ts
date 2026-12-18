@@ -1,6 +1,7 @@
 import { consumeYoutubeOAuthCallbackState } from './youtube-oauth-authorization-session';
 import { exchangeYoutubeOAuthAuthorizationCode } from './youtube-oauth-code-exchange';
 import { encryptYoutubeRefreshToken } from './youtube-oauth-credential-vault';
+import { revokeYoutubeOAuthRefreshToken } from './youtube-oauth-remote-revocation';
 import type { createYoutubeOAuthKeyring } from './youtube-oauth-keyring';
 
 type Keyring = ReturnType<typeof createYoutubeOAuthKeyring>;
@@ -58,6 +59,8 @@ export async function completeYoutubeOAuthCallback(input: {
   createId?: () => string;
   exchange?: typeof exchangeYoutubeOAuthAuthorizationCode;
   lookupChannel?: (accessToken: string) => Promise<YoutubeChannelIdentity>;
+  /** Best-effort compensation if a provider grant cannot be safely persisted. */
+  revoke?: (token: string) => Promise<unknown>;
 }): Promise<{ status: 'connected'; credentialId: string; channelId: string; channelTitle: string | null } | { status: 'invalid_state' }> {
   const now = input.now ?? new Date().toISOString();
   const consumed = await consumeYoutubeOAuthCallbackState({
@@ -69,14 +72,20 @@ export async function completeYoutubeOAuthCallback(input: {
     clientId: input.clientId, clientSecret: input.clientSecret, redirectUri: input.redirectUri,
     code: input.code, codeVerifier: consumed.codeVerifier,
   });
-  if (!token.refreshToken) throw new Error('Google did not issue an offline refresh token; reconnect with consent.');
-  const channel = await (input.lookupChannel ?? (async (accessToken) =>
-    fetchYoutubeChannelIdentity({ accessToken })))(token.accessToken);
-  const credentialId = input.createId?.() ?? crypto.randomUUID();
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(credentialId)) throw new Error('A valid credential ID is required.');
-
+  // If any post-exchange step fails, revoke the just-issued grant so an
+  // unpersisted Google authorization is not left active. Prefer refresh token;
+  // access-token revocation is still useful when offline consent was omitted.
+  const revokeToken = token.refreshToken ?? token.accessToken;
   let rawKey: Uint8Array | undefined;
   try {
+    if (!token.refreshToken) {
+      throw new Error('Google did not issue an offline refresh token; reconnect with consent.');
+    }
+    const channel = await (input.lookupChannel ?? (async (accessToken) =>
+      fetchYoutubeChannelIdentity({ accessToken })))(token.accessToken);
+    const credentialId = input.createId?.() ?? crypto.randomUUID();
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(credentialId)) throw new Error('A valid credential ID is required.');
+
     rawKey = input.keyring.resolve(input.keyring.activeVersion);
     const envelope = await encryptYoutubeRefreshToken({
       accountId: credentialId, keyVersion: input.keyring.activeVersion,
@@ -87,10 +96,18 @@ export async function completeYoutubeOAuthCallback(input: {
       channelTitle: channel.title, envelope, now, auditEventId: crypto.randomUUID(),
     });
     if (!saved) throw new Error('YouTube connection could not be stored.');
+    return { status: 'connected', credentialId, channelId: channel.channelId, channelTitle: channel.title };
+  } catch (error) {
+    try {
+      await (input.revoke ?? (async (value) =>
+        revokeYoutubeOAuthRefreshToken({ refreshToken: value })))(revokeToken);
+    } catch {
+      // Preserve the original failure and never surface provider response details.
+    }
+    throw error;
   } finally {
     rawKey?.fill(0);
   }
-  return { status: 'connected', credentialId, channelId: channel.channelId, channelTitle: channel.title };
 }
 
 
