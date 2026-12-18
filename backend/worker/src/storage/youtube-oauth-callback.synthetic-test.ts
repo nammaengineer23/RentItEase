@@ -149,6 +149,7 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
 
   const channelFailureState = await createState('owner-channel-failure');
   let channelFailureInsertCalls = 0;
+  let channelFailureRevocations = 0;
   let channelFailureRejected = false;
   try {
     await completeYoutubeOAuthCallback({
@@ -162,6 +163,7 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
         tokenType: 'Bearer', expiresIn: 3600,
       }),
       lookupChannel: async () => { throw new Error('Synthetic channel lookup outage.'); },
+      revoke: async (value) => { if (value !== 'synthetic-refresh') throw new Error('Unexpected revoke token.'); channelFailureRevocations += 1; },
     });
   } catch { channelFailureRejected = true; }
   let channelFailureReplayCalls = 0;
@@ -177,12 +179,13 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
     },
   });
   const channelFailureIsTerminalAndUnpersisted =
-    channelFailureRejected && channelFailureInsertCalls === 0 &&
+    channelFailureRejected && channelFailureInsertCalls === 0 && channelFailureRevocations === 1 &&
     channelFailureReplay.status === 'invalid_state' && channelFailureReplayCalls === 0;
 
   const persistenceFailureState = await createState('owner-persistence-failure');
   let persistenceFailureRejected = false;
   let persistenceFailureCalls = 0;
+  let persistenceFailureRevocations = 0;
   try {
     await completeYoutubeOAuthCallback({
       state: persistenceFailureState, code: 'synthetic-persistence-code',
@@ -195,6 +198,7 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
         tokenType: 'Bearer', expiresIn: 3600,
       }),
       lookupChannel: async () => ({ channelId: 'UC1234567890123456789012', title: 'Synthetic Channel' }),
+      revoke: async (value) => { if (value !== 'synthetic-refresh') throw new Error('Unexpected revoke token.'); persistenceFailureRevocations += 1; },
     });
   } catch { persistenceFailureRejected = true; }
   let persistenceFailureReplayCalls = 0;
@@ -210,7 +214,7 @@ export async function runYoutubeOAuthCallbackSyntheticTests(): Promise<Record<st
     },
   });
   const persistenceFailureIsTerminalAndUnpersisted =
-    persistenceFailureRejected && persistenceFailureCalls === 1 &&
+    persistenceFailureRejected && persistenceFailureCalls === 1 && persistenceFailureRevocations === 1 &&
     persistenceFailureReplay.status === 'invalid_state' && persistenceFailureReplayCalls === 0;
 
   rawKey.fill(0);
