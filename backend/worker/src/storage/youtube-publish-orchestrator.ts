@@ -22,6 +22,13 @@ export interface YoutubePublishStore extends YoutubePublicationStore {
   claimAttempt(input: { assetId: string; ownerId: string; attemptId: string }): Promise<boolean>;
   /** Durable transition before any request can transmit video bytes. */
   markUploadStarted(input: { assetId: string; attemptId: string }): Promise<boolean>;
+  /** Saves a provider ID immediately after YouTube confirms upload creation. */
+  recordProviderVideoId(input: { assetId: string; attemptId: string; videoId: string }): Promise<boolean>;
+  /** Loads only an upload whose durable state requires reconciliation. */
+  findReconciliation(input: { assetId: string; ownerId: string; attemptId: string }): Promise<{
+    providerVideoId: string | null;
+    status: 'UPLOADING' | 'RECONCILIATION_REQUIRED';
+  } | null>;
   /** Retains the unique claim after any post-start error for operator reconciliation. */
   markReconciliationRequired(input: { assetId: string; attemptId: string }): Promise<void>;
   /** Releases only a claim known not to have uploaded a video. */
@@ -113,6 +120,13 @@ export async function publishRegisteredYoutubeReel(input: {
       privacyStatus: dependencies.expectedPrivacy ?? 'public',
       fetcher: dependencies.fetcher,
     });
+
+    const recordedProviderId = await dependencies.store.recordProviderVideoId({
+      assetId: input.assetId,
+      attemptId: input.attemptId,
+      videoId: uploaded.videoId,
+    });
+    if (!recordedProviderId) throw new Error('YouTube upload ID could not be durably recorded; manual reconciliation is required.');
 
     const maxChecks = dependencies.maxStatusChecks ?? 12;
     if (!Number.isInteger(maxChecks) || maxChecks < 1 || maxChecks > 30) {
