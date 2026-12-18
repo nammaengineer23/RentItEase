@@ -60,6 +60,23 @@ export function createYoutubePublishD1Store(db: YoutubePublishD1Database): Youtu
       return result.success && result.meta?.changes === 1;
     },
 
+    async markUploadStarted(input) {
+      const result = await db.prepare(
+        `UPDATE "YoutubePublicationAttempt"
+            SET "status" = 'UPLOADING', "updatedAt" = ?
+          WHERE "assetId" = ? AND "id" = ? AND "status" = 'CLAIMED'`
+      ).bind(new Date().toISOString(), input.assetId, input.attemptId).run();
+      return result.success && result.meta?.changes === 1;
+    },
+
+    async markReconciliationRequired(input) {
+      await db.prepare(
+        `UPDATE "YoutubePublicationAttempt"
+            SET "status" = 'RECONCILIATION_REQUIRED', "updatedAt" = ?
+          WHERE "assetId" = ? AND "id" = ? AND "status" = 'UPLOADING'`
+      ).bind(new Date().toISOString(), input.assetId, input.attemptId).run();
+    },
+
     async releasePreUploadAttempt(input) {
       await db.prepare(
         `DELETE FROM "YoutubePublicationAttempt"
@@ -76,13 +93,13 @@ export function createYoutubePublishD1Store(db: YoutubePublishD1Database): Youtu
         db.prepare(
           `UPDATE "YoutubePublicationAttempt"
               SET "status" = 'PUBLISHED', "completedAt" = ?, "updatedAt" = ?
-            WHERE "assetId" = ? AND "status" IN ('CLAIMED', 'UPLOADING', 'RECONCILIATION_REQUIRED')
+            WHERE "assetId" = ? AND "id" = ? AND "status" IN ('UPLOADING', 'RECONCILIATION_REQUIRED')
               AND EXISTS (
                 SELECT 1 FROM "PropertyGeneratedReel" r
                  WHERE r."id" = "YoutubePublicationAttempt"."assetId"
                    AND r."status" = 'AVAILABLE' AND r."youtubePublicationId" IS NULL
               )`
-        ).bind(now, now, input.assetId),
+        ).bind(now, now, input.assetId, input.attemptId),
         db.prepare(
           `UPDATE "PropertyGeneratedReel"
               SET "youtubePublicationId" = ?, "youtubeUrl" = ?, "youtubePublishedAt" = ?, "updatedAt" = ?
