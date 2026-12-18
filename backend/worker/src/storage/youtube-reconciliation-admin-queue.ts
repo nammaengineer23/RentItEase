@@ -57,7 +57,9 @@ export function createAdminYoutubeReconciliationQueueHandler() {
         assetStatus: String(row.assetStatus),
         alreadyPublished: row.youtubePublicationId != null,
         marketingConsentActive: row.consentApproved === 1 && row.revokedAt == null,
-        manualReviewRequired: row.providerVideoId == null || !(row.consentApproved === 1 && row.revokedAt == null),
+        manualReviewRequired: row.providerVideoId == null ||
+          row.youtubePublicationId != null || row.assetStatus !== 'AVAILABLE' ||
+          !(row.consentApproved === 1 && row.revokedAt == null),
       }));
       return context.json({ status: 'ok', count: attempts.length, attempts });
     } catch {
