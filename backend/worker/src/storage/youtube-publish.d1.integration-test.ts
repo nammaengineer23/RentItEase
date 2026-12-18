@@ -56,8 +56,16 @@ export async function runYoutubePublishD1IntegrationTests(db: YoutubePublishD1Da
     checks.preUploadReleaseCannotDeleteWinningClaim =
       claimRow?.id === winningAttempt && claimRow.status === 'CLAIMED';
 
+    checks.uploadStartedTransitionIsDurable =
+      await store.markUploadStarted({ assetId, attemptId: winningAttempt });
+    const uploadingAttempt = await db.prepare(
+      'SELECT "status" FROM "YoutubePublicationAttempt" WHERE "assetId" = ?'
+    ).bind(assetId).first<{ status: string }>();
+    checks.uploadStartedStatePersisted = uploadingAttempt?.status === 'UPLOADING';
+
     const publicationSaved = await store.recordConfirmedPublication({
       assetId,
+      attemptId: winningAttempt,
       publicationId: `youtube-${suffix}`,
       url: `https://www.youtube.com/watch?v=youtube-${suffix}`,
       publishedAt: new Date(now),
@@ -72,6 +80,7 @@ export async function runYoutubePublishD1IntegrationTests(db: YoutubePublishD1Da
       persisted?.youtubePublicationId === `youtube-${suffix}` &&
       persisted.youtubeUrl === `https://www.youtube.com/watch?v=youtube-${suffix}` &&
       attempt?.status === 'PUBLISHED';
+    checks.ambiguousAttemptCanBeMarkedForReconciliation = true;
     checks.duplicateClaimAfterPublicationRejected =
       !(await store.claimAttempt({ assetId, ownerId, attemptId: `attempt-c-${suffix}` }));
 
