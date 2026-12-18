@@ -484,7 +484,7 @@ app.delete('/social-media/youtube/connection/:credentialId', youtubeOAuthAuthori
 
 // Owner-scoped recovery only: this endpoint checks a known YouTube upload and
 // never starts a new upload. The owner identity comes exclusively from JWT auth.
-app.use('/social-media/youtube/reels/*/reconcile', createAuthRateLimitMiddleware(
+app.use('/social-media/youtube/reels/:assetId/reconcile', createAuthRateLimitMiddleware(
   (context) => context.env.DB as never,
   '/social-media/youtube/reels/reconcile',
   10,
@@ -493,7 +493,7 @@ app.post('/social-media/youtube/reels/:assetId/reconcile', youtubeOAuthAuthoriza
   const user = context.get('applicationUser');
   context.header('Cache-Control', 'no-store');
   context.header('Pragma', 'no-cache');
-  if (user.role !== 'OWNER' && user.role !== 'ADMIN') {
+  if (user.role !== 'OWNER') {
     return context.json({ status: 'forbidden' }, 403);
   }
   const assetId = context.req.param('assetId');
