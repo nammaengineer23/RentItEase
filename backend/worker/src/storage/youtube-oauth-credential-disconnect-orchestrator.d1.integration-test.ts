@@ -3,6 +3,7 @@ import { YoutubeOAuthRefreshRecoveryJournal } from './youtube-oauth-refresh-reco
 import { createYoutubeOAuthRefreshJournalClient } from './youtube-oauth-refresh-recovery-journal.client';
 import type { YoutubeOAuthRefreshJournalNamespace } from './youtube-oauth-refresh-recovery-journal.client';
 import { disconnectOwnerYoutubeOAuthCredential } from './youtube-oauth-credential-disconnect-orchestrator';
+import { revokeOwnerYoutubeOAuthCredentialAfterOrphanedRefresh } from './youtube-oauth-orphaned-refresh-recovery-orchestrator';
 import type { YoutubeOAuthCredentialD1Database } from './youtube-oauth-credential.d1-repository';
 
 function encodeBase64(bytes: Uint8Array): string {
@@ -50,6 +51,8 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
   const journalFailureId = `yt-disconnect-journal-failure-${suffix}`;
   const casConflictId = `yt-disconnect-cas-conflict-${suffix}`;
   const unresolvedJournalId = `yt-disconnect-unresolved-journal-${suffix}`;
+  const orphanedId = `yt-orphaned-refresh-${suffix}`;
+  const orphanedPendingId = `yt-orphaned-refresh-pending-${suffix}`;
   const now = new Date().toISOString();
   const rawKey = crypto.getRandomValues(new Uint8Array(32));
   const keyringSecret = JSON.stringify({ 'test-key': encodeBase64(rawKey) });
@@ -62,7 +65,7 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
         .bind(id, label, `${id}@example.invalid`, now, 'synthetic-only').run();
       if (!inserted.success || inserted.meta?.changes !== 1) throw new Error('Could not create synthetic disconnect owner.');
     }
-    for (const [id, channel] of [[confirmedId, 'confirmed'], [unavailableId, 'unavailable'], [misconfiguredId, 'misconfigured'], [corruptedId, 'corrupted'], [rejectedId, 'rejected'], [journalFailureId, 'journal-failure'], [casConflictId, 'cas-conflict'], [unresolvedJournalId, 'unresolved-journal']] as const) {
+    for (const [id, channel] of [[confirmedId, 'confirmed'], [unavailableId, 'unavailable'], [misconfiguredId, 'misconfigured'], [corruptedId, 'corrupted'], [rejectedId, 'rejected'], [journalFailureId, 'journal-failure'], [casConflictId, 'cas-conflict'], [unresolvedJournalId, 'unresolved-journal'], [orphanedId, 'orphaned'], [orphanedPendingId, 'orphaned-pending']] as const) {
       const envelope = await encryptYoutubeRefreshToken({
         accountId: id, keyVersion: 'test-key', rawKey, refreshToken: `synthetic-${channel}-refresh-token`,
       });
@@ -258,6 +261,7 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
             expiresAt: new Date(Date.now() + 60_000).toISOString(),
           });
         } catch { disconnectLockBlocksLateJournalWrite = true; }
+        if (disconnectLockBlocksLateJournalWrite) throw new Error('Refresh journal write correctly blocked by disconnect lock.');
         return 'confirmed';
       },
     });
@@ -294,6 +298,25 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
       corrupted.local === 'revoked' && corrupted.remote === 'unavailable' && corruptedRemoteCalls === 0 &&
       corruptedRow?.status === 'REVOKED' && corruptedRow.iv === null && corruptedRow.ciphertext === null;
 
+    const orphanOperationId = crypto.randomUUID();
+    await journalClient.acquireOperation({ ownerId, credentialId: orphanedId, operationId: orphanOperationId, operation: 'REFRESH' });
+    const wrongOwnerRecovery = await revokeOwnerYoutubeOAuthCredentialAfterOrphanedRefresh({ db, journalNamespace, credentialId: orphanedId, ownerId: otherOwnerId, now });
+    const wrongOwnerLock = await journalClient.getOperationLock({ ownerId, credentialId: orphanedId });
+    checks.orphanedRecoveryIsOwnerScoped = wrongOwnerRecovery.local === 'not_found' && wrongOwnerLock?.operationId === orphanOperationId;
+    const orphaned = await revokeOwnerYoutubeOAuthCredentialAfterOrphanedRefresh({ db, journalNamespace, credentialId: orphanedId, ownerId, now });
+    const orphanedRow = await db.prepare('SELECT "status","iv","ciphertext","revokedAt" FROM "YouTubeOAuthCredential" WHERE "id"=?').bind(orphanedId).first<{status:string;iv:string|null;ciphertext:string|null;revokedAt:string|null}>();
+    const orphanedAudit = await db.prepare('SELECT "eventType","outcome" FROM "YouTubeOAuthAuditEvent" WHERE "credentialId"=?').bind(orphanedId).first<{eventType:string;outcome:string}>();
+    checks.orphanedRefreshRecoveryRevokesAndAuditsWithoutRemoteRefresh = orphaned.local === 'revoked' && orphaned.recovery === 'reconnect_required' && orphanedRow?.status === 'REVOKED' && orphanedRow.iv === null && orphanedRow.ciphertext === null && typeof orphanedRow.revokedAt === 'string' && orphanedAudit?.eventType === 'REFRESH_ORPHANED_LOCK_REVOKED' && orphanedAudit.outcome === 'SUCCESS' && await journalClient.getOperationLock({ ownerId, credentialId: orphanedId }) === null;
+    const pendingOrphanOperationId = crypto.randomUUID();
+    await journalClient.acquireOperation({ ownerId, credentialId: orphanedPendingId, operationId: pendingOrphanOperationId, operation: 'REFRESH' });
+    const pendingOrphanEnvelope = await encryptYoutubeRefreshToken({ accountId: orphanedPendingId, keyVersion: 'test-key', rawKey, refreshToken: 'synthetic-orphan-pending-token' });
+    await journalClient.savePending({ ownerId, credentialId: orphanedPendingId, operationId: pendingOrphanOperationId, auditEventId: crypto.randomUUID(), expectedEnvelope: pendingOrphanEnvelope, envelope: pendingOrphanEnvelope, createdAt: now, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+    const blockedOrphanRecovery = await revokeOwnerYoutubeOAuthCredentialAfterOrphanedRefresh({ db, journalNamespace, credentialId: orphanedPendingId, ownerId, now });
+    const blockedOrphanRow = await db.prepare('SELECT "status","iv","ciphertext" FROM "YouTubeOAuthCredential" WHERE "id"=?').bind(orphanedPendingId).first<{status:string;iv:string|null;ciphertext:string|null}>();
+    checks.orphanedRecoveryRefusesAnyPresentJournal = blockedOrphanRecovery.local === 'conflict' && blockedOrphanRow?.status === 'ACTIVE' && blockedOrphanRow.iv !== null && blockedOrphanRow.ciphertext !== null;
+    await journalClient.invalidate({ ownerId, credentialId: orphanedPendingId, operationId: pendingOrphanOperationId });
+    await journalClient.markOperationSafeToRelease({ ownerId, credentialId: orphanedPendingId, operationId: pendingOrphanOperationId });
+    await journalClient.releaseOperation({ ownerId, credentialId: orphanedPendingId, operationId: pendingOrphanOperationId });
     const auditRows = await db.prepare('SELECT "eventType","outcome" FROM "YouTubeOAuthAuditEvent" WHERE "ownerId"=?')
       .bind(ownerId).all<{eventType:string;outcome:string}>();
     const auditTypes = (auditRows.results ?? []).map((row) => row.eventType);
