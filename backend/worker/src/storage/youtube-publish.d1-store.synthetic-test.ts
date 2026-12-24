@@ -55,6 +55,8 @@ export async function runYoutubePublishD1StoreSyntheticTests(): Promise<Record<s
     throw new Error('A conflicting D1 claim must fail closed.');
   }
 
+  // Restore the fake D1 change count after asserting the zero-row conflict.
+  runChanges = 1;
   if (!(await store.markUploadStarted({ assetId: 'reel-1', attemptId: 'attempt-1' }))) {
     throw new Error('A matching CLAIMED attempt must transition to UPLOADING.');
   }
