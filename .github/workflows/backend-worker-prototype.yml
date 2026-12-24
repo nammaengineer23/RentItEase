@@ -1732,7 +1732,7 @@ jobs:
           grep -q '"revokedConsentRejected":true' /tmp/youtube-publish-orchestrator.json
           grep -q '"ownerMismatchRejected":true' /tmp/youtube-publish-orchestrator.json
           grep -q '"duplicateAttemptRejected":true' /tmp/youtube-publish-orchestrator.json
-          grep -q '"ambiguousAttemptCanBeMarkedForReconciliation":true' /tmp/youtube-publish-orchestrator.json
+          grep -q '"ambiguousUploadRetainsClaimAndMarksReconciliation":true' /tmp/youtube-publish-orchestrator.json
           grep -q '"failedProcessingNotPersisted":true' /tmp/youtube-publish-orchestrator.json
           grep -q '"verifiedPublicationPersisted":true' /tmp/youtube-publish-orchestrator.json
 
