@@ -24,7 +24,7 @@ async function parseResponse(response: Response): Promise<Record<string, unknown
 export type YoutubeOAuthCredentialOperationLock = {
   operation: 'REFRESH' | 'KEY_ROTATION' | 'DISCONNECT';
   operationId: string;
-  phase: 'ACQUIRED' | 'RECOVERY_ONLY' | 'SAFE_TO_RELEASE';
+  phase: 'ACQUIRED' | 'RECOVERY_ONLY' | 'ORPHANED_LOCK_REVOCATION' | 'SAFE_TO_RELEASE';
   acquiredAt: string;
 };
 
@@ -38,7 +38,7 @@ export function createYoutubeOAuthRefreshJournalClient(namespace: YoutubeOAuthRe
       if (response.status === 404 && body.status === 'unlocked') return null;
       if (!response.ok || (body.operation !== 'REFRESH' && body.operation !== 'KEY_ROTATION' && body.operation !== 'DISCONNECT') ||
           typeof body.operationId !== 'string' ||
-          !['ACQUIRED', 'RECOVERY_ONLY', 'SAFE_TO_RELEASE'].includes(String(body.phase)) ||
+          !['ACQUIRED', 'RECOVERY_ONLY', 'ORPHANED_LOCK_REVOCATION', 'SAFE_TO_RELEASE'].includes(String(body.phase)) ||
           typeof body.acquiredAt !== 'string' || !Number.isFinite(Date.parse(body.acquiredAt))) {
         throw new Error('Could not read YouTube credential operation lock.');
       }
@@ -55,6 +55,13 @@ export function createYoutubeOAuthRefreshJournalClient(namespace: YoutubeOAuthRe
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
       }));
       if (!response.ok) throw new Error('YouTube credential is busy with another operation.');
+    },
+
+    async beginOrphanedRefreshRevocation(input: { ownerId: string; credentialId: string; operationId: string }): Promise<void> {
+      const response = await journalStub(namespace, input.credentialId).fetch(new Request('https://journal.internal/operation-lock/orphaned-refresh-revocation', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+      }));
+      if (!response.ok) throw new Error('Orphaned YouTube refresh lock is not safe to revoke.');
     },
 
     async markOperationRecoveryOnly(input: { ownerId: string; credentialId: string; operationId: string }): Promise<void> {
