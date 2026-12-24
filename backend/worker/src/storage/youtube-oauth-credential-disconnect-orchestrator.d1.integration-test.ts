@@ -182,6 +182,9 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
       refreshToken: 'synthetic-pending-refresh-token',
     });
     const pendingOperationId = crypto.randomUUID();
+    await journalClient.acquireOperation({
+      ownerId, credentialId: journalFailureId, operationId: pendingOperationId, operation: 'REFRESH',
+    });
     await journalClient.savePending({
       ownerId, credentialId: journalFailureId, operationId: pendingOperationId,
       auditEventId: crypto.randomUUID(), expectedEnvelope: pendingEnvelope,
@@ -208,6 +211,12 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
     await journalClient.invalidate({
       ownerId, credentialId: journalFailureId, operationId: pendingOperationId,
     });
+    await journalClient.markOperationSafeToRelease({
+      ownerId, credentialId: journalFailureId, operationId: pendingOperationId,
+    });
+    await journalClient.releaseOperation({
+      ownerId, credentialId: journalFailureId, operationId: pendingOperationId,
+    });
 
     const unavailable = await disconnectOwnerYoutubeOAuthCredential({
       db, journalNamespace, credentialId: unavailableId, ownerId, keyringSecret,
@@ -232,57 +241,34 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
       journalFailureRow?.status === 'REVOKED' && journalFailureRow.iv === null &&
       journalFailureRow.ciphertext === null;
 
-    const unresolvedEnvelope = await encryptYoutubeRefreshToken({
-      accountId: unresolvedJournalId, keyVersion: 'test-key', rawKey,
-      refreshToken: 'synthetic-unresolved-refresh-token',
-    });
-    const unresolvedOperationId = crypto.randomUUID();
-    const failingInvalidationNamespace: YoutubeOAuthRefreshJournalNamespace = {
-      idFromName: (name) => journalNamespace.idFromName(name),
-      get: (id) => {
-        const stub = journalNamespace.get(id);
-        return {
-          fetch: async (request: Request) => {
-            if (new URL(request.url).pathname === '/invalidate') {
-              return Response.json({ error: 'synthetic_journal_unavailable' }, { status: 503 });
-            }
-            return stub.fetch(request);
-          },
-        };
-      },
-    };
-    let unresolvedJournalReleaseBlocked = false;
-    try {
-      await disconnectOwnerYoutubeOAuthCredential({
-        db, journalNamespace: failingInvalidationNamespace, credentialId: unresolvedJournalId,
-        ownerId, keyringSecret, activeKeyVersion: 'test-key', now,
-        remoteRevoker: async () => {
-          // Introduce a journal only after DISCONNECT owns the lock and passed
-          // its initial pending-journal check. Cleanup then fails, so the DO's
-          // independent safe-to-release check must retain the lock.
+    let disconnectLockBlocksLateJournalWrite = false;
+    const unresolved = await disconnectOwnerYoutubeOAuthCredential({
+      db, journalNamespace, credentialId: unresolvedJournalId, ownerId, keyringSecret,
+      activeKeyVersion: 'test-key', now,
+      remoteRevoker: async () => {
+        const syntheticEnvelope = await encryptYoutubeRefreshToken({
+          accountId: unresolvedJournalId, keyVersion: 'test-key', rawKey,
+          refreshToken: 'synthetic-too-late-refresh-token',
+        });
+        try {
           await journalClient.savePending({
-            ownerId, credentialId: unresolvedJournalId, operationId: unresolvedOperationId,
-            auditEventId: crypto.randomUUID(), expectedEnvelope: unresolvedEnvelope,
-            envelope: unresolvedEnvelope, createdAt: now,
+            ownerId, credentialId: unresolvedJournalId, operationId: crypto.randomUUID(),
+            auditEventId: crypto.randomUUID(), expectedEnvelope: syntheticEnvelope,
+            envelope: syntheticEnvelope, createdAt: now,
             expiresAt: new Date(Date.now() + 60_000).toISOString(),
           });
-          return 'confirmed';
-        },
-      });
-    } catch {
-      unresolvedJournalReleaseBlocked = true;
-    }
+        } catch { disconnectLockBlocksLateJournalWrite = true; }
+        return 'confirmed';
+      },
+    });
     const unresolvedJournalRow = await db.prepare('SELECT "status","iv","ciphertext" FROM "YouTubeOAuthCredential" WHERE "id"=?')
       .bind(unresolvedJournalId).first<{status:string;iv:string|null;ciphertext:string|null}>();
     const unresolvedJournalLock = await journalClient.getOperationLock({ ownerId, credentialId: unresolvedJournalId });
-    checks.unresolvedJournalAfterCleanupFailureRetainsDisconnectLock =
-      unresolvedJournalReleaseBlocked && unresolvedJournalRow?.status === 'REVOKED' &&
+    checks.disconnectLockPreventsLateRefreshJournalAndReleasesAfterTombstone =
+      unresolved.local === 'revoked' && unresolved.remote === 'unavailable' &&
+      disconnectLockBlocksLateJournalWrite && unresolvedJournalRow?.status === 'REVOKED' &&
       unresolvedJournalRow.iv === null && unresolvedJournalRow.ciphertext === null &&
-      unresolvedJournalLock?.operation === 'DISCONNECT' &&
-      unresolvedJournalLock.phase === 'ACQUIRED';
-    await journalClient.invalidate({
-      ownerId, credentialId: unresolvedJournalId, operationId: unresolvedOperationId,
-    });
+      unresolvedJournalLock === null;
 
     const misconfigured = await disconnectOwnerYoutubeOAuthCredential({
       db, journalNamespace, credentialId: misconfiguredId, ownerId, keyringSecret: '{malformed',
