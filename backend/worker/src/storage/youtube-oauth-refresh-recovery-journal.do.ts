@@ -249,6 +249,13 @@ export class YoutubeOAuthRefreshRecoveryJournal {
     }
 
     if (action === '/pending') {
+      const operationLock = await this.state.storage.get<unknown>(OPERATION_LOCK_KEY);
+      if (operationLock === undefined || !validateOperationLock(operationLock) ||
+          operationLock.ownerId !== input.ownerId || operationLock.credentialId !== input.credentialId ||
+          operationLock.operationId !== input.operationId || operationLock.operation !== 'REFRESH' ||
+          operationLock.phase !== 'ACQUIRED') {
+        return response(409, { error: 'matching_active_refresh_lock_required' });
+      }
       const record = { ...input, version: 1, status: 'PENDING' } as unknown;
       if (!validateRecord(record)) return response(400, { error: 'invalid_record' });
       const current = await this.state.storage.get<unknown>(JOURNAL_KEY);
