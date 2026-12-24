@@ -33,7 +33,7 @@ export async function revokeOwnerYoutubeOAuthCredentialAfterOrphanedRefresh(inpu
     // previous request lost its Durable Object response before release.
     const lock = await journal.getOperationLock(lockInput);
     if (lock?.operation === 'REFRESH' && lock.phase === 'ORPHANED_LOCK_REVOCATION' &&
-        await repository.isRevokedForOwner(input)) {
+        await repository.isRevokedForOwner({ id: input.credentialId, ownerId: input.ownerId })) {
       if (await journal.getPending(lockInput) !== null) {
         return { local: 'conflict', recovery: 'not_performed' };
       }
