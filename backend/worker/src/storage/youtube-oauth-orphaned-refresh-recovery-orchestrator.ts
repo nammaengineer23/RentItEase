@@ -26,10 +26,26 @@ export async function revokeOwnerYoutubeOAuthCredentialAfterOrphanedRefresh(inpu
     id: input.credentialId,
     ownerId: input.ownerId,
   });
-  if (!credential) return { local: 'not_found', recovery: 'not_performed' };
-
   const journal = createYoutubeOAuthRefreshJournalClient(input.journalNamespace);
-  const lockInput = { ownerId: credential.ownerId, credentialId: credential.id };
+  const lockInput = { ownerId: input.ownerId, credentialId: input.credentialId };
+  if (!credential) {
+    // Idempotently finish lock cleanup if the D1 tombstone committed but the
+    // previous request lost its Durable Object response before release.
+    const lock = await journal.getOperationLock(lockInput);
+    if (lock?.operation === 'REFRESH' && lock.phase === 'ORPHANED_LOCK_REVOCATION' &&
+        await repository.isRevokedForOwner(input)) {
+      if (await journal.getPending(lockInput) !== null) {
+        return { local: 'conflict', recovery: 'not_performed' };
+      }
+      const operation = { ...lockInput, operationId: lock.operationId };
+      await journal.markOperationSafeToRelease(operation);
+      await journal.releaseOperation(operation);
+      return { local: 'revoked', recovery: 'reconnect_required' };
+    }
+    return { local: 'not_found', recovery: 'not_performed' };
+  }
+  lockInput.ownerId = credential.ownerId;
+  lockInput.credentialId = credential.id;
   const lock = await journal.getOperationLock(lockInput);
   if (!lock || lock.operation !== 'REFRESH' || lock.phase !== 'ACQUIRED') {
     return { local: 'conflict', recovery: 'not_performed' };
