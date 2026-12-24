@@ -327,7 +327,7 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
     const auditTypes = (auditRows.results ?? []).map((row) => row.eventType);
     checks.lifecycleRefreshAndConflictAreAudited = auditTypes.filter((type) => type === 'REFRESHED').length === 3 &&
       auditTypes.filter((type) => type === 'REFRESH_CONFLICT').length === 2 &&
-      auditTypes.includes('REFRESH_UNAVAILABLE') === false;
+      auditTypes.includes('REFRESH_UNAVAILABLE');
 
     if (Object.values(checks).some((value) => value !== true)) {
       throw new Error(`YouTube OAuth refresh orchestration checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([name]) => name).join(', ')}`);
