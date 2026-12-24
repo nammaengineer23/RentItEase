@@ -1,8 +1,5 @@
 -- Add a truthful audit event for owner-authorized recovery of a refresh lock
 -- whose Durable Object journal is confirmed absent. Existing migrations stay immutable.
-CREATE TABLE IF NOT EXISTS "_YouTubeOAuthRecoveryAuditEventMigration" ("id" INTEGER PRIMARY KEY);
-DROP TABLE "_YouTubeOAuthRecoveryAuditEventMigration";
-
 -- SQLite CHECK constraints cannot be altered in place. Rebuild the audit table while
 -- preserving its rows, indexes, foreign keys, and original event vocabulary.
 CREATE TABLE "YouTubeOAuthAuditEvent_new" (
