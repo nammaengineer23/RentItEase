@@ -15,6 +15,7 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
   const ownerId = `yt-refresh-owner-${suffix}`;
   const otherOwnerId = `yt-refresh-other-${suffix}`;
   const credentialId = `yt-refresh-credential-${suffix}`;
+  const outageCredentialId = `yt-refresh-d1-outage-${suffix}`;
   const revokedCredentialId = `yt-refresh-revoked-race-${suffix}`;
   const now = new Date().toISOString();
   const later = new Date(Date.now() + 1000).toISOString();
@@ -113,6 +114,17 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
       .bind(credentialId, ownerId, `UC-${suffix}`, 'Synthetic', original.envelopeVersion,
         original.keyVersion, original.iv, original.ciphertext, now, now, now).run();
     checks.encryptedCredentialSeeded = inserted.success && inserted.meta?.changes === 1;
+    const outageOriginal = await encryptYoutubeRefreshToken({
+      accountId: outageCredentialId, keyVersion: 'active', rawKey: key,
+      refreshToken: 'synthetic-outage-original-refresh-token',
+    });
+    const outageSeeded = await db.prepare(`INSERT INTO "YouTubeOAuthCredential"
+      ("id","ownerId","youtubeChannelId","channelTitle","envelopeVersion","keyVersion","iv","ciphertext","status","connectedAt","revokedAt","createdAt","updatedAt")
+      VALUES (?,?,?,?,?,?,?,?,'ACTIVE',?,NULL,?,?)`)
+      .bind(outageCredentialId, ownerId, `UC-${suffix}-outage`, 'Synthetic D1 outage',
+        outageOriginal.envelopeVersion, outageOriginal.keyVersion, outageOriginal.iv,
+        outageOriginal.ciphertext, now, now, now).run();
+    checks.d1OutageCredentialSeeded = outageSeeded.success && outageSeeded.meta?.changes === 1;
     const revokedRaceEnvelope = await encryptYoutubeRefreshToken({
       accountId: revokedCredentialId, keyVersion: 'active', rawKey: key,
       refreshToken: 'synthetic-disconnect-race-refresh-token',
@@ -209,6 +221,62 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
     });
     checks.nextInvocationCanRefreshAfterRecovery =
       nextInvocation.status === 'refreshed' && providerCalls === callsBeforeRecovery + 1 && !pendingJournals.has(credentialId);
+
+    // A rotated token must be journaled before D1. Simulate D1 being unavailable
+    // for every persistence retry, then recover on a later invocation.
+    const outageCallsBefore = providerCalls;
+    const unavailableDb: YoutubeOAuthCredentialD1Database = {
+      prepare: (sql) => db.prepare(sql),
+      batch: async () => { throw new Error('synthetic D1 outage after journal persistence'); },
+    };
+    let outageFailedClosed = false;
+    try {
+      await refreshOwnerYoutubeOAuthCredential({
+        db: unavailableDb, credentialId: outageCredentialId, ownerId, keyringSecret,
+        activeKeyVersion: 'active', journal, clientId: 'synthetic-client',
+        clientSecret: 'synthetic-secret', now: later,
+        refresh: async () => {
+          providerCalls++;
+          return {
+            accessToken: 'must-not-escape-during-d1-outage', expiresIn: 3600,
+            tokenType: 'Bearer' as const,
+            rotatedRefreshToken: 'synthetic-outage-rotated-refresh-token',
+          };
+        },
+      });
+    } catch { outageFailedClosed = true; }
+    const outagePending = pendingJournals.get(outageCredentialId);
+    checks.d1OutageRetainsJournalAndWithholdsAccessToken =
+      outageFailedClosed && providerCalls === outageCallsBefore + 1 &&
+      outagePending?.status === 'PENDING' && outagePending.ownerId === ownerId &&
+      outagePending.credentialId === outageCredentialId;
+
+    const callsBeforeOutageRecovery = providerCalls;
+    const outageRecovery = await refreshOwnerYoutubeOAuthCredential({
+      db, credentialId: outageCredentialId, ownerId, keyringSecret,
+      activeKeyVersion: 'active', journal, clientId: 'synthetic-client',
+      clientSecret: 'synthetic-secret', now: later,
+      refresh: async () => {
+        providerCalls++;
+        throw new Error('Google must not be called during D1 outage recovery.');
+      },
+    });
+    const outageRecoveredRow = await db.prepare(
+      'SELECT "keyVersion","iv","ciphertext" FROM "YouTubeOAuthCredential" WHERE "id"=?',
+    ).bind(outageCredentialId).first<{ keyVersion: string; iv: string | null; ciphertext: string | null }>();
+    let outageTokenRecovered = false;
+    if (outageRecoveredRow?.iv && outageRecoveredRow.ciphertext) {
+      outageTokenRecovered = await decryptYoutubeRefreshToken({
+        accountId: outageCredentialId, rawKey: key,
+        envelope: {
+          envelopeVersion: 1, keyVersion: outageRecoveredRow.keyVersion,
+          iv: outageRecoveredRow.iv, ciphertext: outageRecoveredRow.ciphertext,
+        },
+      }) === 'synthetic-outage-rotated-refresh-token';
+    }
+    checks.d1OutageRecoversOnLaterInvocationWithoutAnotherProviderCall =
+      outageRecovery.status === 'recovered' && providerCalls === callsBeforeOutageRecovery &&
+      !pendingJournals.has(outageCredentialId) && outageTokenRecovered;
 
     stage = 'prepare concurrent envelope';
     const conflictEnvelope = await encryptYoutubeRefreshToken({
