@@ -370,9 +370,9 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
       .bind(ownerId).all<{eventType:string;outcome:string}>();
     const auditTypes = (auditRows.results ?? []).map((row) => row.eventType);
     checks.remoteOutcomesAndLocalRevocationsAreAudited = auditTypes.filter((type) =>
-      type === 'DISCONNECT_REMOTE_CONFIRMED').length === 3 &&
+      type === 'DISCONNECT_REMOTE_CONFIRMED').length === 2 &&
       auditTypes.filter((type) => type === 'DISCONNECT_REMOTE_REJECTED').length === 1 &&
-      auditTypes.filter((type) => type === 'DISCONNECT_REMOTE_UNAVAILABLE').length === 3 &&
+      auditTypes.filter((type) => type === 'DISCONNECT_REMOTE_UNAVAILABLE').length === 4 &&
       auditTypes.filter((type) => type === 'LOCAL_REVOKED').length === 7;
 
     if (Object.values(checks).some((value) => value !== true)) {
