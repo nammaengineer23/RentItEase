@@ -54,6 +54,7 @@ import { createYoutubeOAuthCredentialD1Repository } from './storage/youtube-oaut
 import { runYoutubeOAuthConnectionRouteContractSyntheticTests } from './storage/youtube-oauth-connection-route-contract.synthetic-test';
 import { canManageYoutubeOAuthConnection, createYoutubeOAuthConnectionStatusBody, createYoutubeOAuthDisconnectHttpResult } from './storage/youtube-oauth-connection-route-contract';
 import { disconnectOwnerYoutubeOAuthCredential } from './storage/youtube-oauth-credential-disconnect-orchestrator';
+import { revokeOwnerYoutubeOAuthCredentialAfterOrphanedRefresh } from './storage/youtube-oauth-orphaned-refresh-recovery-orchestrator';
 import { runYoutubeOAuthCallbackSyntheticTests } from './storage/youtube-oauth-callback.synthetic-test';
 import { runYoutubeOAuthAuthorizationSyntheticTests } from './storage/youtube-oauth-authorization.synthetic-test';
 import { runYoutubeOAuthAuthorizationSessionSyntheticTests } from './storage/youtube-oauth-authorization-session.synthetic-test';
@@ -484,6 +485,51 @@ app.delete('/social-media/youtube/connection/:credentialId', youtubeOAuthAuthori
   }
 });
 
+
+// Explicit owner-authorized recovery for an orphaned refresh lock. This action
+// revokes the local credential and requires a fresh YouTube OAuth connection.
+app.post('/social-media/youtube/connection/:credentialId/recover-orphaned-refresh', youtubeOAuthAuthorizationAuth, async (context) => {
+  const user = context.get('applicationUser');
+  context.header('Cache-Control', 'no-store');
+  context.header('Pragma', 'no-cache');
+  if (user.role !== 'OWNER' && user.role !== 'ADMIN') {
+    return context.json({ status: 'forbidden' }, 403);
+  }
+  const credentialId = context.req.param('credentialId');
+  if (!credentialId || credentialId.length > 128 || !/^[A-Za-z0-9_-]+$/.test(credentialId)) {
+    return context.json({ status: 'invalid_request', error: 'A valid connection ID is required.' }, 400);
+  }
+  let confirmation: unknown;
+  try { confirmation = await context.req.json(); } catch {
+    return context.json({ status: 'confirmation_required', error: 'Explicit recovery confirmation is required.' }, 400);
+  }
+  if (!confirmation || typeof confirmation !== 'object' ||
+      (confirmation as Record<string, unknown>).confirm !== true) {
+    return context.json({ status: 'confirmation_required', error: 'Confirm that this connection will be revoked and must be reconnected.' }, 400);
+  }
+  try {
+    const result = await revokeOwnerYoutubeOAuthCredentialAfterOrphanedRefresh({
+      db: context.env.DB as never,
+      credentialId,
+      ownerId: user.id,
+      journalNamespace: context.env.YOUTUBE_OAUTH_RECOVERY_JOURNAL,
+      now: new Date().toISOString(),
+    });
+    if (result.local === 'revoked') {
+      return context.json({
+        status: 'revoked',
+        recovery: 'reconnect_required',
+        message: 'The YouTube connection was revoked safely. Connect YouTube again to resume publishing.',
+      }, 200);
+    }
+    return context.json({
+      status: result.local,
+      recovery: result.recovery,
+    }, result.local === 'not_found' ? 404 : 409);
+  } catch {
+    return context.json({ status: 'unavailable', error: 'YouTube recovery could not be completed safely. The operation lock remains protected.' }, 503);
+  }
+});
 
 // Owner-scoped recovery only: this endpoint checks a known YouTube upload and
 // never starts a new upload. The owner identity comes exclusively from JWT auth.
