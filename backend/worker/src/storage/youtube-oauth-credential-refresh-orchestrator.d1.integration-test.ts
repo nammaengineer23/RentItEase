@@ -325,7 +325,7 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
     const auditRows = await db.prepare('SELECT "eventType","outcome" FROM "YouTubeOAuthAuditEvent" WHERE "ownerId"=?')
       .bind(ownerId).all<{eventType:string;outcome:string}>();
     const auditTypes = (auditRows.results ?? []).map((row) => row.eventType);
-    checks.lifecycleRefreshAndConflictAreAudited = auditTypes.filter((type) => type === 'REFRESHED').length === 3 &&
+    checks.lifecycleRefreshAndConflictAreAudited = auditTypes.filter((type) => type === 'REFRESHED').length === 4 &&
       auditTypes.filter((type) => type === 'REFRESH_CONFLICT').length === 2 &&
       auditTypes.includes('REFRESH_UNAVAILABLE');
 
