@@ -16,6 +16,7 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
   const otherOwnerId = `yt-refresh-other-${suffix}`;
   const credentialId = `yt-refresh-credential-${suffix}`;
   const outageCredentialId = `yt-refresh-d1-outage-${suffix}`;
+  const journalUnavailableCredentialId = `yt-refresh-journal-unavailable-${suffix}`;
   const revokedCredentialId = `yt-refresh-revoked-race-${suffix}`;
   const now = new Date().toISOString();
   const later = new Date(Date.now() + 1000).toISOString();
@@ -125,6 +126,18 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
         outageOriginal.envelopeVersion, outageOriginal.keyVersion, outageOriginal.iv,
         outageOriginal.ciphertext, now, now, now).run();
     checks.d1OutageCredentialSeeded = outageSeeded.success && outageSeeded.meta?.changes === 1;
+    const journalUnavailableOriginal = await encryptYoutubeRefreshToken({
+      accountId: journalUnavailableCredentialId, keyVersion: 'active', rawKey: key,
+      refreshToken: 'synthetic-journal-unavailable-original-refresh-token',
+    });
+    const journalUnavailableSeeded = await db.prepare(`INSERT INTO "YouTubeOAuthCredential"
+      ("id","ownerId","youtubeChannelId","channelTitle","envelopeVersion","keyVersion","iv","ciphertext","status","connectedAt","revokedAt","createdAt","updatedAt")
+      VALUES (?,?,?,?,?,?,?,?,'ACTIVE',?,NULL,?,?)`)
+      .bind(journalUnavailableCredentialId, ownerId, `UC-${suffix}-journal-unavailable`, 'Synthetic journal unavailable',
+        journalUnavailableOriginal.envelopeVersion, journalUnavailableOriginal.keyVersion,
+        journalUnavailableOriginal.iv, journalUnavailableOriginal.ciphertext, now, now, now).run();
+    checks.journalUnavailableCredentialSeeded =
+      journalUnavailableSeeded.success && journalUnavailableSeeded.meta?.changes === 1;
     const revokedRaceEnvelope = await encryptYoutubeRefreshToken({
       accountId: revokedCredentialId, keyVersion: 'active', rawKey: key,
       refreshToken: 'synthetic-disconnect-race-refresh-token',
@@ -221,6 +234,36 @@ export async function runYoutubeOAuthCredentialRefreshOrchestrationD1Tests(
     });
     checks.nextInvocationCanRefreshAfterRecovery =
       nextInvocation.status === 'refreshed' && providerCalls === callsBeforeRecovery + 1 && !pendingJournals.has(credentialId);
+
+    // If the independent journal is unavailable before its first durable write,
+    // fail closed: never return the access token and retain the operation lock.
+    const callsBeforeJournalUnavailable = providerCalls;
+    const unavailableJournal = {
+      ...journal,
+      async savePending() {
+        throw new Error('synthetic Durable Object journal unavailable before first write');
+      },
+    };
+    let journalUnavailableFailedClosed = false;
+    try {
+      await refreshOwnerYoutubeOAuthCredential({
+        db, credentialId: journalUnavailableCredentialId, ownerId, keyringSecret,
+        activeKeyVersion: 'active', journal: unavailableJournal,
+        clientId: 'synthetic-client', clientSecret: 'synthetic-secret', now: later,
+        refresh: async () => {
+          providerCalls++;
+          return {
+            accessToken: 'must-not-escape-during-journal-outage', expiresIn: 3600,
+            tokenType: 'Bearer' as const,
+            rotatedRefreshToken: 'synthetic-journal-outage-rotated-refresh-token',
+          };
+        },
+      });
+    } catch { journalUnavailableFailedClosed = true; }
+    checks.journalUnavailableBeforeFirstWriteWithholdsAccessToken =
+      journalUnavailableFailedClosed && providerCalls === callsBeforeJournalUnavailable + 1 &&
+      !pendingJournals.has(journalUnavailableCredentialId) &&
+      operationLocks.has(journalUnavailableCredentialId);
 
     // A rotated token must be journaled before D1. Simulate D1 being unavailable
     // for every persistence retry, then recover on a later invocation.
