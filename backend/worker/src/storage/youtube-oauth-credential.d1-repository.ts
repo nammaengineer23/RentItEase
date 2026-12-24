@@ -106,6 +106,15 @@ export function createYoutubeOAuthCredentialD1Repository(db: YoutubeOAuthCredent
       return result.success === true && Array.isArray(result.results) ? result.results : [];
     },
 
+    async isRevokedForOwner(input: { id: string; ownerId: string }): Promise<boolean> {
+      if (!validId(input.id) || !validId(input.ownerId)) return false;
+      const row = await db.prepare(`SELECT "id" FROM "YouTubeOAuthCredential"
+        WHERE "id"=? AND "ownerId"=? AND "status"='REVOKED' AND "revokedAt" IS NOT NULL
+          AND "iv" IS NULL AND "ciphertext" IS NULL`)
+        .bind(input.id, input.ownerId).first<{ id: string }>();
+      return row?.id === input.id;
+    },
+
     async findActiveForOwner(input: { id: string; ownerId: string }): Promise<StoredYoutubeOAuthCredential | null> {
       if (!validId(input.id) || !validId(input.ownerId)) return null;
       return db.prepare(`SELECT "id","ownerId","youtubeChannelId","channelTitle","envelopeVersion","keyVersion","iv","ciphertext","status","connectedAt","lastRefreshedAt","revokedAt","updatedAt"
