@@ -40,6 +40,8 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
   }));
   assert(malformedSnapshot.status === 400, 'Malformed original credential snapshot was accepted.');
 
+  const firstLock = await journal.fetch(request('/operation-lock/acquire', { ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'operation-1', operation: 'REFRESH' }));
+  assert(firstLock.status === 201, 'Could not acquire refresh lock for initial journal fixture.');
   const saved = await journal.fetch(request('/pending', record));
   assert(saved.status === 201, 'Pending encrypted envelope was not saved.');
   const lockBlockedByJournal = await journal.fetch(request('/operation-lock/acquire', {
@@ -60,6 +62,10 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'operation-1',
   }));
   assert(completed.status === 200, 'Matching operation could not be completed.');
+  const initialSafe = await journal.fetch(request('/operation-lock/safe-to-release', { ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'operation-1' }));
+  assert(initialSafe.status === 200, 'Completed initial operation could not become safe to release.');
+  const initialRelease = await journal.fetch(request('/operation-lock/release', { ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'operation-1' }));
+  assert(initialRelease.status === 200, 'Completed initial operation lock could not be released.');
   const empty = await journal.fetch(request('/pending'));
   assert(empty.status === 404, 'Completed journal payload was not removed.');
 
@@ -69,6 +75,8 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     auditEventId: 'expired-audit',
     expiresAt: new Date(Date.now() - 60_000).toISOString(),
   };
+  const expiredLock = await journal.fetch(request('/operation-lock/acquire', { ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'expired-operation', operation: 'REFRESH' }));
+  assert(expiredLock.status === 201, 'Could not acquire refresh lock for expired journal fixture.');
   const expiredSaved = await journal.fetch(request('/pending', expiredRecord));
   assert(expiredSaved.status === 201, 'Expired-record fixture was not saved.');
   const expiredRead = await journal.fetch(request('/pending'));
@@ -94,6 +102,10 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
     ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'expired-operation',
   }));
   assert(expiredInvalidated.status === 200, 'Explicit disconnect invalidation could not clear an expired journal.');
+  const expiredSafe = await journal.fetch(request('/operation-lock/safe-to-release', { ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'expired-operation' }));
+  assert(expiredSafe.status === 200, 'Invalidated expired journal lock could not become safe to release.');
+  const expiredRelease = await journal.fetch(request('/operation-lock/release', { ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'expired-operation' }));
+  assert(expiredRelease.status === 200, 'Invalidated expired journal lock could not be released.');
   assert(!storage.values.has('youtube-oauth-refresh-pending:v1'), 'Explicitly invalidated expired journal was retained.');
 
   const lockInput = { ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'refresh-op-1', operation: 'REFRESH' };
@@ -179,12 +191,10 @@ export async function runYoutubeOAuthRefreshRecoveryJournalSyntheticTests(): Pro
   const concurrentStorage = new MemoryStorage();
   const concurrentJournal = new YoutubeOAuthRefreshRecoveryJournal({ storage: concurrentStorage });
   const concurrentRecord = { ...record, operationId: 'concurrent-refresh-op', auditEventId: 'concurrent-refresh-audit' };
+  const concurrentLock = await concurrentJournal.fetch(request('/operation-lock/acquire', { ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'concurrent-refresh-op', operation: 'REFRESH' }));
+  assert(concurrentLock.status === 201, 'Could not seed concurrent refresh lock.');
   const concurrentPending = await concurrentJournal.fetch(request('/pending', concurrentRecord));
   assert(concurrentPending.status === 201, 'Could not seed concurrent recovery journal.');
-  const concurrentLock = await concurrentJournal.fetch(request('/operation-lock/acquire', {
-    ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'concurrent-refresh-op', operation: 'REFRESH',
-  }));
-  assert(concurrentLock.status === 201, 'Could not seed concurrent refresh lock.');
   const [firstRecovery, secondRecovery, competingAcquire] = await Promise.all([
     concurrentJournal.fetch(request('/operation-lock/recovery-only', {
       ownerId: 'owner-1', credentialId: 'credential-1', operationId: 'concurrent-refresh-op',
