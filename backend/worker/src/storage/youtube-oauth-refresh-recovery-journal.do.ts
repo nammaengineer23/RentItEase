@@ -249,6 +249,8 @@ export class YoutubeOAuthRefreshRecoveryJournal {
     }
 
     if (action === '/pending') {
+      const record = { ...input, version: 1, status: 'PENDING' } as unknown;
+      if (!validateRecord(record)) return response(400, { error: 'invalid_record' });
       const operationLock = await this.state.storage.get<unknown>(OPERATION_LOCK_KEY);
       if (operationLock === undefined || !validateOperationLock(operationLock) ||
           operationLock.ownerId !== input.ownerId || operationLock.credentialId !== input.credentialId ||
@@ -256,8 +258,6 @@ export class YoutubeOAuthRefreshRecoveryJournal {
           operationLock.phase !== 'ACQUIRED') {
         return response(409, { error: 'matching_active_refresh_lock_required' });
       }
-      const record = { ...input, version: 1, status: 'PENDING' } as unknown;
-      if (!validateRecord(record)) return response(400, { error: 'invalid_record' });
       const current = await this.state.storage.get<unknown>(JOURNAL_KEY);
       if (current !== undefined) {
         if (!validateRecord(current)) return response(500, { error: 'journal_corrupt' });
