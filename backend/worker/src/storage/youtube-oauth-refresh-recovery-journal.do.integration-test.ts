@@ -82,6 +82,7 @@ export async function runYoutubeOAuthRefreshJournalDurableObjectTests(
       }));
     checks.operationLockClientRejectsServerError =
       await rejectsInvalidOperationLockResponse(JSON.stringify({ error: 'internal details' }), 503);
+    await client.acquireOperation({ ownerId, credentialId, operationId, operation: 'REFRESH' });
     await client.savePending(record);
     const pending = await client.getPending({ ownerId, credentialId });
     checks.realDurableObjectPersistsPendingRecord = pending?.operationId === operationId &&
@@ -100,7 +101,10 @@ export async function runYoutubeOAuthRefreshJournalDurableObjectTests(
       });
     } catch { disconnectBlockedByPendingRefresh = true; }
     checks.pendingRefreshJournalBlocksDisconnect = disconnectBlockedByPendingRefresh;
-    await client.acquireOperation({ ownerId, credentialId, operationId, operation: 'REFRESH' });
+    let orphanedRecoveryBlockedByPresentJournal = false;
+    try { await client.beginOrphanedRefreshRevocation({ ownerId, credentialId, operationId }); }
+    catch { orphanedRecoveryBlockedByPresentJournal = true; }
+    checks.orphanedRefreshRecoveryBlockedWhenJournalExists = orphanedRecoveryBlockedByPresentJournal;
     await client.markOperationRecoveryOnly({ ownerId, credentialId, operationId });
     const recoveryLock = await client.getOperationLock({ ownerId, credentialId });
     checks.exactPendingRefreshCanReconstructRecoveryOnlyLock =
@@ -136,6 +140,22 @@ export async function runYoutubeOAuthRefreshJournalDurableObjectTests(
     checks.disconnectLockBlocksConcurrentRefresh = competingRefreshBlockedDuringDisconnect;
     await client.markOperationSafeToRelease({ ownerId, credentialId, operationId: disconnectOperationId });
     await client.releaseOperation({ ownerId, credentialId, operationId: disconnectOperationId });
+    const orphanOperationId = crypto.randomUUID();
+    await client.acquireOperation({ ownerId, credentialId, operationId: orphanOperationId, operation: 'REFRESH' });
+    await client.beginOrphanedRefreshRevocation({ ownerId, credentialId, operationId: orphanOperationId });
+    const orphanLock = await client.getOperationLock({ ownerId, credentialId });
+    checks.orphanedRefreshLockCanEnterRevocationOnlyPhase =
+      orphanLock?.operation === 'REFRESH' && orphanLock.operationId === orphanOperationId &&
+      orphanLock.phase === 'ORPHANED_LOCK_REVOCATION';
+    let cannotReenterRefreshJournal = false;
+    try {
+      await client.savePending({ ...record, operationId: orphanOperationId, auditEventId: crypto.randomUUID() });
+    } catch { cannotReenterRefreshJournal = true; }
+    checks.orphanedRevocationPhaseCannotWriteNewRefreshJournal = cannotReenterRefreshJournal;
+    await client.markOperationSafeToRelease({ ownerId, credentialId, operationId: orphanOperationId });
+    await client.releaseOperation({ ownerId, credentialId, operationId: orphanOperationId });
+    checks.orphanedRefreshRevocationLockReleasedOnlyAfterExplicitSafeTransition =
+      await client.getOperationLock({ ownerId, credentialId }) === null;
     const malformedRejected = await (async () => {
       const id = namespace.idFromName(`rentitease:youtube-oauth-refresh:v1:${credentialId}`);
       const stub = namespace.get(id);
