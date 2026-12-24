@@ -263,6 +263,28 @@ export function createYoutubeOAuthCredentialD1Repository(db: YoutubeOAuthCredent
       return results.length === 3 && results.every(oneChange);
     },
 
+    /** Revokes an orphaned refresh credential and records the precise recovery reason atomically. */
+    async revokeOrphanedRefreshWithAudit(input: {
+      id: string; ownerId: string; expectedKeyVersion: string; expectedIv: string;
+      expectedCiphertext: string; now: string; auditEventId: string;
+    }): Promise<boolean> {
+      if (!validId(input.id) || !validId(input.ownerId) || !validId(input.auditEventId) ||
+          !input.expectedKeyVersion || !input.expectedIv || !input.expectedCiphertext ||
+          !Number.isFinite(Date.parse(input.now))) return false;
+      const revoke = db.prepare(`UPDATE "YouTubeOAuthCredential"
+        SET "status"='REVOKED', "iv"=NULL, "ciphertext"=NULL, "revokedAt"=?, "updatedAt"=?
+        WHERE "id"=? AND "ownerId"=? AND "status"='ACTIVE' AND "revokedAt" IS NULL
+          AND "keyVersion"=? AND "iv"=? AND "ciphertext"=?`)
+        .bind(input.now, input.now, input.id, input.ownerId,
+          input.expectedKeyVersion, input.expectedIv, input.expectedCiphertext);
+      const audit = db.prepare(`INSERT INTO "YouTubeOAuthAuditEvent"
+        ("id","ownerId","credentialId","eventType","outcome","createdAt")
+        SELECT ?,?,?,'REFRESH_ORPHANED_LOCK_REVOKED','SUCCESS',? WHERE changes()=1`)
+        .bind(input.auditEventId, input.ownerId, input.id, input.now);
+      const results = await db.batch([revoke, audit]);
+      return results.length === 2 && results.every(oneChange);
+    },
+
     async markRefreshed(input: {
       id: string; ownerId: string; expectedKeyVersion: string; expectedIv: string;
       expectedCiphertext: string; now: string;
