@@ -6,7 +6,7 @@ const MAX_RECORD_BYTES = 48_000;
 const MAX_ID_LENGTH = 256;
 
 type JournalStatus = 'PENDING' | 'COMPLETED' | 'INVALIDATED' | 'CONFLICTED' | 'EXPIRED_NEEDS_REAUTH';
-type CredentialOperationLock = { ownerId: string; credentialId: string; operationId: string; operation: 'REFRESH' | 'KEY_ROTATION' | 'DISCONNECT'; phase: 'ACQUIRED' | 'RECOVERY_ONLY' | 'SAFE_TO_RELEASE'; acquiredAt: string };
+type CredentialOperationLock = { ownerId: string; credentialId: string; operationId: string; operation: 'REFRESH' | 'KEY_ROTATION' | 'DISCONNECT'; phase: 'ACQUIRED' | 'RECOVERY_ONLY' | 'ORPHANED_LOCK_REVOCATION' | 'SAFE_TO_RELEASE'; acquiredAt: string };
 
 export type YoutubeOAuthRefreshJournalRecord = {
   version: 1;
@@ -137,7 +137,7 @@ export class YoutubeOAuthRefreshRecoveryJournal {
     const input = body as Record<string, unknown>;
     const action = new URL(request.url).pathname;
 
-    if (action === '/operation-lock/acquire' || action === '/operation-lock/release' || action === '/operation-lock/safe-to-release' || action === '/operation-lock/recovery-only') {
+    if (action === '/operation-lock/acquire' || action === '/operation-lock/release' || action === '/operation-lock/safe-to-release' || action === '/operation-lock/recovery-only' || action === '/operation-lock/orphaned-refresh-revocation') {
       const ownerId = input.ownerId;
       const credentialId = input.credentialId;
       const operationId = input.operationId;
@@ -194,6 +194,20 @@ export class YoutubeOAuthRefreshRecoveryJournal {
       }
       if (!current || current.ownerId !== ownerId || current.credentialId !== credentialId ||
           current.operationId !== operationId) return response(409, { error: 'lock_owner_mismatch' });
+      if (action.endsWith('/orphaned-refresh-revocation')) {
+        if (current.operation !== 'REFRESH' || current.phase !== 'ACQUIRED') {
+          return response(409, { error: 'orphaned_refresh_lock_required' });
+        }
+        // The Durable Object serializes this check with every journal write.
+        // Any journal value, including corrupt/expired records, blocks destructive recovery.
+        const pending = await this.state.storage.get<unknown>(JOURNAL_KEY);
+        if (pending !== undefined) {
+          if (!validateRecord(pending)) return response(500, { error: 'journal_corrupt' });
+          return response(409, { error: 'refresh_journal_present' });
+        }
+        await this.state.storage.put(OPERATION_LOCK_KEY, { ...current, phase: 'ORPHANED_LOCK_REVOCATION' });
+        return response(200, { status: 'orphaned_refresh_revocation' });
+      }
       if (action.endsWith('/recovery-only')) {
         if (current.operation !== 'REFRESH') return response(409, { error: 'recovery_requires_refresh_lock' });
         if (current.phase === 'SAFE_TO_RELEASE') return response(409, { error: 'operation_already_safe_to_release' });
