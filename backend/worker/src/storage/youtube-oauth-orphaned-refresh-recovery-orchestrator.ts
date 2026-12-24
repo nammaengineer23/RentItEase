@@ -47,17 +47,20 @@ export async function revokeOwnerYoutubeOAuthCredentialAfterOrphanedRefresh(inpu
   lockInput.ownerId = credential.ownerId;
   lockInput.credentialId = credential.id;
   const lock = await journal.getOperationLock(lockInput);
-  if (!lock || lock.operation !== 'REFRESH' || lock.phase !== 'ACQUIRED') {
+  if (!lock || lock.operation !== 'REFRESH' ||
+      (lock.phase !== 'ACQUIRED' && lock.phase !== 'ORPHANED_LOCK_REVOCATION')) {
     return { local: 'conflict', recovery: 'not_performed' };
   }
 
-  // Read first for a clear error; the Durable Object repeats this check atomically
-  // with the phase transition, so a concurrent journal write cannot slip through.
+  // Read first for a clear error. The Durable Object repeats this check atomically
+  // on the initial transition; its revocation-only phase then blocks all new journals.
   const pending = await journal.getPending(lockInput);
   if (pending !== null) return { local: 'conflict', recovery: 'not_performed' };
 
   const operation = { ...lockInput, operationId: lock.operationId };
-  await journal.beginOrphanedRefreshRevocation(operation);
+  if (lock.phase === 'ACQUIRED') {
+    await journal.beginOrphanedRefreshRevocation(operation);
+  }
 
   // If this CAS or its audit insert fails, the special lock phase remains held.
   // The encrypted envelope is cleared only when both D1 writes commit together.
