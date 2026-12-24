@@ -54,6 +54,7 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
   const orphanedId = `yt-orphaned-refresh-${suffix}`;
   const orphanedPendingId = `yt-orphaned-refresh-pending-${suffix}`;
   const orphanedRetryId = `yt-orphaned-refresh-retry-${suffix}`;
+  const orphanedPhaseRetryId = `yt-orphaned-refresh-phase-retry-${suffix}`;
   const now = new Date().toISOString();
   const rawKey = crypto.getRandomValues(new Uint8Array(32));
   const keyringSecret = JSON.stringify({ 'test-key': encodeBase64(rawKey) });
@@ -66,7 +67,7 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
         .bind(id, label, `${id}@example.invalid`, now, 'synthetic-only').run();
       if (!inserted.success || inserted.meta?.changes !== 1) throw new Error('Could not create synthetic disconnect owner.');
     }
-    for (const [id, channel] of [[confirmedId, 'confirmed'], [unavailableId, 'unavailable'], [misconfiguredId, 'misconfigured'], [corruptedId, 'corrupted'], [rejectedId, 'rejected'], [journalFailureId, 'journal-failure'], [casConflictId, 'cas-conflict'], [unresolvedJournalId, 'unresolved-journal'], [orphanedId, 'orphaned'], [orphanedPendingId, 'orphaned-pending'], [orphanedRetryId, 'orphaned-retry']] as const) {
+    for (const [id, channel] of [[confirmedId, 'confirmed'], [unavailableId, 'unavailable'], [misconfiguredId, 'misconfigured'], [corruptedId, 'corrupted'], [rejectedId, 'rejected'], [journalFailureId, 'journal-failure'], [casConflictId, 'cas-conflict'], [unresolvedJournalId, 'unresolved-journal'], [orphanedId, 'orphaned'], [orphanedPendingId, 'orphaned-pending'], [orphanedRetryId, 'orphaned-retry'], [orphanedPhaseRetryId, 'orphaned-phase-retry']] as const) {
       const envelope = await encryptYoutubeRefreshToken({
         accountId: id, keyVersion: 'test-key', rawKey, refreshToken: `synthetic-${channel}-refresh-token`,
       });
@@ -341,6 +342,19 @@ export async function runYoutubeOAuthCredentialDisconnectD1Tests(
     checks.retryFinishesLockReleaseAfterConfirmedTombstone =
       retryRecovery.local === 'revoked' && retryRecovery.recovery === 'reconnect_required' &&
       await journalClient.getOperationLock({ ownerId, credentialId: orphanedRetryId }) === null;
+
+    const phaseRetryOperationId = crypto.randomUUID();
+    await journalClient.acquireOperation({ ownerId, credentialId: orphanedPhaseRetryId, operationId: phaseRetryOperationId, operation: 'REFRESH' });
+    await journalClient.beginOrphanedRefreshRevocation({ ownerId, credentialId: orphanedPhaseRetryId, operationId: phaseRetryOperationId });
+    const phaseRetry = await revokeOwnerYoutubeOAuthCredentialAfterOrphanedRefresh({
+      db, journalNamespace, credentialId: orphanedPhaseRetryId, ownerId, now,
+    });
+    const phaseRetryRow = await db.prepare('SELECT "status","iv","ciphertext" FROM "YouTubeOAuthCredential" WHERE "id"=?')
+      .bind(orphanedPhaseRetryId).first<{status:string;iv:string|null;ciphertext:string|null}>();
+    checks.workerRestartAfterRevocationPhaseResumesTombstone =
+      phaseRetry.local === 'revoked' && phaseRetryRow?.status === 'REVOKED' &&
+      phaseRetryRow.iv === null && phaseRetryRow.ciphertext === null &&
+      await journalClient.getOperationLock({ ownerId, credentialId: orphanedPhaseRetryId }) === null;
 
     const pendingOrphanOperationId = crypto.randomUUID();
     await journalClient.acquireOperation({ ownerId, credentialId: orphanedPendingId, operationId: pendingOrphanOperationId, operation: 'REFRESH' });
