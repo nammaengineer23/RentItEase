@@ -39,10 +39,13 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     const cleanupIntentId = `cleanup-intent-${suffix}`;
     const retryIntentId = `retry-intent-${suffix}`;
     const finalizeWinsIntentId = `finalize-wins-intent-${suffix}`;
+    const registeredPendingIntentId = `registered-pending-intent-${suffix}`;
     const registeredKey = `properties/${propertyId}/images/registered-${suffix}.webp`;
     await intent(cleanupIntentId, 'IMAGE', `properties/${propertyId}/images/orphan-${suffix}.webp`);
     await intent(retryIntentId, 'ORIGINAL_VIDEO', `properties/${propertyId}/original-videos/orphan-${suffix}.mp4`, new Date(now.getTime() - 20 * 60_000).toISOString());
     await intent(finalizeWinsIntentId, 'IMAGE', registeredKey, new Date(now.getTime() + 5 * 60_000).toISOString());
+    const alreadyRegisteredKey = `properties/${propertyId}/images/already-registered-${suffix}.webp`;
+    await intent(registeredPendingIntentId, 'IMAGE', alreadyRegisteredKey);
 
     // Model the same atomic finalization outcome as the production D1 batch.
     const finalize = await db.batch([
@@ -56,6 +59,8 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     ]);
     checks.finalizationCanWinBeforeCleanup = finalize.every(x => x.success) &&
       finalize[0].meta?.changes === 1 && finalize[1].meta?.changes === 1;
+    await db.prepare('INSERT INTO "PropertyImage" ("id","objectKey","propertyId") VALUES (?,?,?)')
+      .bind(`already-registered-image-${suffix}`, alreadyRegisteredKey, propertyId).run();
 
     const enqueued = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
     checks.expiredIntentsEnqueuedAtomically = enqueued === 1;
@@ -66,7 +71,9 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
         WHERE "id"=? AND "status"='PENDING'`).bind(cleanupIntentId).run()).meta?.changes === 0;
     checks.registeredMediaNeverQueued = await db.prepare(
       'SELECT "id" FROM "PropertyMediaOrphanCleanupJob" WHERE "uploadIntentId"=?'
-    ).bind(finalizeWinsIntentId).first<{ id: string }>() === null;
+    ).bind(registeredPendingIntentId).first<{ id: string }>() === null &&
+      (await db.prepare('SELECT "status" FROM "PropertyMediaUploadIntent" WHERE "id"=?')
+        .bind(registeredPendingIntentId).first<{ status: string }>())?.status === 'PENDING';
 
     const duplicateEnqueue = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
     checks.duplicateEnqueueIsIdempotent = duplicateEnqueue === 0 &&
