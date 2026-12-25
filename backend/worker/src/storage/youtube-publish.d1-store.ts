@@ -124,6 +124,12 @@ export function createYoutubePublishD1Store(db: YoutubePublishD1Database): Youtu
                 SELECT 1 FROM "PropertyGeneratedReel" r
                  WHERE r."id" = "YoutubePublicationAttempt"."assetId"
                    AND r."status" = 'AVAILABLE' AND r."youtubePublicationId" IS NULL
+                   AND EXISTS (
+                     SELECT 1 FROM "SocialMarketingConsent" c
+                      WHERE c."propertyId" = r."propertyId"
+                        AND c."ownerId" = r."ownerId"
+                        AND c."approved" = 1 AND c."revokedAt" IS NULL
+                   )
               )`
         ).bind(now, now, input.assetId, input.attemptId, input.publicationId),
         db.prepare(
