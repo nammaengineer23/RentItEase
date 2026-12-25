@@ -452,6 +452,7 @@ jobs:
           grep -q '"concurrentClaimHasSingleWinner":true' /tmp/property-media-orphan-cleanup.json
           grep -q '"oldWorkerLeaseCannotCompleteNewClaim":true' /tmp/property-media-orphan-cleanup.json
           grep -q '"newLeaseCanComplete":true' /tmp/property-media-orphan-cleanup.json
+          grep -q '"remainingExpiredIntentCanBeEnqueuedLater":true' /tmp/property-media-orphan-cleanup.json
           grep -q '"retryStateIsDurableAndLeaseReleased":true' /tmp/property-media-orphan-cleanup.json
           grep -q '"retryCannotBeClaimedBeforeBackoff":true' /tmp/property-media-orphan-cleanup.json
           grep -q '"retryCanResumeAfterBackoff":true' /tmp/property-media-orphan-cleanup.json
