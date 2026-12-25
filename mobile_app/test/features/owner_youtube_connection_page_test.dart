@@ -655,6 +655,50 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+
+  testWidgets('keeps status-fetch failure distinct after OAuth browser return', (tester) async {
+    final adapter = _YoutubeApiAdapter((options) {
+      if (options.method.toUpperCase() == 'POST') {
+        return ResponseBody.fromString(
+          '{"authorizationUrl":"https://accounts.google.com/o/oauth2/v2/auth"}',
+          200,
+          headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+        );
+      }
+      return ResponseBody.fromString(
+        '{"connections":[]}',
+        200,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      );
+    });
+    final dio = Dio(BaseOptions(baseUrl: 'https://worker.example'))
+      ..httpClientAdapter = adapter;
+
+    await tester.pumpWidget(MaterialApp(
+      home: OwnerYoutubeConnectionPage(
+        dio: dio,
+        authorizationLauncher: (_) async => true,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Connect YouTube'));
+    await tester.pumpAndSettle();
+
+    // The initial status request succeeds; the OAuth-return refresh fails.
+    adapter.failNextGet = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('YouTube connection is temporarily unavailable. Check Worker configuration.'),
+      findsOneWidget,
+    );
+    expect(find.text('No YouTube channel was connected. You can try again.'), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(adapter.getCount, 2);
+  });
+
 }
 
 class _YoutubeApiAdapter implements HttpClientAdapter {
@@ -662,6 +706,7 @@ class _YoutubeApiAdapter implements HttpClientAdapter {
 
   final FutureOr<ResponseBody> Function(RequestOptions options) respond;
   int getCount = 0;
+  bool failNextGet = false;
   int deleteCount = 0;
   int postCount = 0;
   String? lastDeletePath;
@@ -677,6 +722,14 @@ class _YoutubeApiAdapter implements HttpClientAdapter {
     if (options.method.toUpperCase() == 'DELETE') {
       deleteCount++;
       lastDeletePath = options.path;
+    }
+    if (options.method.toUpperCase() == 'GET' && failNextGet) {
+      failNextGet = false;
+      return ResponseBody.fromString(
+        '{"message":"temporary failure"}',
+        503,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      );
     }
     return await respond(options);
   }
