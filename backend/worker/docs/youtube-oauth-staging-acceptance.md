@@ -18,7 +18,8 @@ change any Cloudflare, Google, Firebase, or production resource.
 - Keep `PROTOTYPE_TEST_MODE` unset/false in any externally reachable
   environment. The synthetic test routes must remain unavailable.
 - The OAuth callback is public by design; the one-time state is its capability.
-  Do not add an owner ID or PKCE verifier to callback parameters.
+  Do not add an owner ID or PKCE verifier to callback parameters. The Worker
+  route is exactly `/oauth/youtube/callback`.
 
 ## Worker configuration contract
 
@@ -47,7 +48,7 @@ independent values and never reuse production secrets:
 
 Generate independent high-entropy JWT secrets for staging. Do not reuse the
 production JWT signing secrets. Validate the chosen Flutter sign-in path
-against the staging Firebase project before starting YouTube OAuth acceptance. The YouTube start route itself authenticates with the application JWT; Firebase project ID and Web API key are needed by the Firebase bearer-authentication path that establishes and validates the app identity.
+against the staging Firebase project before starting YouTube OAuth acceptance. The YouTube start route itself authenticates with the RentItEase application JWT and resolves an active canonical OWNER/ADMIN account; do not send a Firebase ID token in place of that application session. Firebase project ID and Web API key are needed by the Firebase bearer-authentication path that establishes and validates the app identity.
 
 The keyring JSON format is `{"v1":"<base64-encoded-32-byte-key>"}`, with
 `YOUTUBE_OAUTH_ACTIVE_KEY_VERSION=v1`. Generate a fresh key using a trusted
@@ -71,7 +72,11 @@ For the dedicated staging OAuth client:
 4. Register the exact value of `YOUTUBE_OAUTH_REDIRECT_URI` as an authorized
    redirect URI. It must be HTTPS and must match byte-for-byte.
 5. Keep the client secret server-side in the Worker secret store.
-6. Confirm the client is allowed to request these scopes:
+6. Set `YOUTUBE_OAUTH_REDIRECT_URI` to the staging Worker HTTPS origin plus the
+   exact `/oauth/youtube/callback` path. Do not include a query string or
+   fragment. Register that exact URI in the staging OAuth client; never use
+   the production hostname.
+7. Confirm the client is allowed to request these scopes:
    - `https://www.googleapis.com/auth/youtube.upload`
    - `https://www.googleapis.com/auth/youtube.readonly`
 
@@ -95,7 +100,7 @@ secret values.
 - [ ] Confirm `FIREBASE_PROJECT_ID` identifies the staging Firebase project.
 - [ ] Confirm `FIREBASE_WEB_API_KEY` is the matching staging project's Web API key; the strict Firebase bearer middleware requires both values to verify tokens and check account status.
 - [ ] Confirm `PROTOTYPE_TEST_MODE` is not true.
-- [ ] Confirm the exact callback URI matches the Google Console registration.
+- [ ] Confirm the exact callback URI is `https://<STAGING_WORKER_HOST>/oauth/youtube/callback`, has no query or fragment, and matches the staging Google Console registration byte-for-byte.
 - [ ] Confirm Worker logs and analytics do not record query strings or token
       request/response bodies for the OAuth callback.
 
