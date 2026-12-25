@@ -93,7 +93,7 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
           !validTime(input.now) || Date.parse(job.leaseExpiresAt) <= Date.parse(input.now)) return false;
       const row = await db.prepare(`SELECT j."id"
         FROM "PropertyMediaOrphanCleanupJob" j
-        LEFT JOIN "PropertyMediaUploadIntent" i ON i."id"=j."uploadIntentId"
+        LEFT LEFT JOIN "PropertyMediaUploadIntent" i ON i."id"=j."uploadIntentId"
         WHERE j."id"=? AND j."uploadIntentId"=? AND j."objectKey"=?
           AND j."propertyId"=? AND j."ownerId"=? AND j."mediaKind"=?
           AND j."status"='CLAIMED' AND j."leaseOwner"=? AND j."leaseExpiresAt">?
