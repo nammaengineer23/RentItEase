@@ -218,7 +218,7 @@ class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage>
             padding: EdgeInsets.all(24),
             child: CircularProgressIndicator(),
           )),
-          if (!_loading && _connections.isEmpty)
+          if (!_loading && _error == null && _connections.isEmpty)
             const Card(child: ListTile(
               leading: Icon(Icons.link_off),
               title: Text('No YouTube channel connected'),
