@@ -54,7 +54,8 @@ function validateOperationLock(value: unknown): value is CredentialOperationLock
   return validId(lock.ownerId) && validId(lock.credentialId) &&
     validId(lock.operationId) &&
     (lock.operation === 'REFRESH' || lock.operation === 'KEY_ROTATION' || lock.operation === 'DISCONNECT') &&
-    (lock.phase === 'ACQUIRED' || lock.phase === 'RECOVERY_ONLY' || lock.phase === 'SAFE_TO_RELEASE') &&
+    (lock.phase === 'ACQUIRED' || lock.phase === 'RECOVERY_ONLY' ||
+      lock.phase === 'ORPHANED_LOCK_REVOCATION' || lock.phase === 'SAFE_TO_RELEASE') &&
     validTimestamp(lock.acquiredAt);
 }
 function validateRecord(value: unknown): value is YoutubeOAuthRefreshJournalRecord {
