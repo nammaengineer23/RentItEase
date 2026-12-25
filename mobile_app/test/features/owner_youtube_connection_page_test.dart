@@ -9,6 +9,7 @@ import 'package:mobile_app/features/owner/presentation/pages/owner_youtube_conne
 void main() {
   testWidgets('ignores an older YouTube status response after a newer refresh', (tester) async {
     final initialStatus = Completer<ResponseBody>();
+    final launcherStarted = Completer<void>();
     var statusCalls = 0;
     final adapter = _YoutubeApiAdapter((options) {
       if (options.method.toUpperCase() == 'POST') {
@@ -32,12 +33,19 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: OwnerYoutubeConnectionPage(
         dio: dio,
-        authorizationLauncher: (_) async => true,
+        authorizationLauncher: (_) async {
+          if (!launcherStarted.isCompleted) launcherStarted.complete();
+          return true;
+        },
       ),
     ));
     await tester.pump();
     await tester.tap(find.text('Connect YouTube'));
     await tester.pump();
+    await tester.pump();
+    // Do not simulate returning from Google until the start request has
+    // reached the launcher and the resume-refresh gate is armed.
+    await launcherStarted.future;
     await tester.pump();
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
@@ -45,8 +53,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.text('New channel'), findsOneWidget);
     expect(statusCalls, 2);
+    expect(find.text('New channel'), findsOneWidget);
 
     initialStatus.complete(ResponseBody.fromString(
       '{"connections":[{"id":"old-credential","channel":{"id":"old-channel","title":"Old channel"}}]}',
