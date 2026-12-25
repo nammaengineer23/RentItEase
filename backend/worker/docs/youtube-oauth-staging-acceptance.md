@@ -211,6 +211,22 @@ staging Worker name, staging D1 database ID, this exact Durable Object binding,
 and this class migration declaration. Do not rename the binding or class
 without a reviewed code/config migration.
 
+### Scheduled-trigger isolation
+
+The prototype Wrangler config currently declares a once-per-minute cron trigger.
+The Worker scheduled handler processes the D1 notification outbox only when
+`FIREBASE_SERVICE_ACCOUNT_JSON` is configured; otherwise it returns without
+sending or mutating outbox rows. For OAuth-only staging acceptance:
+
+- [ ] Review the staging cron trigger explicitly. Disable it in the staging
+      config unless scheduled notification delivery is part of the approved
+      test scope.
+- [ ] Do not configure `FIREBASE_SERVICE_ACCOUNT_JSON` for OAuth-only tests.
+      If notification delivery is later approved, use a staging Firebase
+      service account with least privilege and separately test the outbox.
+- [ ] Confirm no production Firebase project or service-account credential is
+      attached to the staging Worker.
+
 ### Staging preparation and verification
 
 - [ ] Obtain explicit approval for staging Worker deployment and remote
