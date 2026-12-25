@@ -52,7 +52,7 @@ import { createYoutubeOAuthKeyring } from './storage/youtube-oauth-keyring';
 import { createYoutubeOAuthAuthorizationSessionD1Repository } from './storage/youtube-oauth-authorization-session.d1-repository';
 import { createYoutubeOAuthCredentialD1Repository } from './storage/youtube-oauth-credential.d1-repository';
 import { runYoutubeOAuthConnectionRouteContractSyntheticTests } from './storage/youtube-oauth-connection-route-contract.synthetic-test';
-import { canManageYoutubeOAuthConnection, createYoutubeOAuthConnectionStatusBody, createYoutubeOAuthDisconnectHttpResult } from './storage/youtube-oauth-connection-route-contract';
+import { canManageYoutubeOAuthConnection, createYoutubeOAuthConnectionStatusBody, createYoutubeOAuthDisconnectHttpResult, createYoutubeOAuthOrphanedRefreshRecoveryHttpResult } from './storage/youtube-oauth-connection-route-contract';
 import { disconnectOwnerYoutubeOAuthCredential } from './storage/youtube-oauth-credential-disconnect-orchestrator';
 import { revokeOwnerYoutubeOAuthCredentialAfterOrphanedRefresh } from './storage/youtube-oauth-orphaned-refresh-recovery-orchestrator';
 import { runYoutubeOAuthCallbackSyntheticTests } from './storage/youtube-oauth-callback.synthetic-test';
@@ -515,17 +515,8 @@ app.post('/social-media/youtube/connection/:credentialId/recover-orphaned-refres
       journalNamespace: context.env.YOUTUBE_OAUTH_RECOVERY_JOURNAL,
       now: new Date().toISOString(),
     });
-    if (result.local === 'revoked') {
-      return context.json({
-        status: 'revoked',
-        recovery: 'reconnect_required',
-        message: 'The YouTube connection was revoked safely. Connect YouTube again to resume publishing.',
-      }, 200);
-    }
-    return context.json({
-      status: result.local,
-      recovery: result.recovery,
-    }, result.local === 'not_found' ? 404 : 409);
+    const httpResult = createYoutubeOAuthOrphanedRefreshRecoveryHttpResult(result);
+    return context.json(httpResult.body, httpResult.statusCode);
   } catch {
     return context.json({ status: 'unavailable', error: 'YouTube recovery could not be completed safely. The operation lock remains protected.' }, 503);
   }
