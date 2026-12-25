@@ -148,6 +148,15 @@ Record pass/fail and sanitized evidence only.
    exposing access tokens, refresh tokens, ciphertext, IVs, or key versions.
 9. Disconnect the channel. Confirm local connection metadata disappears.
 10. Reconnect and confirm a new authorization session works.
+11. In a separate attempt, deny Google consent. Confirm the callback consumes
+    state without exchanging a code or creating a credential, then return to
+    the app and confirm the disconnected state remains usable.
+12. After a successful browser launch that returns without a connected channel,
+    confirm the app shows the neutral retry guidance only after a successful
+    connection-status response. It must not claim that consent was denied.
+13. Simulate a connection-status network/server failure after app resume.
+    Confirm the app shows the fetch failure rather than the neutral no-channel
+    guidance, and that a later retry can still discover a connected channel.
 
 Acceptance checklist:
 
@@ -173,7 +182,13 @@ Acceptance checklist:
 
 - [ ] Invalid, expired, missing and replayed state are rejected.
 - [ ] Missing/invalid code and Google token endpoint errors return safe errors.
-- [ ] User denies consent; the app remains usable and can retry.
+- [ ] User denies consent; the one-time state is consumed, no code exchange
+      or credential insert occurs, the app remains usable and can retry.
+- [ ] Browser returns without a connected channel; the app shows neutral retry
+      guidance only after a successful authoritative status fetch and does not
+      assert that the user denied consent.
+- [ ] A status-fetch failure after browser return keeps its network/server
+      error distinct from the neutral no-channel guidance; a later retry works.
 - [ ] Browser launch fails; the resume-refresh gate is cancelled.
 - [ ] OAuth start request fails; repeated taps do not create duplicate requests.
 - [ ] A non-owner cannot start or disconnect another user's connection.
