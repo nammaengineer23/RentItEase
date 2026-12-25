@@ -43,11 +43,11 @@ independent values and never reuse production secrets:
 | `JWT_ACCESS_SECRET` | Secret | Required for issuing/verifying app access sessions |
 | `JWT_REFRESH_SECRET` | Secret | Required for app login and refresh-session handling |
 | `FIREBASE_PROJECT_ID` | Binding | Must identify the staging Firebase project used for identity verification |
-| `FIREBASE_WEB_API_KEY` | Binding | Configure only if the selected staging Firebase auth flow requires it; use the staging project's key |
+| `FIREBASE_WEB_API_KEY` | Binding | Required by the Worker’s strict Firebase bearer middleware for account-status/revocation checks; use the staging project's key |
 
 Generate independent high-entropy JWT secrets for staging. Do not reuse the
 production JWT signing secrets. Validate the chosen Flutter sign-in path
-against the staging Firebase project before starting YouTube OAuth acceptance.
+against the staging Firebase project before starting YouTube OAuth acceptance. The YouTube start route itself authenticates with the application JWT; Firebase project ID and Web API key are needed by the Firebase bearer-authentication path that establishes and validates the app identity.
 
 The keyring JSON format is `{"v1":"<base64-encoded-32-byte-key>"}`, with
 `YOUTUBE_OAUTH_ACTIVE_KEY_VERSION=v1`. Generate a fresh key using a trusted
@@ -93,6 +93,7 @@ secret values.
 - [ ] Confirm the active key version exists in the keyring and all retained key
       versions needed by existing staging records remain available.
 - [ ] Confirm `FIREBASE_PROJECT_ID` identifies the staging Firebase project.
+- [ ] Confirm `FIREBASE_WEB_API_KEY` is the matching staging project's Web API key; the strict Firebase bearer middleware requires both values to verify tokens and check account status.
 - [ ] Confirm `PROTOTYPE_TEST_MODE` is not true.
 - [ ] Confirm the exact callback URI matches the Google Console registration.
 - [ ] Confirm Worker logs and analytics do not record query strings or token
