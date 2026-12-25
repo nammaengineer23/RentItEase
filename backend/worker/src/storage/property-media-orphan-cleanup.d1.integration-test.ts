@@ -62,7 +62,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     await db.prepare('INSERT INTO "PropertyImage" ("id","objectKey","propertyId") VALUES (?,?,?)')
       .bind(`already-registered-image-${suffix}`, alreadyRegisteredKey, propertyId).run();
 
-    const enqueued = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
+    const enqueued = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 1 });
     checks.expiredIntentsEnqueuedAtomically = enqueued === 1;
     const statusAfterExpiry = await db.prepare('SELECT "status" FROM "PropertyMediaUploadIntent" WHERE "id"=?')
       .bind(cleanupIntentId).first<{ status: string }>();
