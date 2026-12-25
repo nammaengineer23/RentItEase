@@ -695,6 +695,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('No YouTube channel was connected. You can try again.'), findsNothing);
+    expect(find.text('No YouTube channel connected'), findsNothing);
     expect(find.text('Retry'), findsOneWidget);
     expect(adapter.getCount, 2);
   });
