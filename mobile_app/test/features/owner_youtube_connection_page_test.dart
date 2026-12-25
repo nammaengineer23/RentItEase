@@ -699,6 +699,69 @@ void main() {
     expect(adapter.getCount, 2);
   });
 
+
+  testWidgets('successful retry clears OAuth status error and shows connected channel', (tester) async {
+    var statusCalls = 0;
+    final adapter = _YoutubeApiAdapter((options) {
+      if (options.method.toUpperCase() == 'POST') {
+        return ResponseBody.fromString(
+          '{"authorizationUrl":"https://accounts.google.com/o/oauth2/v2/auth"}',
+          200,
+          headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+        );
+      }
+      if (options.method.toUpperCase() == 'GET') {
+        statusCalls++;
+        if (statusCalls == 2) {
+          return ResponseBody.fromString(
+            '{"message":"temporary failure"}',
+            503,
+            headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+          );
+        }
+        if (statusCalls == 3) {
+          return ResponseBody.fromString(
+            '{"connections":[{"id":"credential-1","channel":{"id":"channel-1","title":"RentItEase Channel"}}]}',
+            200,
+            headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+          );
+        }
+      }
+      return ResponseBody.fromString(
+        '{"connections":[]}',
+        200,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      );
+    });
+    final dio = Dio(BaseOptions(baseUrl: 'https://worker.example'))
+      ..httpClientAdapter = adapter;
+
+    await tester.pumpWidget(MaterialApp(
+      home: OwnerYoutubeConnectionPage(
+        dio: dio,
+        authorizationLauncher: (_) async => true,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Connect YouTube'));
+    await tester.pumpAndSettle();
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(find.text('YouTube connection is temporarily unavailable. Check Worker configuration.'), findsOneWidget);
+    expect(find.text('No YouTube channel was connected. You can try again.'), findsNothing);
+
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+
+    expect(statusCalls, 3);
+    expect(find.text('RentItEase Channel'), findsOneWidget);
+    expect(find.text('YouTube connection is temporarily unavailable. Check Worker configuration.'), findsNothing);
+    expect(find.text('No YouTube channel was connected. You can try again.'), findsNothing);
+  });
+
 }
 
 class _YoutubeApiAdapter implements HttpClientAdapter {
