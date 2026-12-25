@@ -40,6 +40,7 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
             AND i."createdAt"<=?
             AND NOT EXISTS (SELECT 1 FROM "PropertyImage" p WHERE p."objectKey"=i."objectKey")
             AND NOT EXISTS (SELECT 1 FROM "PropertyOriginalVideoAsset" v WHERE v."objectKey"=i."objectKey")
+            AND NOT EXISTS (SELECT 1 FROM "PropertyMediaOrphanCleanupJob" j WHERE j."uploadIntentId"=i."id")
           ORDER BY i."expiresAt" ASC LIMIT ?
         ) AND "status"='PENDING'`).bind(input.now, input.graceCutoff, limit);
       const enqueue = db.prepare(`INSERT OR IGNORE INTO "PropertyMediaOrphanCleanupJob"
@@ -50,6 +51,7 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
         WHERE i."status"='EXPIRED' AND i."expiresAt"<=? AND i."createdAt"<=?
           AND NOT EXISTS (SELECT 1 FROM "PropertyImage" p WHERE p."objectKey"=i."objectKey")
           AND NOT EXISTS (SELECT 1 FROM "PropertyOriginalVideoAsset" v WHERE v."objectKey"=i."objectKey")
+          AND NOT EXISTS (SELECT 1 FROM "PropertyMediaOrphanCleanupJob" j WHERE j."uploadIntentId"=i."id")
         ORDER BY i."expiresAt" ASC LIMIT ?`).bind(input.now, input.now, input.now, input.graceCutoff, limit);
       const results = await db.batch([expire, enqueue]);
       if (results.length !== 2 || results.some((result) => result.success !== true)) {
@@ -84,22 +86,24 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
         .first<PropertyMediaOrphanCleanupJob>();
     },
 
-    async isStillUnreferenced(job: PropertyMediaOrphanCleanupJob): Promise<boolean> {
+    async isStillUnreferenced(input: { job: PropertyMediaOrphanCleanupJob; now: string }): Promise<boolean> {
+      const job = input.job;
       if (!validText(job.id) || !validText(job.uploadIntentId) || !validText(job.objectKey, 1024) ||
-          !validText(job.leaseOwner, 128) || !validTime(job.leaseExpiresAt)) return false;
+          !validText(job.leaseOwner, 128) || !validTime(job.leaseExpiresAt) ||
+          !validTime(input.now) || Date.parse(job.leaseExpiresAt) <= Date.parse(input.now)) return false;
       const row = await db.prepare(`SELECT j."id"
         FROM "PropertyMediaOrphanCleanupJob" j
         JOIN "PropertyMediaUploadIntent" i ON i."id"=j."uploadIntentId"
         WHERE j."id"=? AND j."uploadIntentId"=? AND j."objectKey"=?
           AND j."propertyId"=? AND j."ownerId"=? AND j."mediaKind"=?
-          AND j."status"='CLAIMED' AND j."leaseOwner"=? AND j."leaseExpiresAt">CURRENT_TIMESTAMP
+          AND j."status"='CLAIMED' AND j."leaseOwner"=? AND j."leaseExpiresAt">?
           AND i."status"='EXPIRED' AND i."objectKey"=j."objectKey"
           AND i."propertyId"=j."propertyId" AND i."ownerId"=j."ownerId"
           AND i."mediaKind"=j."mediaKind"
           AND NOT EXISTS (SELECT 1 FROM "PropertyImage" p WHERE p."objectKey"=j."objectKey")
           AND NOT EXISTS (SELECT 1 FROM "PropertyOriginalVideoAsset" v WHERE v."objectKey"=j."objectKey")`)
         .bind(job.id, job.uploadIntentId, job.objectKey, job.propertyId, job.ownerId,
-          job.mediaKind, job.leaseOwner).first<{ id: string }>();
+          job.mediaKind, job.leaseOwner, input.now).first<{ id: string }>();
       return row?.id === job.id;
     },
 
@@ -108,8 +112,8 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
       const result = await db.prepare(`UPDATE "PropertyMediaOrphanCleanupJob"
         SET "status"='COMPLETED', "leaseOwner"=NULL, "leaseExpiresAt"=NULL,
           "completedAt"=?, "updatedAt"=?, "lastErrorCode"=NULL
-        WHERE "id"=? AND "status"='CLAIMED' AND "leaseOwner"=?`)
-        .bind(input.now, input.now, input.jobId, input.workerId).run();
+        WHERE "id"=? AND "status"='CLAIMED' AND "leaseOwner"=? AND "leaseExpiresAt">?`)
+        .bind(input.now, input.now, input.jobId, input.workerId, input.now).run();
       return oneChange(result);
     },
 
@@ -122,8 +126,8 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
       const result = await db.prepare(`UPDATE "PropertyMediaOrphanCleanupJob"
         SET "status"='RETRY', "leaseOwner"=NULL, "leaseExpiresAt"=NULL,
           "availableAt"=?, "lastErrorCode"=?, "updatedAt"=?
-        WHERE "id"=? AND "status"='CLAIMED' AND "leaseOwner"=?`)
-        .bind(input.availableAt, input.errorCode, input.now, input.jobId, input.workerId).run();
+        WHERE "id"=? AND "status"='CLAIMED' AND "leaseOwner"=? AND "leaseExpiresAt">?`)
+        .bind(input.availableAt, input.errorCode, input.now, input.jobId, input.workerId, input.now).run();
       return oneChange(result);
     },
   };
