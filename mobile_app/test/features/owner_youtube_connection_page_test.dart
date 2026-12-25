@@ -45,8 +45,11 @@ void main() {
     await tester.pump();
     // Do not simulate returning from Google until the start request has
     // reached the launcher and the resume-refresh gate is armed.
-    await tester.runAsync(() => launcherStarted.future.timeout(const Duration(seconds: 5)));
-    await tester.pump();
+    for (var attempt = 0; attempt < 20 && !launcherStarted.isCompleted; attempt++) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    expect(launcherStarted.isCompleted, isTrue,
+        reason: 'OAuth start should reach the external launcher');
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
