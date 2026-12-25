@@ -107,27 +107,27 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
       return row?.id === job.id;
     },
 
-    async markCompleted(input: { jobId: string; workerId: string; now: string }): Promise<boolean> {
-      if (!validText(input.jobId) || !validText(input.workerId, 128) || !validTime(input.now)) return false;
+    async markCompleted(input: { jobId: string; workerId: string; leaseExpiresAt: string; now: string }): Promise<boolean> {
+      if (!validText(input.jobId) || !validText(input.workerId, 128) || !validTime(input.leaseExpiresAt) || !validTime(input.now)) return false;
       const result = await db.prepare(`UPDATE "PropertyMediaOrphanCleanupJob"
         SET "status"='COMPLETED', "leaseOwner"=NULL, "leaseExpiresAt"=NULL,
           "completedAt"=?, "updatedAt"=?, "lastErrorCode"=NULL
-        WHERE "id"=? AND "status"='CLAIMED' AND "leaseOwner"=? AND "leaseExpiresAt">?`)
-        .bind(input.now, input.now, input.jobId, input.workerId, input.now).run();
+        WHERE "id"=? AND "status"='CLAIMED' AND "leaseOwner"=? AND "leaseExpiresAt"=? AND "leaseExpiresAt">?`)
+        .bind(input.now, input.now, input.jobId, input.workerId, input.leaseExpiresAt, input.now).run();
       return oneChange(result);
     },
 
     async scheduleRetry(input: {
-      jobId: string; workerId: string; now: string; availableAt: string; errorCode: string;
+      jobId: string; workerId: string; leaseExpiresAt: string; now: string; availableAt: string; errorCode: string;
     }): Promise<boolean> {
       if (!validText(input.jobId) || !validText(input.workerId, 128) ||
-          !validTime(input.now) || !validTime(input.availableAt) ||
+          !validTime(input.leaseExpiresAt) || !validTime(input.now) || !validTime(input.availableAt) ||
           !/^[A-Z0-9_]{1,64}$/.test(input.errorCode)) return false;
       const result = await db.prepare(`UPDATE "PropertyMediaOrphanCleanupJob"
         SET "status"='RETRY', "leaseOwner"=NULL, "leaseExpiresAt"=NULL,
           "availableAt"=?, "lastErrorCode"=?, "updatedAt"=?
-        WHERE "id"=? AND "status"='CLAIMED' AND "leaseOwner"=? AND "leaseExpiresAt">?`)
-        .bind(input.availableAt, input.errorCode, input.now, input.jobId, input.workerId, input.now).run();
+        WHERE "id"=? AND "status"='CLAIMED' AND "leaseOwner"=? AND "leaseExpiresAt"=? AND "leaseExpiresAt">?`)
+        .bind(input.availableAt, input.errorCode, input.now, input.jobId, input.workerId, input.leaseExpiresAt, input.now).run();
       return oneChange(result);
     },
   };
