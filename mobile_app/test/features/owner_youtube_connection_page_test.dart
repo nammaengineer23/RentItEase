@@ -343,7 +343,9 @@ void main() {
       find.text('No YouTube channel was connected. You can try again.'),
       findsOneWidget,
     );
-    expect(find.text('No YouTube channel connected'), findsOneWidget);
+    // The neutral message describes the latest status result; do not render
+    // the empty-state card as if the account were definitively disconnected.
+    expect(find.text('No YouTube channel connected'), findsNothing);
   });
 
   testWidgets('refreshes once when returning from Google OAuth', (tester) async {
