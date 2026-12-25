@@ -17,12 +17,12 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
   const graceCutoff = new Date(now.getTime() - 10 * 60 * 1000).toISOString();
   const repo = createPropertyMediaOrphanCleanupD1Repository(db);
   const checks: Record<string, boolean> = {};
-  const intent = async (id: string, kind: 'IMAGE' | 'ORIGINAL_VIDEO', key: string) => {
+  const intent = async (id: string, kind: 'IMAGE' | 'ORIGINAL_VIDEO', key: string, expiresAt = expiredAt) => {
     await db.prepare(`INSERT INTO "PropertyMediaUploadIntent"
       ("id","propertyId","ownerId","objectKey","mediaKind","contentType","status","expiresAt","createdAt")
       VALUES (?,?,?,?,?,?,'PENDING',?,?)`)
       .bind(id, propertyId, ownerId, key, kind,
-        kind === 'IMAGE' ? 'image/webp' : 'video/mp4', expiredAt, oldCreatedAt).run();
+        kind === 'IMAGE' ? 'image/webp' : 'video/mp4', expiresAt, oldCreatedAt).run();
   };
   try {
     const user = await db.prepare('INSERT INTO "User" ("id","fullName","email","updatedAt","passwordHash") VALUES (?,?,?,?,?)')
@@ -42,7 +42,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     const registeredKey = `properties/${propertyId}/images/registered-${suffix}.webp`;
     await intent(cleanupIntentId, 'IMAGE', `properties/${propertyId}/images/orphan-${suffix}.webp`);
     await intent(retryIntentId, 'ORIGINAL_VIDEO', `properties/${propertyId}/original-videos/orphan-${suffix}.mp4`);
-    await intent(finalizeWinsIntentId, 'IMAGE', registeredKey);
+    await intent(finalizeWinsIntentId, 'IMAGE', registeredKey, new Date(now.getTime() + 5 * 60_000).toISOString());
 
     // Model the same atomic finalization outcome as the production D1 batch.
     const finalize = await db.batch([
