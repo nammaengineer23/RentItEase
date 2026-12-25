@@ -969,3 +969,26 @@ model YouTubeOAuthAuthorizationSession {
   @@index([ownerId, expiresAt])
   @@index([expiresAt])
 }
+
+// Durable cleanup jobs survive property deletion and worker restarts. No relation is
+// declared intentionally: the R2 object still needs cleanup if its property is removed.
+model PropertyMediaOrphanCleanupJob {
+  id             String   @id
+  uploadIntentId String   @unique
+  propertyId     String
+  ownerId        String
+  mediaKind      String
+  objectKey      String   @unique
+  status         String   @default("PENDING")
+  availableAt    DateTime
+  leaseOwner     String?
+  leaseExpiresAt DateTime?
+  attempts       Int      @default(0)
+  lastErrorCode  String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime
+  completedAt    DateTime?
+
+  @@index([status, availableAt])
+  @@index([status, leaseExpiresAt])
+}
