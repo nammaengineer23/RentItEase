@@ -125,6 +125,35 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     });
     checks.retryCanResumeAfterBackoff = retryAgain?.id === retryClaim.id;
 
+    // A property deletion cascades its upload intent and media references, but
+    // must not erase the no-FK cleanup job or strand the private R2 object.
+    const deletedPropertyId = `media-cleanup-deleted-property-${suffix}`;
+    const deletedIntentId = `media-cleanup-deleted-intent-${suffix}`;
+    const deletedObjectKey = `properties/${deletedPropertyId}/images/deleted-property-${suffix}.webp`;
+    await db.prepare(`INSERT INTO "Property"
+      ("id","title","description","pricePaise","transactionType","address","city","state","country","pincode",
+       "bedrooms","bathrooms","area","propertyType","furnishing","securityDepositPaise","ownerId","updatedAt")
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(deletedPropertyId, 'Synthetic property deletion fixture', 'No real property data', 100000, 'RENT',
+        'Test Road', 'Bengaluru', 'Karnataka', 'India', '560001', 1, 1, 40,
+        'HOUSE', 'UNFURNISHED', 0, ownerId, nowIso).run();
+    await db.prepare(`INSERT INTO "PropertyMediaUploadIntent"
+      ("id","propertyId","ownerId","objectKey","mediaKind","contentType","status","expiresAt","createdAt")
+      VALUES (?,?,?,?,?,'image/webp','PENDING',?,?)`)
+      .bind(deletedIntentId, deletedPropertyId, ownerId, deletedObjectKey, 'IMAGE', expiredAt, oldCreatedAt).run();
+    const deletedPropertyEnqueued = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
+    const deletedPropertyJob = await repo.claimNext({
+      workerId: 'cleanup-worker-property-delete', now: nowIso,
+      leaseExpiresAt: new Date(now.getTime() + 60_000).toISOString(),
+    });
+    await db.prepare('DELETE FROM "Property" WHERE "id"=?').bind(deletedPropertyId).run();
+    checks.propertyCascadePreservesCleanupJob = deletedPropertyEnqueued === 1 &&
+      deletedPropertyJob?.uploadIntentId === deletedIntentId &&
+      await db.prepare('SELECT "id" FROM "PropertyMediaOrphanCleanupJob" WHERE "uploadIntentId"=?')
+        .bind(deletedIntentId).first<{ id: string }>() !== null;
+    checks.deletedPropertyIntentCanStillBeSafelyCleaned = deletedPropertyJob !== null &&
+      await repo.isStillUnreferenced({ job: deletedPropertyJob, now: nowIso });
+
     if (Object.values(checks).some(value => value !== true)) {
       throw new Error(`Property media orphan cleanup D1 checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => key).join(', ')}`);
     }
