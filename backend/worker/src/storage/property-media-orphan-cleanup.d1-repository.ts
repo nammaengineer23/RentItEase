@@ -15,7 +15,7 @@ export type PropertyMediaOrphanCleanupJob = {
   status: 'CLAIMED'; leaseOwner: string; leaseExpiresAt: string; attempts: number;
 };
 function validText(value: string, max = 256): boolean {
-  return typeof value === 'string' && value.length > 0 && value.length <= max && !/[\\r\\n]/.test(value);
+  return typeof value === 'string' && value.length > 0 && value.length <= max && !/[\r\n]/.test(value);
 }
 function validTime(value: string): boolean { return Number.isFinite(Date.parse(value)); }
 function oneChange(result: D1Result): boolean {
@@ -48,7 +48,7 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
         SELECT lower(hex(randomblob(16))), i."id", i."propertyId", i."ownerId", i."mediaKind",
           i."objectKey", 'PENDING', ?, ?
         FROM "PropertyMediaUploadIntent" i
-        WHERE i."status"='EXPIRED' AND i."expiresAt"<=? AND i."createdAt"<=?
+        WHERE i."status"='EXPIRED' AND julianday(i."expiresAt")<=julianday(?) AND julianday(i."createdAt")<=julianday(?)
           AND NOT EXISTS (SELECT 1 FROM "PropertyImage" p WHERE p."objectKey"=i."objectKey")
           AND NOT EXISTS (SELECT 1 FROM "PropertyOriginalVideoAsset" v WHERE v."objectKey"=i."objectKey")
           AND NOT EXISTS (SELECT 1 FROM "PropertyMediaOrphanCleanupJob" j WHERE j."uploadIntentId"=i."id")
