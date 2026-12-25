@@ -154,6 +154,9 @@ current Durable Objects platform behavior during staging acceptance.
 - [x] Verify owner mismatch, credential mismatch, replay, stale operation,
       conflicting pending operation and expired record retention without data loss.
 - [x] Verify revoke/disconnect invalidates any pending journal record safely.
+- [x] Verify the no-journal orphaned-refresh path revokes the local credential,
+      writes a distinct audit event, and releases its lock only after the D1
+      tombstone is confirmed; never retry Google's uncertain refresh token.
 - [x] Verify key rotation can decrypt retained journal records and cleanup
       does not remove unresolved records.
 - [x] Add Durable Object local integration tests and Worker runtime CI.
