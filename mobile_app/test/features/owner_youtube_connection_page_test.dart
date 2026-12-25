@@ -306,6 +306,46 @@ void main() {
   });
 
 
+  testWidgets('shows a neutral retry message when OAuth returns without a connected channel', (tester) async {
+    final adapter = _YoutubeApiAdapter((options) {
+      if (options.method.toUpperCase() == 'POST') {
+        return ResponseBody.fromString(
+          '{"authorizationUrl":"https://accounts.google.com/o/oauth2/v2/auth"}',
+          200,
+          headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+        );
+      }
+      return ResponseBody.fromString(
+        '{"connections":[]}',
+        200,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      );
+    });
+    final dio = Dio(BaseOptions(baseUrl: 'https://worker.example'))
+      ..httpClientAdapter = adapter;
+
+    await tester.pumpWidget(MaterialApp(
+      home: OwnerYoutubeConnectionPage(
+        dio: dio,
+        authorizationLauncher: (_) async => true,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Connect YouTube'));
+    await tester.pumpAndSettle();
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(adapter.getCount, 2);
+    expect(
+      find.text('No YouTube channel was connected. You can try again.'),
+      findsOneWidget,
+    );
+    expect(find.text('No YouTube channel connected'), findsOneWidget);
+  });
+
   testWidgets('refreshes once when returning from Google OAuth', (tester) async {
     final adapter = _YoutubeApiAdapter((options) {
       if (options.method.toUpperCase() == 'POST') {
