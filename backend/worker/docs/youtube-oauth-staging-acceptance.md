@@ -340,3 +340,60 @@ rotation merely to simulate a failure.
   the staging owner before retrying; do not guess at rollback commands.
 - Production resources, production OAuth credentials, DNS and live users are
   outside this runbook's authorization boundary.
+
+
+## YouTube publication and R2 retention acceptance
+
+The publication pipeline currently uploads a registered **generated reel** from
+private R2, records the YouTube video ID, and then queries the official
+YouTube Data API status endpoint. Publication metadata is accepted only when
+YouTube reports all of the following:
+
+- `uploadStatus = processed`;
+- `processingDetails.processingStatus = succeeded`;
+- `privacyStatus` exactly matches the configured expected visibility
+  (currently public by default, or unlisted when explicitly configured);
+- no upload failure or rejection reason is present; and
+- the D1 publication/attempt compare-and-set succeeds.
+
+A timeout, incomplete processing state, visibility mismatch, missing provider
+status, or failed D1 write is **not** publication confirmation. Keep the
+generated reel in R2 and retain the attempt for reconciliation; do not start a
+second upload merely because the first response was ambiguous.
+
+Retention rules:
+
+- [ ] Keep the generated reel in private R2 after successful YouTube
+      publication. The generated reel is the retained source artifact for the
+      published social video.
+- [ ] Keep original owner-uploaded property video separate from the generated
+      reel. Do not treat generated-reel publication as permission to delete
+      the original upload.
+- [ ] Before any future original-upload deletion, require the generated reel's
+      YouTube processing and expected visibility to be confirmed by the
+      server-side status client, and require publication ID, URL, and
+      publication timestamp to be durably committed in D1.
+- [ ] A future deletion workflow must use a durable D1 deletion intent/state,
+      an idempotent private-R2 delete operation, and retry/reconciliation for
+      partial failures. Mark the original asset deleted only after R2 confirms
+      deletion (or a verified already-absent result); never mark it deleted
+      before the object-store outcome is known.
+- [ ] Recheck owner/property/asset identity and publication linkage in the
+      deletion transition. The deletion worker must not accept arbitrary R2
+      object keys from a client and must not expose object keys or permanent
+      public URLs.
+- [ ] Preserve the generated reel in R2; the original-upload cleanup workflow
+      must be incapable of deleting the generated-reel object.
+- [ ] Test YouTube still-processing, failed/rejected upload, privacy mismatch,
+      status API outage, D1 commit failure, R2 delete outage, duplicate delete,
+      Worker restart between intent and object deletion, and restart after
+      object deletion but before D1 completion.
+
+**Current implementation boundary:** the Worker publication path confirms
+YouTube processing/visibility and persists generated-reel publication
+metadata, but it exposes no R2 deletion capability. The separate original
+video publication metadata store is compare-and-set only. No original-upload
+cleanup or generated-reel deletion workflow is implemented. Therefore original
+video deletion remains blocked pending a separately reviewed, tested durable
+deletion saga; generated reels remain retained. These checklist items are
+acceptance requirements, not evidence that deletion is implemented.
