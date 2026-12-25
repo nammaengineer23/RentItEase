@@ -76,6 +76,7 @@ import { runPrivateOriginalVideoSyntheticTests } from './storage/private-origina
 import { runPrivatePropertyMediaSyntheticTests } from './storage/private-property-media-route.synthetic-test';
 import { runPublicPropertyMediaSyntheticTests } from './storage/public-property-media-route.synthetic-test';
 import { runPropertyMediaFinalizeSyntheticTests } from './storage/property-media-finalize-route.synthetic-test';
+import { runPropertyMediaOrphanCleanupD1IntegrationTests } from './storage/property-media-orphan-cleanup.d1.integration-test';
 import { runPropertyMediaUploadSyntheticTests } from './storage/property-media-upload-route.synthetic-test';
 import { runR2PresignerSyntheticTests } from './storage/r2-presigner.synthetic-test';
 import { verifyFirebaseIdToken } from './auth/firebase-id-token';
@@ -6293,6 +6294,18 @@ app.post('/db/property-media-finalize-test', async (context) => {
       status: 'failed', test: 'property-media-finalize',
       reason: error instanceof Error ? error.message : 'unknown error',
     }, 500);
+  }
+});
+
+// D1 cleanup state-machine integration test uses isolated synthetic property-media rows only.
+app.post('/db/property-media-orphan-cleanup-d1-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runPropertyMediaOrphanCleanupD1IntegrationTests(context.env.DB as never);
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'property-media-orphan-cleanup-d1', ...checks, syntheticRowsOnly: true, r2Accessed: false }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'property-media-orphan-cleanup-d1', reason: error instanceof Error ? error.message : 'unknown error', syntheticRowsOnly: true, r2Accessed: false }, 500);
   }
 });
 
