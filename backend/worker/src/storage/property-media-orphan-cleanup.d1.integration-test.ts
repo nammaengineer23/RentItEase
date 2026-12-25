@@ -41,7 +41,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     const finalizeWinsIntentId = `finalize-wins-intent-${suffix}`;
     const registeredKey = `properties/${propertyId}/images/registered-${suffix}.webp`;
     await intent(cleanupIntentId, 'IMAGE', `properties/${propertyId}/images/orphan-${suffix}.webp`);
-    await intent(retryIntentId, 'ORIGINAL_VIDEO', `properties/${propertyId}/original-videos/orphan-${suffix}.mp4`);
+    await intent(retryIntentId, 'ORIGINAL_VIDEO', `properties/${propertyId}/original-videos/orphan-${suffix}.mp4`, new Date(now.getTime() - 20 * 60_000).toISOString());
     await intent(finalizeWinsIntentId, 'IMAGE', registeredKey, new Date(now.getTime() + 5 * 60_000).toISOString());
 
     // Model the same atomic finalization outcome as the production D1 batch.
@@ -58,7 +58,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
       finalize[0].meta?.changes === 1 && finalize[1].meta?.changes === 1;
 
     const enqueued = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
-    checks.expiredIntentsEnqueuedAtomically = enqueued === 2;
+    checks.expiredIntentsEnqueuedAtomically = enqueued === 1;
     const statusAfterExpiry = await db.prepare('SELECT "status" FROM "PropertyMediaUploadIntent" WHERE "id"=?')
       .bind(cleanupIntentId).first<{ status: string }>();
     checks.cleanupWinnerMakesFinalizationLose = statusAfterExpiry?.status === 'EXPIRED' &&
@@ -71,7 +71,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     const duplicateEnqueue = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
     checks.duplicateEnqueueIsIdempotent = duplicateEnqueue === 0 &&
       await db.prepare('SELECT COUNT(*) AS count FROM "PropertyMediaOrphanCleanupJob" WHERE "uploadIntentId" IN (?,?)')
-        .bind(cleanupIntentId, retryIntentId).first<{ count: number }>().then(row => row?.count === 2);
+        .bind(cleanupIntentId, retryIntentId).first<{ count: number }>().then(row => row?.count === 1);
 
     const leaseOne = new Date(now.getTime() + 60_000).toISOString();
     const claims = await Promise.all([
@@ -97,6 +97,9 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     const completed = await db.prepare('SELECT "status","attempts" FROM "PropertyMediaOrphanCleanupJob" WHERE "id"=?')
       .bind(first.id).first<{ status: string; attempts: number }>();
     checks.completionIsDurableAndAttemptCounted = completed?.status === 'COMPLETED' && completed.attempts === 2;
+
+    const secondEnqueue = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
+    checks.remainingExpiredIntentCanBeEnqueuedLater = secondEnqueue === 1;
 
     const retryClaim = await repo.claimNext({
       workerId: 'cleanup-worker-retry', now: nowIso,
