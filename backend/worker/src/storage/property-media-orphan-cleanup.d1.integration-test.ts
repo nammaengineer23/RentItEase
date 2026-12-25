@@ -161,6 +161,36 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     checks.deletedPropertyIntentCanStillBeSafelyCleaned = deletedPropertyJob !== null &&
       await repo.isStillUnreferenced({ job: deletedPropertyJob, now: nowIso });
 
+    // A property may be deleted before a pending presigned PUT expires and before
+    // the scheduled expiry sweep sees its intent. The DELETE trigger must preserve
+    // a durable job but delay it until expiry plus the grace window.
+    const earlyDeletedPropertyId = `media-cleanup-early-delete-property-${suffix}`;
+    const earlyDeletedIntentId = `media-cleanup-early-delete-intent-${suffix}`;
+    const earlyDeletedKey = `properties/${earlyDeletedPropertyId}/images/pending-delete-${suffix}.webp`;
+    const stillValidExpiry = new Date(now.getTime() + 5 * 60_000).toISOString();
+    await db.prepare(`INSERT INTO "Property"
+      ("id","title","description","pricePaise","transactionType","address","city","state","country","pincode",
+       "bedrooms","bathrooms","area","propertyType","furnishing","securityDepositPaise","ownerId","updatedAt")
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(earlyDeletedPropertyId, 'Synthetic early deletion fixture', 'No real property data', 100000, 'RENT',
+        'Test Road', 'Bengaluru', 'Karnataka', 'India', '560001', 1, 1, 40,
+        'HOUSE', 'UNFURNISHED', 0, ownerId, nowIso).run();
+    await db.prepare(`INSERT INTO "PropertyMediaUploadIntent"
+      ("id","propertyId","ownerId","objectKey","mediaKind","contentType","status","expiresAt","createdAt")
+      VALUES (?,?,?,?,?,'image/webp','PENDING',?,?)`)
+      .bind(earlyDeletedIntentId, earlyDeletedPropertyId, ownerId, earlyDeletedKey, 'IMAGE', stillValidExpiry, nowIso).run();
+    await db.prepare('DELETE FROM "Property" WHERE "id"=?').bind(earlyDeletedPropertyId).run();
+    const earlyDeleteJob = await db.prepare(`SELECT "status","availableAt" FROM "PropertyMediaOrphanCleanupJob"
+      WHERE "uploadIntentId"=?`).bind(earlyDeletedIntentId)
+      .first<{ status: string; availableAt: string }>();
+    checks.pendingIntentDeleteCreatesDurableCleanupJob = earlyDeleteJob?.status === 'PENDING';
+    checks.pendingDeleteCleanupWaitsUntilExpiryGrace = earlyDeleteJob !== null &&
+      Date.parse(earlyDeleteJob.availableAt) >= Date.parse(stillValidExpiry) + 10 * 60_000;
+    checks.pendingDeleteJobCannotBeClaimedEarly = await repo.claimNext({
+      workerId: 'cleanup-worker-early-delete', now: nowIso,
+      leaseExpiresAt: new Date(now.getTime() + 60_000).toISOString(),
+    }) === null;
+
     if (Object.values(checks).some(value => value !== true)) {
       throw new Error(`Property media orphan cleanup D1 checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => key).join(', ')}`);
     }
