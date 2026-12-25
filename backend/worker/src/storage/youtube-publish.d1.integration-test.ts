@@ -76,6 +76,20 @@ export async function runYoutubePublishD1IntegrationTests(db: YoutubePublishD1Da
       reconciliationRow?.status === 'RECONCILIATION_REQUIRED' &&
       reconciliationRow.providerVideoId === `youtube-${suffix}`;
 
+    // Consent can be revoked while YouTube is processing. The final atomic
+    // publication transaction must re-check it rather than trust the earlier read.
+    await db.prepare('UPDATE "SocialMarketingConsent" SET "revokedAt" = ? WHERE "propertyId" = ? AND "ownerId" = ?')
+      .bind(now, propertyId, ownerId).run();
+    checks.revokedConsentDuringUploadBlocksPublication = !(await store.recordConfirmedPublication({
+      assetId,
+      attemptId: winningAttempt,
+      publicationId: `youtube-${suffix}`,
+      url: `https://www.youtube.com/watch?v=youtube-${suffix}`,
+      publishedAt: new Date(now),
+    }));
+    await db.prepare('UPDATE "SocialMarketingConsent" SET "revokedAt" = NULL WHERE "propertyId" = ? AND "ownerId" = ?')
+      .bind(propertyId, ownerId).run();
+
     const publicationSaved = await store.recordConfirmedPublication({
       assetId,
       attemptId: winningAttempt,
