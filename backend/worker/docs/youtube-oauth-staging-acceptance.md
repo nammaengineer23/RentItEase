@@ -32,7 +32,7 @@ The Worker reads these bindings/secrets for the OAuth flow:
 | `YOUTUBE_OAUTH_ENCRYPTION_KEYRING` | Secret | JSON map of key versions to base64 AES-256 keys |
 | `YOUTUBE_OAUTH_ACTIVE_KEY_VERSION` | Binding | Key version used for new encrypted records |
 | `FIREBASE_PROJECT_ID` | Binding | Firebase project used by application authentication |
-| `DB` | D1 binding | Staging D1 database containing migrations through 0033 |
+| `DB` | D1 binding | Staging D1 database containing migrations through 0035 |
 
 The keyring JSON format is `{"v1":"<base64-encoded-32-byte-key>"}`, with
 `YOUTUBE_OAUTH_ACTIVE_KEY_VERSION=v1`. Generate a fresh key using a trusted
@@ -73,7 +73,7 @@ secret values.
 
 - [ ] Confirm the hostname is staging-only and does not route production API traffic.
 - [ ] Confirm the Worker is configured with the staging D1 binding.
-- [ ] Confirm D1 migrations 0031, 0032, and 0033 are applied to staging.
+- [ ] Confirm D1 migrations 0031 through 0035 are applied to staging, including publication-attempt and orphaned-refresh-recovery audit schema.
 - [ ] Confirm all five YouTube OAuth variables are configured in the staging Worker.
 - [ ] Confirm the active key version exists in the keyring and all retained key
       versions needed by existing staging records remain available.
@@ -188,3 +188,103 @@ off. CI synthetic tests alone do not satisfy this gate.
 - [ ] Real staging Google account authorization and channel verification pass.
 - [ ] Staging refresh, disconnect, replay and recovery tests pass.
 - [ ] Staging acceptance sign-off is recorded.
+
+
+## Durable Object refresh-recovery staging prerequisite
+
+The refresh-token recovery journal is a separate Durable Object persistence
+boundary; it is not stored in D1. The checked-in prototype configuration
+currently declares the exact binding and SQLite-class migration:
+
+| Wrangler setting | Required value |
+| --- | --- |
+| Durable Object binding | `YOUTUBE_OAUTH_RECOVERY_JOURNAL` |
+| Exported class | `YoutubeOAuthRefreshRecoveryJournal` |
+| SQLite-class migration tag | `v1-youtube-oauth-refresh-recovery-journal` |
+| Migration declaration | `new_sqlite_classes: ["YoutubeOAuthRefreshRecoveryJournal"]` |
+
+These identifiers are implementation contracts, not evidence that a remote
+staging namespace has been created. The current `wrangler.jsonc` uses a
+placeholder D1 ID and a prototype Worker name. Do not deploy it to staging.
+The staging owner must approve a separate staging configuration with the
+staging Worker name, staging D1 database ID, this exact Durable Object binding,
+and this class migration declaration. Do not rename the binding or class
+without a reviewed code/config migration.
+
+### Staging preparation and verification
+
+- [ ] Obtain explicit approval for staging Worker deployment and remote
+      Durable Object creation/migration.
+- [ ] Create/review a staging-only Wrangler config; verify its D1 database ID
+      and Worker name against the restricted change record.
+- [ ] Confirm the config declares
+      `YOUTUBE_OAUTH_RECOVERY_JOURNAL` bound to
+      `YoutubeOAuthRefreshRecoveryJournal`.
+- [ ] Confirm the migration tag
+      `v1-youtube-oauth-refresh-recovery-journal` is present exactly once.
+- [ ] Confirm the Worker entrypoint exports
+      `YoutubeOAuthRefreshRecoveryJournal`.
+- [ ] Confirm D1 migrations through `0035` are applied to the staging D1
+      database before testing recovery routes.
+- [ ] After separate approval, apply D1 migrations using the staging config
+      and inspect the remote migration list. Example command (not executed):
+      `npx wrangler d1 migrations apply <STAGING_D1_DATABASE_NAME> --remote --config <STAGING_WRANGLER_CONFIG>`.
+- [ ] After separate approval, deploy the staging Worker using the staging
+      config so Cloudflare applies the declared Durable Object class
+      migration. Example command (not executed):
+      `npx wrangler deploy --config <STAGING_WRANGLER_CONFIG>`.
+- [ ] Verify the deployment output identifies the intended staging Worker and
+      reports the Durable Object migration; independently inspect the
+      Cloudflare dashboard/API for the binding and SQLite-class migration.
+- [ ] Verify the deployed Worker binding resolves at runtime using a
+      non-production synthetic probe; do not expose journal operations as a
+      public unauthenticated route.
+- [ ] Record only sanitized Worker/deployment identifiers, D1 migration
+      status, binding name, class name and migration tag in the staging
+      acceptance record.
+
+### Refresh recovery acceptance cases
+
+Run these only after the staging owner authorizes the deployment and provides
+a dedicated staging OWNER and YouTube test account. Use fault injection or
+synthetic provider responses where possible; never force a real provider token
+rotation merely to simulate a failure.
+
+- [ ] D1 becomes unavailable after the journal durably accepts a rotated,
+      encrypted refresh-token envelope; a later invocation reconciles D1
+      without a second Google refresh call.
+- [ ] Durable Object journal is unavailable before its first successful write;
+      the refresh fails closed, returns no access token and retains the
+      operation lock. The user is guided to controlled reauthorization rather
+      than an automatic retry of the uncertain Google refresh token.
+- [ ] A pending journal blocks another refresh and key rotation until recovery
+      resolves it.
+- [ ] A present pending journal prevents orphaned-lock revocation; recovery
+      must reconcile that journal rather than revoke the credential.
+- [ ] With an orphaned REFRESH lock and no journal, the authenticated owner
+      recovery action requires explicit confirmation, locally tombstones the
+      credential, records `REFRESH_ORPHANED_LOCK_REVOKED`, and releases the
+      lock only after the D1 tombstone is confirmed.
+- [ ] Repeat the orphaned-lock recovery after a simulated Worker restart and
+      after a lost Durable Object release response; both retries are
+      idempotent and never call Google.
+- [ ] A different owner cannot inspect or recover the credential; the API
+      returns the non-disclosing not-found response.
+- [ ] Confirm successful local revocation requires a fresh OAuth connection
+      and does not claim that Google-side token revocation occurred.
+
+### Rollback and stop conditions
+
+- Do not remove or roll back the Durable Object class migration while any
+  staging credential, unresolved journal record, or operation lock may depend
+  on it. A Worker code rollback must retain a compatible binding and class.
+- Do not delete unresolved or expired journal records to make a test pass.
+  Preserve the encrypted record and audit trail for controlled recovery.
+- If the binding is missing, a journal read/write fails, an owner/credential
+  identity check fails, or D1/journal state is ambiguous, stop refresh testing.
+  Do not retry the provider refresh or return an access token.
+- If a staging migration or deployment is partially applied, stop and capture
+  sanitized deployment/migration identifiers. Reconcile the remote state with
+  the staging owner before retrying; do not guess at rollback commands.
+- Production resources, production OAuth credentials, DNS and live users are
+  outside this runbook's authorization boundary.
