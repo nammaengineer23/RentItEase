@@ -34,6 +34,21 @@ The Worker reads these bindings/secrets for the OAuth flow:
 | `FIREBASE_PROJECT_ID` | Binding | Firebase project used by application authentication |
 | `DB` | D1 binding | Staging D1 database containing migrations through 0035 |
 
+The OAuth routes also require a working authenticated application session.
+The Worker code reads the following authentication configuration; stage
+independent values and never reuse production secrets:
+
+| Name | Type | Staging requirement |
+| --- | --- | --- |
+| `JWT_ACCESS_SECRET` | Secret | Required for issuing/verifying app access sessions |
+| `JWT_REFRESH_SECRET` | Secret | Required for app login and refresh-session handling |
+| `FIREBASE_PROJECT_ID` | Binding | Must identify the staging Firebase project used for identity verification |
+| `FIREBASE_WEB_API_KEY` | Binding | Configure only if the selected staging Firebase auth flow requires it; use the staging project's key |
+
+Generate independent high-entropy JWT secrets for staging. Do not reuse the
+production JWT signing secrets. Validate the chosen Flutter sign-in path
+against the staging Firebase project before starting YouTube OAuth acceptance.
+
 The keyring JSON format is `{"v1":"<base64-encoded-32-byte-key>"}`, with
 `YOUTUBE_OAUTH_ACTIVE_KEY_VERSION=v1`. Generate a fresh key using a trusted
 secret-generation mechanism and store it only as a Worker secret. Preserve old
