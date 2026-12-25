@@ -456,6 +456,8 @@ jobs:
           grep -q '"retryStateIsDurableAndLeaseReleased":true' /tmp/property-media-orphan-cleanup.json
           grep -q '"retryCannotBeClaimedBeforeBackoff":true' /tmp/property-media-orphan-cleanup.json
           grep -q '"retryCanResumeAfterBackoff":true' /tmp/property-media-orphan-cleanup.json
+          grep -q '"propertyCascadePreservesCleanupJob":true' /tmp/property-media-orphan-cleanup.json
+          grep -q '"deletedPropertyIntentCanStillBeSafelyCleaned":true' /tmp/property-media-orphan-cleanup.json
           grep -q '"syntheticRowsOnly":true' /tmp/property-media-orphan-cleanup.json
           grep -q '"r2Accessed":false' /tmp/property-media-orphan-cleanup.json
           public_media_status=$(curl --silent --show-error --output /tmp/public-property-media.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/public-property-media-test)
