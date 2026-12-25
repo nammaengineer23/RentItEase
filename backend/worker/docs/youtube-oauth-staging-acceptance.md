@@ -412,8 +412,21 @@ Original-video and generated-reel object prefixes remain separate.
 later rejects (for example, an oversized object or a content-type mismatch).
 An upload may also expire after its object was uploaded but before finalization.
 The current route contracts reject these cases but do not delete the object.
-No automated expired-intent/orphan sweep or R2 deletion saga is currently
-implemented. Such objects can consume private bucket storage until manually
+A D1-only cleanup foundation is now present but is **not enabled**:
+migration 0036 adds a durable orphan-cleanup job table, and the repository
+atomically expires eligible pending intents and enqueues jobs. Claims use
+leases with retry/backoff and exact lease-expiry fencing; eligibility is
+rechecked against the intent snapshot and registered image/original-video
+references. Jobs intentionally survive property deletion so a property
+cascade cannot erase the only cleanup record. Isolated local-D1 integration
+tests cover finalize/cleanup ordering, registered-media protection,
+idempotent enqueue, competing claims, lease recovery, stale-worker fencing,
+retry/backoff, and property deletion.
+
+**Remaining gap:** this foundation is not connected to a scheduled worker and
+does not call R2 delete. No object is automatically deleted. It does not yet
+prove the full R2 delete/restart saga or storage-side upload-size enforcement.
+Such objects can continue to consume private bucket storage until manually
 reconciled.
 
 Before implementing cleanup, verify the deployed R2 lifecycle and D1 intent
