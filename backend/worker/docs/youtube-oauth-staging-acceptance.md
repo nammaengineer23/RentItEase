@@ -418,10 +418,15 @@ atomically expires eligible pending intents and enqueues jobs. Claims use
 leases with retry/backoff and exact lease-expiry fencing; eligibility is
 rechecked against the intent snapshot and registered image/original-video
 references. Jobs intentionally survive property deletion so a property
-cascade cannot erase the only cleanup record. Isolated local-D1 integration
-tests cover finalize/cleanup ordering, registered-media protection,
-idempotent enqueue, competing claims, lease recovery, stale-worker fencing,
-retry/backoff, and property deletion.
+cascade cannot erase the only cleanup record. Migration 0037 also adds a
+DELETE trigger for a still-pending upload intent removed by a property cascade;
+its cleanup job is not claimable until the presigned PUT expiry plus a ten-minute
+grace period. The D1 eligibility check permits a missing intent only when the
+associated property has also been deleted, while still checking the exact
+persisted job metadata and absence of registered media references. Isolated
+local-D1 integration tests cover finalize/cleanup ordering, registered-media
+protection, idempotent enqueue, competing claims, lease recovery, stale-worker
+fencing, retry/backoff, and property deletion before and after intent expiry.
 
 **Remaining gap:** this foundation is not connected to a scheduled worker and
 does not call R2 delete. No object is automatically deleted. It does not yet
