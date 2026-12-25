@@ -93,15 +93,18 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
           !validTime(input.now) || Date.parse(job.leaseExpiresAt) <= Date.parse(input.now)) return false;
       const row = await db.prepare(`SELECT j."id"
         FROM "PropertyMediaOrphanCleanupJob" j
-        LEFT LEFT JOIN "PropertyMediaUploadIntent" i ON i."id"=j."uploadIntentId"
+        LEFT JOIN "PropertyMediaUploadIntent" i ON i."id"=j."uploadIntentId"
         WHERE j."id"=? AND j."uploadIntentId"=? AND j."objectKey"=?
           AND j."propertyId"=? AND j."ownerId"=? AND j."mediaKind"=?
           AND j."status"='CLAIMED' AND j."leaseOwner"=? AND j."leaseExpiresAt">?
-          AND (i."id" IS NULL OR (
-            i."status"='EXPIRED' AND i."objectKey"=j."objectKey"
-            AND i."propertyId"=j."propertyId" AND i."ownerId"=j."ownerId"
-            AND i."mediaKind"=j."mediaKind"
-          ))
+          AND (
+            (i."id" IS NOT NULL AND i."status"='EXPIRED' AND i."objectKey"=j."objectKey"
+              AND i."propertyId"=j."propertyId" AND i."ownerId"=j."ownerId"
+              AND i."mediaKind"=j."mediaKind")
+            OR (i."id" IS NULL AND NOT EXISTS (
+              SELECT 1 FROM "Property" p0 WHERE p0."id"=j."propertyId"
+            ))
+          )
           AND NOT EXISTS (SELECT 1 FROM "PropertyImage" p WHERE p."objectKey"=j."objectKey")
           AND NOT EXISTS (SELECT 1 FROM "PropertyOriginalVideoAsset" v WHERE v."objectKey"=j."objectKey")`)
         .bind(job.id, job.uploadIntentId, job.objectKey, job.propertyId, job.ownerId,
