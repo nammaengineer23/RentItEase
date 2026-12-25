@@ -43,7 +43,7 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('New channel'), findsOneWidget);
     expect(statusCalls, 2);
@@ -53,7 +53,8 @@ void main() {
       200,
       headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
     ));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('New channel'), findsOneWidget);
     expect(find.text('Old channel'), findsNothing);
