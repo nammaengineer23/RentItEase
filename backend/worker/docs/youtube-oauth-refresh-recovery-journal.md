@@ -146,17 +146,17 @@ current Durable Objects platform behavior during staging acceptance.
 - [x] Recover pending records before any new Google refresh request.
 - [x] Write journal before D1 when Google returns a replacement token.
 - [x] Keep D1 CAS and audit-event persistence atomic.
-- [ ] Verify D1 outage after journal persistence; later invocation recovers
+- [x] Verify D1 outage after journal persistence; later invocation recovers
       without another Google call.
-- [ ] Verify journal unavailable before first write fails closed and returns no
+- [x] Verify journal unavailable before first write fails closed and returns no
       access token.
 - [x] Verify ambiguous D1 commit is confirmed by exact envelope plus audit ID.
-- [ ] Verify owner mismatch, credential mismatch, replay, stale operation,
+- [x] Verify owner mismatch, credential mismatch, replay, stale operation,
       conflicting pending operation and expired record retention without data loss.
-- [ ] Verify revoke/disconnect invalidates any pending journal record safely.
-- [ ] Verify key rotation can decrypt retained journal records and cleanup
+- [x] Verify revoke/disconnect invalidates any pending journal record safely.
+- [x] Verify key rotation can decrypt retained journal records and cleanup
       does not remove unresolved records.
-- [ ] Add Durable Object local integration tests and Worker runtime CI.
+- [x] Add Durable Object local integration tests and Worker runtime CI.
 - [ ] Add the new binding/class migration and recovery procedure to the staging
       runbook; do not set staging secrets or deploy without authorization.
 
