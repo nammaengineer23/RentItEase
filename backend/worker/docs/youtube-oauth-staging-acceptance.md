@@ -397,3 +397,58 @@ cleanup or generated-reel deletion workflow is implemented. Therefore original
 video deletion remains blocked pending a separately reviewed, tested durable
 deletion saga; generated reels remain retained. These checklist items are
 acceptance requirements, not evidence that deletion is implemented.
+
+
+## R2 upload-intent and orphaned-object acceptance
+
+The current upload contract uses five-minute presigned PUT URLs and a D1 upload
+intent. Finalization performs an R2 HEAD check and registers an object only
+when it exists, is non-empty, is within the media size limit, and has the
+content type recorded in the intent. Generated-reel finalization additionally
+requires active owner consent and an administrator/trusted renderer caller.
+Original-video and generated-reel object prefixes remain separate.
+
+**Known cleanup gap:** a presigned PUT can create an R2 object that finalization
+later rejects (for example, an oversized object or a content-type mismatch).
+An upload may also expire after its object was uploaded but before finalization.
+The current route contracts reject these cases but do not delete the object.
+No automated expired-intent/orphan sweep or R2 deletion saga is currently
+implemented. Such objects can consume private bucket storage until manually
+reconciled.
+
+Before implementing cleanup, verify the deployed R2 lifecycle and D1 intent
+schema. The cleanup design must satisfy all of the following:
+
+- [ ] Persist an explicit cleanup state/intent in D1 before attempting R2
+      deletion; never infer cleanup eligibility from a missing/expired client
+      request alone.
+- [ ] Only select intents past expiry plus a conservative grace period, still
+      pending, with no registered media row and no active upload/finalization
+      lease.
+- [ ] Re-read and compare the exact property, owner, media kind, canonical
+      object key, intent ID, and current state in the same guarded transition.
+- [ ] Restrict object keys to the server-generated prefix for that intent.
+      Never accept an object key supplied by a client or enumerate/delete a
+      broad property prefix.
+- [ ] Make R2 deletion idempotent and treat an already-absent object as
+      success only after an authoritative object-store response.
+- [ ] Retry transient R2 failures from durable cleanup state; recover after
+      Worker restart between D1 intent claim, R2 delete, and D1 completion.
+- [ ] Never delete an object referenced by a registered image, original-video,
+      or generated-reel row, nor an object linked to a publication/reconciliation
+      attempt.
+- [ ] Keep generated reels after YouTube publication. Original-video cleanup
+      remains a separate policy requiring confirmed YouTube processing,
+      expected visibility, and durable publication metadata.
+- [ ] Add integration tests for upload succeeds but finalize never called,
+      expiry during upload, oversized and content-type-invalid objects,
+      concurrent finalize versus cleanup, duplicate cleanup, R2 outage,
+      Worker restart at each saga boundary, and registered-object protection.
+
+The current presigned PUT implementation signs the Content-Type header but
+does not enforce an object-size range at the storage boundary. Finalization
+does enforce the size limit, which protects registration but does not prevent
+an oversized object from temporarily occupying R2. Consider a storage-enforced
+size constraint or a trusted upload proxy before enabling untrusted large
+uploads. Until cleanup and storage-side size enforcement are implemented and
+tested, do not claim automatic orphan cleanup or a hard upload-size cap.
