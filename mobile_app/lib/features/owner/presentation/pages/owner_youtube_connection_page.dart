@@ -24,6 +24,7 @@ class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage>
 
   bool _loading = true;
   bool _connecting = false;
+  int _statusRequestSequence = 0;
   final YoutubeOAuthResumeRefreshGate _resumeRefreshGate =
       YoutubeOAuthResumeRefreshGate();
   String? _error;
@@ -51,6 +52,7 @@ class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage>
   }
 
   Future<void> _loadConnections({bool afterOAuthReturn = false}) async {
+    final requestSequence = ++_statusRequestSequence;
     setState(() { _loading = true; _error = null; });
     try {
       final response = await _dio.get<dynamic>(
@@ -62,7 +64,7 @@ class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage>
       final connections = raw is List
           ? raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList()
           : <Map<String, dynamic>>[];
-      if (!mounted) return;
+      if (!mounted || requestSequence != _statusRequestSequence) return;
       setState(() {
         _connections = connections;
         _loading = false;
@@ -73,7 +75,7 @@ class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage>
             : null;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || requestSequence != _statusRequestSequence) return;
       setState(() { _loading = false; _error = _safeMessage(error); });
     }
   }
