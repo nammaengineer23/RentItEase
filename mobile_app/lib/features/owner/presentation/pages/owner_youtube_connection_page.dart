@@ -46,11 +46,11 @@ class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed &&
         _resumeRefreshGate.onAppResumed()) {
-      _loadConnections();
+      _loadConnections(afterOAuthReturn: true);
     }
   }
 
-  Future<void> _loadConnections() async {
+  Future<void> _loadConnections({bool afterOAuthReturn = false}) async {
     setState(() { _loading = true; _error = null; });
     try {
       final response = await _dio.get<dynamic>(
@@ -63,7 +63,15 @@ class _OwnerYoutubeConnectionPageState extends State<OwnerYoutubeConnectionPage>
           ? raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList()
           : <Map<String, dynamic>>[];
       if (!mounted) return;
-      setState(() { _connections = connections; _loading = false; });
+      setState(() {
+        _connections = connections;
+        _loading = false;
+        // A browser return does not prove consent was denied. Report only the
+        // authoritative outcome: no channel is currently connected.
+        _error = afterOAuthReturn && connections.isEmpty
+            ? 'No YouTube channel was connected. You can try again.'
+            : null;
+      });
     } catch (error) {
       if (!mounted) return;
       setState(() { _loading = false; _error = _safeMessage(error); });
