@@ -42,7 +42,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     const registeredPendingIntentId = `registered-pending-intent-${suffix}`;
     const registeredKey = `properties/${propertyId}/images/registered-${suffix}.webp`;
     await intent(cleanupIntentId, 'IMAGE', `properties/${propertyId}/images/orphan-${suffix}.webp`);
-    await intent(retryIntentId, 'ORIGINAL_VIDEO', `properties/${propertyId}/original-videos/orphan-${suffix}.mp4`, new Date(now.getTime() - 20 * 60_000).toISOString());
+    await intent(retryIntentId, 'ORIGINAL_VIDEO', `properties/${propertyId}/original-videos/orphan-${suffix}.mp4`, new Date(now.getTime() + 5 * 60_000).toISOString());
     await intent(finalizeWinsIntentId, 'IMAGE', registeredKey, new Date(now.getTime() + 5 * 60_000).toISOString());
     const alreadyRegisteredKey = `properties/${propertyId}/images/already-registered-${suffix}.webp`;
     await intent(registeredPendingIntentId, 'IMAGE', alreadyRegisteredKey);
@@ -105,6 +105,8 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
       .bind(first.id).first<{ status: string; attempts: number }>();
     checks.completionIsDurableAndAttemptCounted = completed?.status === 'COMPLETED' && completed.attempts === 2;
 
+    await db.prepare(`UPDATE "PropertyMediaUploadIntent" SET "expiresAt"=? WHERE "id"=? AND "status"='PENDING'`)
+      .bind(expiredAt, retryIntentId).run();
     const secondEnqueue = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
     checks.remainingExpiredIntentCanBeEnqueuedLater = secondEnqueue === 1;
 
