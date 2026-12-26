@@ -10,7 +10,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
   const suffix = crypto.randomUUID();
   const ownerId = `media-cleanup-owner-${suffix}`;
   const propertyId = `media-cleanup-property-${suffix}`;
-  const now = new Date('2026-12-25T12:00:00.000Z');
+  const now = new Date('2027-01-05T12:00:00.000Z');
   const nowIso = now.toISOString();
   const oldCreatedAt = new Date(now.getTime() - 60 * 60 * 1000).toISOString();
   const expiredAt = new Date(now.getTime() - 30 * 60 * 1000).toISOString();
@@ -90,6 +90,9 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     if (!first) throw new Error('No cleanup job was claimed.');
     checks.claimedJobHasExactUnreferencedIdentity = first.uploadIntentId === cleanupIntentId &&
       await repo.isStillUnreferenced({ job: first, now: nowIso });
+    checks.nonCanonicalObjectKeyRejected = !(await repo.isStillUnreferenced({
+      job: { ...first, objectKey: `properties/${propertyId}/images/unrelated-object.webp` }, now: nowIso,
+    }));
 
     const reclaimNow = new Date(now.getTime() + 2 * 60_000).toISOString();
     const leaseTwo = new Date(now.getTime() + 5 * 60_000).toISOString();
