@@ -64,17 +64,17 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
       if (!validText(input.workerId, 128) || !validTime(input.now) ||
           !validTime(input.leaseExpiresAt) || Date.parse(input.leaseExpiresAt) <= Date.parse(input.now)) return null;
       const candidate = await db.prepare(`SELECT "id" FROM "PropertyMediaOrphanCleanupJob"
-        WHERE ("status" IN ('PENDING','RETRY') AND "availableAt"<=?)
-          OR ("status"='CLAIMED' AND "leaseExpiresAt"<=?)
-        ORDER BY "availableAt" ASC, "createdAt" ASC LIMIT 1`)
+        WHERE ("status" IN ('PENDING','RETRY') AND julianday("availableAt")<=julianday(?))
+          OR ("status"='CLAIMED' AND julianday("leaseExpiresAt")<=julianday(?))
+        ORDER BY julianday("availableAt") ASC, julianday("createdAt") ASC LIMIT 1`)
         .bind(input.now, input.now).first<{ id: string }>();
       if (!candidate?.id) return null;
       const claimed = await db.prepare(`UPDATE "PropertyMediaOrphanCleanupJob"
         SET "status"='CLAIMED', "leaseOwner"=?, "leaseExpiresAt"=?,
           "attempts"="attempts"+1, "updatedAt"=?
         WHERE "id"=? AND (
-          ("status" IN ('PENDING','RETRY') AND "availableAt"<=?)
-          OR ("status"='CLAIMED' AND "leaseExpiresAt"<=?)
+          ("status" IN ('PENDING','RETRY') AND julianday("availableAt")<=julianday(?))
+          OR ("status"='CLAIMED' AND julianday("leaseExpiresAt")<=julianday(?))
         )`).bind(input.workerId, input.leaseExpiresAt, input.now,
           candidate.id, input.now, input.now).run();
       if (!oneChange(claimed)) return null;
