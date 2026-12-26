@@ -96,7 +96,7 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
         LEFT JOIN "PropertyMediaUploadIntent" i ON i."id"=j."uploadIntentId"
         WHERE j."id"=? AND j."uploadIntentId"=? AND j."objectKey"=?
           AND j."propertyId"=? AND j."ownerId"=? AND j."mediaKind"=?
-          AND j."status"='CLAIMED' AND j."leaseOwner"=? AND j."leaseExpiresAt">?
+          AND j."status"='CLAIMED' AND j."leaseOwner"=? AND julianday(j."leaseExpiresAt")>julianday(?)
           AND (
             (i."id" IS NOT NULL AND i."status"='EXPIRED' AND i."objectKey"=j."objectKey"
               AND i."propertyId"=j."propertyId" AND i."ownerId"=j."ownerId"
@@ -117,7 +117,7 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
       const result = await db.prepare(`UPDATE "PropertyMediaOrphanCleanupJob"
         SET "status"='COMPLETED', "leaseOwner"=NULL, "leaseExpiresAt"=NULL,
           "completedAt"=?, "updatedAt"=?, "lastErrorCode"=NULL
-        WHERE "id"=? AND "status"='CLAIMED' AND "leaseOwner"=? AND "leaseExpiresAt"=? AND "leaseExpiresAt">?`)
+        WHERE "id"=? AND "status"='CLAIMED' AND "leaseOwner"=? AND "leaseExpiresAt"=? AND julianday("leaseExpiresAt")>julianday(?)`)
         .bind(input.now, input.now, input.jobId, input.workerId, input.leaseExpiresAt, input.now).run();
       return oneChange(result);
     },
