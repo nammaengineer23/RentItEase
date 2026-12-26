@@ -470,3 +470,13 @@ an oversized object from temporarily occupying R2. Consider a storage-enforced
 size constraint or a trusted upload proxy before enabling untrusted large
 uploads. Until cleanup and storage-side size enforcement are implemented and
 tested, do not claim automatic orphan cleanup or a hard upload-size cap.
+
+
+## Property-media orphan cleanup staging boundary
+
+The D1 orphan-cleanup foundation currently includes migrations 0036 and 0037:
+
+- 0036 creates the durable cleanup-job table; 0037 preserves pending upload intents as delayed cleanup jobs when a property deletion cascades.
+- The repository and local D1 integration suite validate expiry, reference checks, leases, retries, and deletion cascades. The Worker Runtime workflow exercises this suite only against isolated local D1 fixtures.
+- This is not authorization to enable cleanup in staging. No scheduled handler currently claims these jobs or deletes R2 objects. Keep R2 deletion disabled until the storage-side deletion contract, race-safe final reference checks, retry/restart behavior, and explicit staging acceptance are complete.
+- Apply migrations through 0037 only to an explicitly authorized staging D1 database. Never apply them to production as part of this acceptance runbook.
