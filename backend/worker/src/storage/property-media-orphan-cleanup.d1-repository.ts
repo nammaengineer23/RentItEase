@@ -24,7 +24,9 @@ function validCanonicalObjectKey(job: Pick<PropertyMediaOrphanCleanupJob, 'prope
   const folder = job.mediaKind === 'IMAGE' ? 'images' : 'original-videos';
   const extensions = job.mediaKind === 'IMAGE' ? 'jpg|png|webp' : 'mp4|mov|m4v';
   return new RegExp('^properties/' + job.propertyId + '/' + folder + '/' +
-    job.uploadIntentId + '\\\\.(' + extensions + ')function oneChange(result: D1Result): boolean {
+    job.uploadIntentId + '\\.(' + extensions + ')$').test(job.objectKey);
+}
+function oneChange(result: D1Result): boolean {
   return result.success === true && result.meta?.changes === 1;
 }
 
