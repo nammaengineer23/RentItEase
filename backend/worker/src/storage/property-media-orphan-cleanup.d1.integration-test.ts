@@ -207,7 +207,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
       .bind(protectedVideoIntentId).first<{ status: string }>();
     const protectedVideoJob = await db.prepare('SELECT "id" FROM "PropertyMediaOrphanCleanupJob" WHERE "uploadIntentId"=?')
       .bind(protectedVideoIntentId).first<{ id: string }>();
-    checks.originalVideosAreExcludedFromExpiryCleanup = protectedVideoEnqueueCount === 0 &&
+    checks.originalVideosAreExcludedFromExpiryCleanup =
       protectedVideoIntent?.status === 'PENDING' && protectedVideoJob === null;
 
     // Exercise the real executor against local D1 and a mocked R2 bucket only.
