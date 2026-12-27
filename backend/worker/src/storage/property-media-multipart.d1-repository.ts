@@ -39,7 +39,7 @@ export interface PropertyMediaMultipartSession {
   recoveryAction: 'COMPLETE' | 'ABORT' | null;
 }
 
-const SESSION_COLUMNS = '"id","uploadIntentId","r2UploadId","propertyId","ownerId","mediaKind","objectKey","contentType","partSize","maxBytes","expectedBytes","expectedPartCount","status","expiresAt","createdAt","updatedAt","completedAt","abortedAt","attempts","nextAttemptAt","leaseOwner","leaseExpiresAt","lastErrorCode"';
+const SESSION_COLUMNS = '"id","uploadIntentId","r2UploadId","propertyId","ownerId","mediaKind","objectKey","contentType","partSize","maxBytes","expectedBytes","expectedPartCount","status","expiresAt","createdAt","updatedAt","completedAt","abortedAt","attempts","nextAttemptAt","leaseOwner","leaseExpiresAt","lastErrorCode","recoveryAction"';
 
 function assertIso(value: string, field: string): void {
   if (!Number.isFinite(Date.parse(value))) throw new Error(`Invalid multipart session ${field}`);
