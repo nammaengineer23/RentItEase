@@ -26,6 +26,7 @@ import { createPropertyMediaUploadHandler } from './storage/property-media-uploa
 import { createPropertyMediaFinalizeHandler } from './storage/property-media-finalize-route';
 import { createPropertyMediaMultipartInitiateHandler } from './storage/property-media-multipart-initiate-route';
 import { createPropertyMediaMultipartPartHandler } from './storage/property-media-multipart-part-route';
+import { createPropertyMediaMultipartCompleteHandler } from './storage/property-media-multipart-complete-route';
 import { createPropertyMediaMultipartD1Repository } from './storage/property-media-multipart.d1-repository';
 import type { PropertyMediaR2Bucket } from './storage/property-media-multipart-r2';
 import { createPublicPropertyMediaHandler } from './storage/public-property-media-route';
@@ -1573,6 +1574,26 @@ app.post('/properties/:id/media/multipart/:sessionId/parts',
     if (!bucket) return context.json({ status: 'unavailable', message: 'Private R2 multipart storage is not configured.' }, 503);
     const repository = createPropertyMediaMultipartD1Repository(context.env.DB as never);
     return createPropertyMediaMultipartPartHandler({
+      store: repository,
+      bucket,
+    })(context as never);
+  },
+);
+
+// Complete multipart uploads only after D1 receipts and final private-R2 HEAD verification.
+app.post('/properties/:id/media/multipart/:sessionId/complete',
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try { return await resolveCanonicalApplicationUser(prisma, userId); }
+      finally { await prisma.$disconnect(); }
+    },
+  }),
+  async (context) => {
+    const bucket = context.env.R2_MEDIA_BUCKET;
+    if (!bucket) return context.json({ status: 'unavailable', message: 'Private R2 multipart storage is not configured.' }, 503);
+    const repository = createPropertyMediaMultipartD1Repository(context.env.DB as never);
+    return createPropertyMediaMultipartCompleteHandler({
       store: repository,
       bucket,
     })(context as never);
