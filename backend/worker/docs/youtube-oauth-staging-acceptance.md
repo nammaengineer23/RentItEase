@@ -464,7 +464,30 @@ schema. The cleanup design must satisfy all of the following:
       Worker restart at each saga boundary, and registered-object protection.
 
 The current presigned PUT implementation signs the Content-Type header but
-does not enforce an object-size range at the storage boundary. Finalization
+does not enforce an object-size range at the storage boundary. Cloudflare's
+R2 presigned-URL documentation describes PUT as a direct object upload and
+does not document a presigned PUT size-range policy; do not assume an S3 HTML
+POST `content-length-range` policy is available (R2 does not support S3 POST
+Object).
+
+A Worker upload proxy can count bytes while streaming to an R2 binding, but
+its inbound request size is constrained by the Cloudflare zone plan: currently
+100 MB on Free/Pro, 200 MB on Business, and up to 5 GB on Enterprise (subject
+to the zone's configured Maximum Upload Size). Therefore a 500 MiB upload
+cannot be promised through a Worker proxy on Free/Pro or Business. R2's own
+object-size ceiling is not the relevant limit for this application-level
+contract.
+
+Before choosing an upload design, confirm the staging/prod zone plan and
+configured Maximum Upload Size. Then either (a) use a streaming, byte-counting
+Worker proxy with a verified ingress allowance above the configured maximum,
+or (b) explicitly lower the product upload maximum to fit the verified ingress
+limit and use a design that enforces the cap before bytes reach R2. Do not
+silently rely on client-provided Content-Length, CORS, MIME type, or finalize
+HEAD checks as storage-side enforcement. The 10 MiB image and 500 MiB video /
+generated-reel limits remain registration checks only until this is resolved.
+
+. Finalization
 does enforce the size limit, which protects registration but does not prevent
 an oversized object from temporarily occupying R2. Consider a storage-enforced
 size constraint or a trusted upload proxy before enabling untrusted large
