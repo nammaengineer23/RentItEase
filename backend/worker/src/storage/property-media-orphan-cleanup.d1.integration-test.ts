@@ -156,7 +156,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     const deletedPropertyEnqueued = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
     const deletedPropertyJob = await repo.claimNext({
       workerId: 'cleanup-worker-property-delete', now: nowIso,
-      leaseExpiresAt: new Date(now.getTime() + 60_000).toISOString(),
+      leaseExpiresAt: new Date(now.getTime() + 60_000).toISOString(), uploadIntentId: deletedIntentId,
     });
     await db.prepare('DELETE FROM "Property" WHERE "id"=?').bind(deletedPropertyId).run();
     checks.propertyCascadePreservesCleanupJob = deletedPropertyEnqueued === 1 &&
