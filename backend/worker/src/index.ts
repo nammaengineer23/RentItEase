@@ -28,6 +28,7 @@ import { createPropertyMediaMultipartInitiateHandler } from './storage/property-
 import { createPropertyMediaMultipartPartHandler } from './storage/property-media-multipart-part-route';
 import { createPropertyMediaMultipartCompleteHandler } from './storage/property-media-multipart-complete-route';
 import { createPropertyMediaMultipartAbortHandler } from './storage/property-media-multipart-abort-route';
+import { runPropertyMediaMultipartAbortSyntheticTests } from './storage/property-media-multipart-abort-route.synthetic-test';
 import { runPropertyMediaMultipartCompleteSyntheticTests } from './storage/property-media-multipart-complete-route.synthetic-test';
 import { createPropertyMediaMultipartD1Repository } from './storage/property-media-multipart.d1-repository';
 import type { PropertyMediaR2Bucket } from './storage/property-media-multipart-r2';
@@ -6453,6 +6454,17 @@ app.post('/db/property-media-multipart-complete-route-test', async (context) => 
     return context.json({ status: passed ? 'ok' : 'failed', test: 'property-media-multipart-complete-route', ...checks, realR2Accessed: false }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'failed', test: 'property-media-multipart-complete-route', reason: error instanceof Error ? error.message : 'unknown error', realR2Accessed: false }, 500);
+  }
+});
+
+app.post('/db/property-media-multipart-abort-route-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runPropertyMediaMultipartAbortSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'property-media-multipart-abort-route', ...checks, realR2Accessed: false }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'property-media-multipart-abort-route', reason: error instanceof Error ? error.message : 'unknown error', realR2Accessed: false }, 500);
   }
 });
 
