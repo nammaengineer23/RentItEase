@@ -6,6 +6,7 @@ export interface PropertyMediaMultipartD1Statement {
 }
 export interface PropertyMediaMultipartD1Database {
   prepare(sql: string): PropertyMediaMultipartD1Statement;
+  batch(statements: PropertyMediaMultipartD1Statement[]): Promise<Array<{ success: boolean; meta?: { changes?: number } }>>;
 }
 
 export type PropertyMediaMultipartStatus =
