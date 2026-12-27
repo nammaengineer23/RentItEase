@@ -25,7 +25,7 @@ export async function runPropertyMediaMultipartCompleteSyntheticTests(): Promise
   let objectExists = false;
   let completeCalls = 0;
   let commitCalls = 0;
-  let principal: { id: string; role: string } | null = { id: 'owner-123', role: 'OWNER' };
+  let principal: { id: string; role: string } | null = { id: 'other-owner', role: 'OWNER' };
   const store: MultipartCompleteStore = {
     findOwned: async (id, ownerId) => id === session.id && ownerId === session.ownerId ? session : null,
     hasCompletePartSet: async () => true,
