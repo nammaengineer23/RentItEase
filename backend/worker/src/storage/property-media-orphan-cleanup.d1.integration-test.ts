@@ -1,3 +1,4 @@
+import { runOnePropertyMediaOrphanCleanup } from './property-media-orphan-cleanup.executor';
 import {
   createPropertyMediaOrphanCleanupD1Repository,
   type PropertyMediaOrphanCleanupDatabase,
@@ -195,6 +196,52 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
       workerId: 'cleanup-worker-early-delete', now: nowIso,
       leaseExpiresAt: new Date(now.getTime() + 60_000).toISOString(),
     }) === null;
+
+    // Exercise the real executor against local D1 and a mocked R2 bucket only.
+    const executorIntentId = `executor-intent-${suffix}`;
+    const executorKey = `properties/${propertyId}/images/${executorIntentId}.webp`;
+    await intent(executorIntentId, 'IMAGE', executorKey);
+    const executorEnqueued = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
+    const deletedKeys: string[] = [];
+    const executorResult = await runOnePropertyMediaOrphanCleanup({
+      db, workerId: 'cleanup-executor-success', uploadIntentId: executorIntentId, now,
+      clock: () => now,
+      bucket: { delete: async (key) => { deletedKeys.push(key); } },
+    });
+    const executorState = await db.prepare('SELECT "status" FROM "PropertyMediaOrphanCleanupJob" WHERE "uploadIntentId"=?')
+      .bind(executorIntentId).first<{ status: string }>();
+    checks.executorDeletesOnlyExactValidatedKey = executorEnqueued === 1 &&
+      executorResult.status === 'completed' && deletedKeys.length === 1 &&
+      deletedKeys[0] === executorKey && executorState?.status === 'COMPLETED';
+
+    const failedDeleteIntentId = `executor-fail-intent-${suffix}`;
+    const failedDeleteKey = `properties/${propertyId}/original-videos/${failedDeleteIntentId}.mp4`;
+    await intent(failedDeleteIntentId, 'ORIGINAL_VIDEO', failedDeleteKey);
+    await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
+    const failedDeleteResult = await runOnePropertyMediaOrphanCleanup({
+      db, workerId: 'cleanup-executor-failure', uploadIntentId: failedDeleteIntentId, now,
+      clock: () => now,
+      bucket: { delete: async () => { throw new Error('synthetic R2 outage'); } },
+    });
+    const failedDeleteState = await db.prepare('SELECT "status","lastErrorCode" FROM "PropertyMediaOrphanCleanupJob" WHERE "uploadIntentId"=?')
+      .bind(failedDeleteIntentId).first<{ status: string; lastErrorCode: string | null }>();
+    checks.executorPersistsRetryOnR2Failure = failedDeleteResult.status === 'retry_scheduled' &&
+      failedDeleteState?.status === 'RETRY' && failedDeleteState.lastErrorCode === 'R2_DELETE_UNAVAILABLE';
+
+    const referencedIntentId = `executor-referenced-intent-${suffix}`;
+    const referencedKey = `properties/${propertyId}/images/${referencedIntentId}.webp`;
+    await intent(referencedIntentId, 'IMAGE', referencedKey);
+    await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
+    await db.prepare('INSERT INTO "PropertyImage" ("id","objectKey","propertyId") VALUES (?,?,?)')
+      .bind(`executor-referenced-image-${suffix}`, referencedKey, propertyId).run();
+    const shouldNotDelete: string[] = [];
+    const referencedResult = await runOnePropertyMediaOrphanCleanup({
+      db, workerId: 'cleanup-executor-reference-check', uploadIntentId: referencedIntentId, now,
+      clock: () => now,
+      bucket: { delete: async (key) => { shouldNotDelete.push(key); } },
+    });
+    checks.executorRechecksReferencesImmediatelyBeforeDelete = referencedResult.status === 'retry_scheduled' &&
+      shouldNotDelete.length === 0;
 
     if (Object.values(checks).some(value => value !== true)) {
       throw new Error(`Property media orphan cleanup D1 checks failed: ${Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => key).join(', ')}`);
