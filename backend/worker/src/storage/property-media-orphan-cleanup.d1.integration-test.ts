@@ -139,8 +139,8 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
 
     // A property deletion cascades its upload intent and media references, but
     // must not erase the no-FK cleanup job or strand the private R2 object.
-    const deletedPropertyId = `media-cleanup-deleted-property-${suffix}`;
-    const deletedIntentId = `media-cleanup-deleted-intent-${suffix}`;
+    const deletedPropertyId = `deleted-${suffix}`;
+    const deletedIntentId = `deleted-intent-${suffix}`;
     const deletedObjectKey = `properties/${deletedPropertyId}/images/${deletedIntentId}.webp`;
     await db.prepare(`INSERT INTO "Property"
       ("id","title","description","pricePaise","transactionType","address","city","state","country","pincode",
@@ -169,8 +169,8 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     // A property may be deleted before a pending presigned PUT expires and before
     // the scheduled expiry sweep sees its intent. The DELETE trigger must preserve
     // a durable job but delay it until expiry plus the grace window.
-    const earlyDeletedPropertyId = `media-cleanup-early-delete-property-${suffix}`;
-    const earlyDeletedIntentId = `media-cleanup-early-delete-intent-${suffix}`;
+    const earlyDeletedPropertyId = `early-delete-${suffix}`;
+    const earlyDeletedIntentId = `early-intent-${suffix}`;
     const earlyDeletedKey = `properties/${earlyDeletedPropertyId}/images/${earlyDeletedIntentId}.webp`;
     const stillValidExpiry = new Date(now.getTime() + 5 * 60_000).toISOString();
     await db.prepare(`INSERT INTO "Property"
