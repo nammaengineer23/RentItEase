@@ -230,7 +230,7 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
         result.lastPart === result.expectedPartCount;
     },
 
-    /** Atomically registers the verified R2 object and closes the leased upload session. */
+    /** Atomically registers verified media and closes the leased session. Every later statement is gated by the asset insert/existing asset, so a zero-row prerequisite cannot leave partial completion. */
     async commitCompleted(input: {
       session: PropertyMediaMultipartSession; workerId: string; now: string;
       byteSize: number; contentType: string;
@@ -241,40 +241,67 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
           !['IMAGE', 'ORIGINAL_VIDEO'].includes(input.session.mediaKind)) return false;
       const imageId = crypto.randomUUID();
       const videoId = crypto.randomUUID();
-      const completedIntent = db.prepare(`UPDATE "PropertyMediaUploadIntent"
-        SET "status"='COMPLETED',"completedAt"=?,"byteSize"=?
-        WHERE "id"=? AND "propertyId"=? AND "ownerId"=? AND "objectKey"=? AND "contentType"=?
-          AND "mediaKind"=? AND "status"='PENDING'`)
-        .bind(input.now, input.byteSize, input.session.uploadIntentId, input.session.propertyId,
-          input.session.ownerId, input.session.objectKey, input.session.contentType,
-          input.session.mediaKind);
+      const activeLease = `EXISTS (SELECT 1 FROM "PropertyMediaMultipartSession" s
+        WHERE s."id"=? AND s."status"='COMPLETING' AND s."leaseOwner"=?
+          AND julianday(s."leaseExpiresAt")>julianday(?))`;
       const asset = input.session.mediaKind === 'IMAGE'
         ? db.prepare(`INSERT INTO "PropertyImage"
             ("id","objectKey","isPrimary","displayOrder","propertyId","createdAt","section","contentType","byteSize")
             SELECT ?,?,0,0,?,?, 'OTHER',?,?
             WHERE EXISTS (SELECT 1 FROM "PropertyMediaUploadIntent"
-              WHERE "id"=? AND "status"='COMPLETED' AND "objectKey"=?)
+              WHERE "id"=? AND "propertyId"=? AND "ownerId"=? AND "objectKey"=?
+                AND "mediaKind"='IMAGE' AND "contentType"=? AND "status"='PENDING')
+              AND ${activeLease}
               AND NOT EXISTS (SELECT 1 FROM "PropertyImage" WHERE "objectKey"=?)`)
           .bind(imageId, input.session.objectKey, input.session.propertyId, input.now,
-            input.contentType, input.byteSize, input.session.uploadIntentId,
-            input.session.objectKey, input.session.objectKey)
+            input.contentType, input.byteSize, input.session.uploadIntentId, input.session.propertyId,
+            input.session.ownerId, input.session.objectKey, input.contentType,
+            input.session.id, input.workerId, input.now, input.session.objectKey)
         : db.prepare(`INSERT INTO "PropertyOriginalVideoAsset"
             ("id","propertyId","ownerId","uploadIntentId","objectKey","contentType","byteSize","status","createdAt","updatedAt")
             SELECT ?,?,?,?,?,?,?,'AVAILABLE',?,?
             WHERE EXISTS (SELECT 1 FROM "PropertyMediaUploadIntent"
-              WHERE "id"=? AND "status"='COMPLETED' AND "objectKey"=?)
-              AND NOT EXISTS (SELECT 1 FROM "PropertyOriginalVideoAsset" WHERE "objectKey"=?)`)
+              WHERE "id"=? AND "propertyId"=? AND "ownerId"=? AND "objectKey"=?
+                AND "mediaKind"='ORIGINAL_VIDEO' AND "contentType"=? AND "status"='PENDING')
+              AND ${activeLease}
+              AND NOT EXISTS (SELECT 1 FROM "PropertyOriginalVideoAsset" WHERE "uploadIntentId"=?)`)
           .bind(videoId, input.session.propertyId, input.session.ownerId, input.session.uploadIntentId,
             input.session.objectKey, input.contentType, input.byteSize, input.now, input.now,
-            input.session.uploadIntentId, input.session.objectKey, input.session.objectKey);
+            input.session.uploadIntentId, input.session.propertyId, input.session.ownerId,
+            input.session.objectKey, input.contentType, input.session.id, input.workerId, input.now,
+            input.session.uploadIntentId);
+      const assetExists = input.session.mediaKind === 'IMAGE'
+        ? `EXISTS (SELECT 1 FROM "PropertyImage" WHERE "objectKey"=? AND "propertyId"=?
+            AND "contentType"=? AND "byteSize"=?)`
+        : `EXISTS (SELECT 1 FROM "PropertyOriginalVideoAsset" WHERE "uploadIntentId"=?
+            AND "propertyId"=? AND "ownerId"=? AND "objectKey"=? AND "contentType"=? AND "byteSize"=?)`;
+      const assetArgs = input.session.mediaKind === 'IMAGE'
+        ? [input.session.objectKey, input.session.propertyId, input.contentType, input.byteSize]
+        : [input.session.uploadIntentId, input.session.propertyId, input.session.ownerId,
+            input.session.objectKey, input.contentType, input.byteSize];
+      const completedIntent = db.prepare(`UPDATE "PropertyMediaUploadIntent"
+        SET "status"='COMPLETED',"completedAt"=COALESCE("completedAt",?),"byteSize"=?
+        WHERE "id"=? AND "propertyId"=? AND "ownerId"=? AND "objectKey"=?
+          AND "mediaKind"=? AND "contentType"=? AND "status" IN ('PENDING','COMPLETED')
+          AND ${assetExists}`)
+        .bind(input.now, input.byteSize, input.session.uploadIntentId, input.session.propertyId,
+          input.session.ownerId, input.session.objectKey, input.session.mediaKind, input.contentType,
+          ...assetArgs);
       const closeSession = db.prepare(`UPDATE "PropertyMediaMultipartSession"
         SET "status"='COMPLETED',"completedAt"=?,"updatedAt"=?,"leaseOwner"=NULL,"leaseExpiresAt"=NULL,
             "nextAttemptAt"=NULL,"lastErrorCode"=NULL
         WHERE "id"=? AND "status"='COMPLETING' AND "leaseOwner"=?
-          AND julianday("leaseExpiresAt")>julianday(?)`)
-        .bind(input.now, input.now, input.session.id, input.workerId, input.now);
-      const results = await db.batch([completedIntent, asset, closeSession]);
-      return results.length === 3 && results.every((result) => result.success && result.meta?.changes === 1);
+          AND julianday("leaseExpiresAt")>julianday(?)
+          AND EXISTS (SELECT 1 FROM "PropertyMediaUploadIntent"
+            WHERE "id"=? AND "status"='COMPLETED' AND "byteSize"=?)
+          AND ${assetExists}`)
+        .bind(input.now, input.now, input.session.id, input.workerId, input.now,
+          input.session.uploadIntentId, input.byteSize, ...assetArgs);
+      const results = await db.batch([asset, completedIntent, closeSession]);
+      if (results.length !== 3 || results.some((result) => !result.success)) return false;
+      // A previously inserted matching asset/intent is an allowed idempotent recovery state.
+      return (results[2].meta?.changes ?? 0) === 1 &&
+        (results[0].meta?.changes ?? 0) <= 1 && (results[1].meta?.changes ?? 0) <= 1;
     },
 
     async markCompleted(input: { sessionId: string; workerId: string; now: string }): Promise<boolean> {
