@@ -54,6 +54,34 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
     checks.completedSessionIsTerminal = (await repo.findOwned(completeId, 'owner-' + suffix))?.status === 'COMPLETED' &&
       !(await repo.markCompleted({ sessionId: completeId, workerId: claimed[0]?.leaseOwner ?? '', now: nowIso }));
 
+    const staleCompleteId = await create('stale-complete');
+    await repo.transition({ sessionId: staleCompleteId, ownerId: 'owner-' + suffix, from: ['UPLOADING'], to: 'COMPLETING', now: nowIso });
+    await repo.claimDue({ workerId: 'stale-complete-worker', now: nowIso, leaseExpiresAt: lease, sessionId: staleCompleteId });
+    await db.prepare('UPDATE "PropertyMediaMultipartSession" SET "leaseExpiresAt"=? WHERE "id"=?')
+      .bind(new Date(now.getTime() - 1_000).toISOString(), staleCompleteId).run();
+    checks.expiredCompletionLeaseCannotCommit = !(await repo.markCompleted({
+      sessionId: staleCompleteId, workerId: 'stale-complete-worker', now: nowIso,
+    }));
+
+    const staleAbortId = await create('stale-abort');
+    await repo.transition({ sessionId: staleAbortId, ownerId: 'owner-' + suffix, from: ['UPLOADING'], to: 'ABORTING', now: nowIso });
+    await repo.claimDue({ workerId: 'stale-abort-worker', now: nowIso, leaseExpiresAt: lease, sessionId: staleAbortId });
+    await db.prepare('UPDATE "PropertyMediaMultipartSession" SET "leaseExpiresAt"=? WHERE "id"=?')
+      .bind(new Date(now.getTime() - 1_000).toISOString(), staleAbortId).run();
+    checks.expiredAbortLeaseCannotCommit = !(await repo.markAborted({
+      sessionId: staleAbortId, workerId: 'stale-abort-worker', now: nowIso,
+    }));
+
+    const staleRetryId = await create('stale-retry');
+    await repo.transition({ sessionId: staleRetryId, ownerId: 'owner-' + suffix, from: ['UPLOADING'], to: 'COMPLETING', now: nowIso });
+    await repo.claimDue({ workerId: 'stale-retry-worker', now: nowIso, leaseExpiresAt: lease, sessionId: staleRetryId });
+    await db.prepare('UPDATE "PropertyMediaMultipartSession" SET "leaseExpiresAt"=? WHERE "id"=?')
+      .bind(new Date(now.getTime() - 1_000).toISOString(), staleRetryId).run();
+    checks.expiredLeaseCannotScheduleRetry = !(await repo.scheduleRetry({
+      sessionId: staleRetryId, workerId: 'stale-retry-worker', now: nowIso,
+      nextAttemptAt: future, errorCode: 'R2_COMPLETE_UNAVAILABLE',
+    }));
+
     const partSessionId = await create('parts');
     checks.partNumberClaimIsOwnerScopedAndExclusive = await repo.claimPart({
       sessionId: partSessionId, ownerId: 'owner-' + suffix, partNumber: 1,
