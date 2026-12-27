@@ -56,7 +56,9 @@ export function createPropertyMediaMultipartCompleteHandler(input: {
         sessionId: session.id, ownerId: user.id, from: ['UPLOADING'], to: 'COMPLETING', now: now.toISOString(),
       }))) fail('Upload session is already being completed.');
     } else if (session.status === 'FAILED') {
-      // Resume a durable retry only after its backoff expires; claimDue enforces nextAttemptAt.
+      // Never infer the intended R2 operation from FAILED alone.
+      if (session.recoveryAction !== 'COMPLETE') fail('This failed session is not eligible for completion retry.');
+      // Resume a durable completion retry only after its backoff expires; claimDue enforces nextAttemptAt.
       if (!(await input.store.transition({
         sessionId: session.id, ownerId: user.id, from: ['FAILED'], to: 'COMPLETING', now: now.toISOString(),
       }))) fail('Upload session is already being completed.');
