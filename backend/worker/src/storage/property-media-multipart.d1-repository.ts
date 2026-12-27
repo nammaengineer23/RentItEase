@@ -22,6 +22,7 @@ export interface PropertyMediaMultipartSession {
   contentType: string;
   partSize: number;
   maxBytes: number;
+  expectedBytes: number;
   expectedPartCount: number;
   status: PropertyMediaMultipartStatus;
   expiresAt: string;
@@ -36,7 +37,7 @@ export interface PropertyMediaMultipartSession {
   lastErrorCode: string | null;
 }
 
-const SESSION_COLUMNS = '"id","uploadIntentId","r2UploadId","propertyId","ownerId","mediaKind","objectKey","contentType","partSize","maxBytes","expectedPartCount","status","expiresAt","createdAt","updatedAt","completedAt","abortedAt","attempts","nextAttemptAt","leaseOwner","leaseExpiresAt","lastErrorCode"';
+const SESSION_COLUMNS = '"id","uploadIntentId","r2UploadId","propertyId","ownerId","mediaKind","objectKey","contentType","partSize","maxBytes","expectedBytes","expectedPartCount","status","expiresAt","createdAt","updatedAt","completedAt","abortedAt","attempts","nextAttemptAt","leaseOwner","leaseExpiresAt","lastErrorCode"';
 
 function assertIso(value: string, field: string): void {
   if (!Number.isFinite(Date.parse(value))) throw new Error(`Invalid multipart session ${field}`);
@@ -50,7 +51,7 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
     async create(input: {
       id: string; uploadIntentId: string; r2UploadId: string; propertyId: string; ownerId: string;
       mediaKind: PropertyMediaMultipartSession['mediaKind']; objectKey: string; contentType: string;
-      partSize: number; maxBytes: number; expectedPartCount: number; expiresAt: string; now: string;
+      partSize: number; maxBytes: number; expectedBytes: number; expectedPartCount: number; expiresAt: string; now: string;
     }): Promise<void> {
       if (!input.id || !input.uploadIntentId || !input.r2UploadId || !input.propertyId ||
           !input.ownerId || !input.objectKey || !input.contentType) throw new Error('Invalid multipart session identity');
@@ -59,15 +60,17 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
       assertPositiveInteger(input.maxBytes, 'maxBytes');
       assertPositiveInteger(input.expectedPartCount, 'expectedPartCount');
       if (input.partSize < 5 * 1024 * 1024 || input.maxBytes > 500 * 1024 * 1024 ||
+          input.expectedBytes > input.maxBytes || input.expectedBytes <= 0 ||
+          input.expectedPartCount !== Math.ceil(input.expectedBytes / input.partSize) ||
           input.expectedPartCount > 10_000) throw new Error('Multipart session exceeds supported limits');
       assertIso(input.expiresAt, 'expiresAt');
       assertIso(input.now, 'now');
       const result = await db.prepare(`INSERT INTO "PropertyMediaMultipartSession"
         ("id","uploadIntentId","r2UploadId","propertyId","ownerId","mediaKind","objectKey","contentType",
-         "partSize","maxBytes","expectedPartCount","status","expiresAt","createdAt","updatedAt")
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,'UPLOADING',?,?,?)`)
+         "partSize","maxBytes","expectedBytes","expectedPartCount","status","expiresAt","createdAt","updatedAt")
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'UPLOADING',?,?,?)`)
         .bind(input.id, input.uploadIntentId, input.r2UploadId, input.propertyId, input.ownerId,
-          input.mediaKind, input.objectKey, input.contentType, input.partSize, input.maxBytes,
+          input.mediaKind, input.objectKey, input.contentType, input.partSize, input.maxBytes, input.expectedBytes,
           input.expectedPartCount, input.expiresAt, input.now, input.now).run();
       if (!result.success || result.meta?.changes !== 1) throw new Error('Multipart session was not persisted');
     },
@@ -177,15 +180,16 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
           AND julianday(c."leaseExpiresAt")>julianday(?)
           AND ?<=s."expectedPartCount"
           AND ?<=s."partSize"
-          AND ((?<s."expectedPartCount" AND ?=s."partSize") OR ?=s."expectedPartCount")
+          AND ((?<s."expectedPartCount" AND ?=s."partSize") OR
+            (?=s."expectedPartCount" AND ?=s."expectedBytes"-(s."partSize"*(s."expectedPartCount"-1))))
           AND (SELECT COALESCE(SUM(p."byteSize"),0) FROM "PropertyMediaMultipartPart" p
-            WHERE p."sessionId"=s."id") + ? <= s."maxBytes"
+            WHERE p."sessionId"=s."id") + ? <= s."expectedBytes"
           AND NOT EXISTS (SELECT 1 FROM "PropertyMediaMultipartPart" p
             WHERE p."sessionId"=s."id" AND p."partNumber"=?)
         RETURNING "id"`)
         .bind(crypto.randomUUID(), input.sessionId, input.partNumber, input.etag, input.byteSize, input.now,
           input.partNumber, input.claimOwner, input.sessionId, input.ownerId, input.now, input.now,
-          input.partNumber, input.byteSize, input.partNumber, input.byteSize, input.partNumber,
+          input.partNumber, input.byteSize, input.partNumber, input.partNumber, input.byteSize,
           input.byteSize, input.partNumber)
         .first<{ id: string }>();
       if (!result) return false;
