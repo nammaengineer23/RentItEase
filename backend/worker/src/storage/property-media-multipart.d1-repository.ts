@@ -249,8 +249,9 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
       const activeLease = `EXISTS (SELECT 1 FROM "PropertyMediaMultipartSession" s
         WHERE s."id"=? AND s."status"='COMPLETING' AND s."leaseOwner"=?
           AND julianday(s."leaseExpiresAt")>julianday(?))`;
-      const asset = input.session.mediaKind === 'IMAGE'
-        ? bound('image asset', `INSERT INTO "PropertyImage"
+      let asset: PropertyMediaMultipartD1Statement;
+      if (input.session.mediaKind === 'IMAGE') {
+        asset = bound('image asset', `INSERT INTO "PropertyImage"
             ("id","objectKey","isPrimary","displayOrder","propertyId","createdAt","section","contentType","byteSize")
             SELECT ?,?,0,0,?,?, 'OTHER',?,?
             WHERE EXISTS (SELECT 1 FROM "PropertyMediaUploadIntent"
@@ -261,8 +262,9 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
           [crypto.randomUUID(), input.session.objectKey, input.session.propertyId, input.now,
             input.contentType, input.byteSize, input.session.uploadIntentId, input.session.propertyId,
             input.session.ownerId, input.session.objectKey, input.contentType,
-            input.session.id, input.workerId, input.now, input.session.objectKey])
-        : bound('original video asset', `INSERT INTO "PropertyOriginalVideoAsset"
+            input.session.id, input.workerId, input.now, input.session.objectKey]);
+      } else {
+        asset = bound('original video asset', `INSERT INTO "PropertyOriginalVideoAsset"
             ("id","propertyId","ownerId","uploadIntentId","objectKey","contentType","byteSize","status","createdAt","updatedAt")
             SELECT ?,?,?,?,?,?,?,'AVAILABLE',?,?
             WHERE EXISTS (SELECT 1 FROM "PropertyMediaUploadIntent"
@@ -275,6 +277,7 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
             input.session.uploadIntentId, input.session.propertyId, input.session.ownerId,
             input.session.objectKey, input.contentType, input.session.id, input.workerId, input.now,
             input.session.uploadIntentId]);
+      }
       const assetExists = input.session.mediaKind === 'IMAGE'
         ? `EXISTS (SELECT 1 FROM "PropertyImage" WHERE "objectKey"=? AND "propertyId"=?
             AND "contentType"=? AND "byteSize"=?)`
