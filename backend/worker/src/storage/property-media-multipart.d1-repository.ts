@@ -118,6 +118,43 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
       return result.success && result.meta?.changes === 1;
     },
 
+    async claimPart(input: {
+      sessionId: string; ownerId: string; partNumber: number; claimOwner: string;
+      now: string; leaseExpiresAt: string;
+    }): Promise<boolean> {
+      assertPositiveInteger(input.partNumber, 'partNumber');
+      assertIso(input.now, 'now');
+      assertIso(input.leaseExpiresAt, 'leaseExpiresAt');
+      if (!input.ownerId || !input.claimOwner) throw new Error('Multipart part claim identity is required');
+      const result = await db.prepare(`INSERT INTO "PropertyMediaMultipartPartClaim"
+        ("id","sessionId","partNumber","claimOwner","leaseExpiresAt","createdAt")
+        SELECT ?,s."id",?,?,?,?
+        FROM "PropertyMediaMultipartSession" s
+        WHERE s."id"=? AND s."ownerId"=? AND s."status"='UPLOADING'
+          AND julianday(s."expiresAt")>julianday(?)
+          AND ?<=s."expectedPartCount"
+          AND NOT EXISTS (SELECT 1 FROM "PropertyMediaMultipartPart" p
+            WHERE p."sessionId"=s."id" AND p."partNumber"=?)
+        ON CONFLICT("sessionId","partNumber") DO UPDATE SET
+          "claimOwner"=excluded."claimOwner",
+          "leaseExpiresAt"=excluded."leaseExpiresAt",
+          "createdAt"=excluded."createdAt"
+        WHERE julianday("PropertyMediaMultipartPartClaim"."leaseExpiresAt")<=julianday(?)`)
+        .bind(crypto.randomUUID(), input.partNumber, input.claimOwner, input.leaseExpiresAt,
+          input.now, input.sessionId, input.ownerId, input.now, input.partNumber,
+          input.partNumber, input.now).run();
+      return result.success && result.meta?.changes === 1;
+    },
+
+    async releasePartClaim(input: {
+      sessionId: string; partNumber: number; claimOwner: string;
+    }): Promise<boolean> {
+      const result = await db.prepare(`DELETE FROM "PropertyMediaMultipartPartClaim"
+        WHERE "sessionId"=? AND "partNumber"=? AND "claimOwner"=?`)
+        .bind(input.sessionId, input.partNumber, input.claimOwner).run();
+      return result.success && result.meta?.changes === 1;
+    },
+
     async recordPart(input: {
       sessionId: string; ownerId: string; partNumber: number; etag: string; byteSize: number; now: string;
     }): Promise<boolean> {
