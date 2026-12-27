@@ -899,6 +899,7 @@ model PropertyMediaMultipartSession {
   contentType        String
   partSize           Int
   maxBytes           Int
+  expectedBytes      Int
   expectedPartCount  Int
   status             String   @default("UPLOADING")
   expiresAt          DateTime
