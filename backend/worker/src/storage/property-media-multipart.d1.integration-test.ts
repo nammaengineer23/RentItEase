@@ -14,6 +14,8 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
   const lease = new Date(now.getTime() + 60_000).toISOString();
   const repo = createPropertyMediaMultipartD1Repository(db);
   const checks: Record<string, boolean> = {};
+  const ownerId = 'multipart-owner-' + suffix;
+  const propertyId = 'multipart-property-' + suffix;
   const create = async (name: string) => {
     const id = name + '-' + suffix;
     await repo.create({
@@ -26,6 +28,71 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
     return id;
   };
   try {
+    const user = await db.prepare('INSERT INTO "User" ("id","fullName","email","updatedAt","passwordHash") VALUES (?,?,?,?,?)')
+      .bind(ownerId, 'Synthetic multipart owner', ownerId + '@example.invalid', nowIso, 'synthetic-only').run();
+    if (!user.success || user.meta?.changes !== 1) throw new Error('Could not create synthetic multipart owner.');
+    await db.prepare(`INSERT INTO "Property"
+      ("id","title","description","pricePaise","transactionType","address","city","state","country","pincode",
+       "bedrooms","bathrooms","area","propertyType","furnishing","securityDepositPaise","ownerId","updatedAt")
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(propertyId, 'Synthetic multipart fixture', 'No real property data', 100000, 'RENT',
+        'Test Road', 'Bengaluru', 'Karnataka', 'India', '560001', 1, 1, 40,
+        'HOUSE', 'UNFURNISHED', 0, ownerId, nowIso).run();
+
+    const createCompletionFixture = async (kind: 'IMAGE' | 'ORIGINAL_VIDEO', label: string) => {
+      const id = 'commit-' + label + '-' + suffix;
+      const contentType = kind === 'IMAGE' ? 'image/webp' : 'video/mp4';
+      const objectKey = kind === 'IMAGE'
+        ? `properties/${propertyId}/images/${id}.webp`
+        : `properties/${propertyId}/original-videos/${id}.mp4`;
+      await db.prepare(`INSERT INTO "PropertyMediaUploadIntent"
+        ("id","propertyId","ownerId","objectKey","mediaKind","contentType","status","expiresAt","createdAt")
+        VALUES (?,?,?,?,?,?,'PENDING',?,?)`)
+        .bind('intent-' + id, propertyId, ownerId, objectKey, kind, contentType, future, nowIso).run();
+      await repo.create({
+        id, uploadIntentId: 'intent-' + id, r2UploadId: 'r2-' + id,
+        propertyId, ownerId, mediaKind: kind, objectKey, contentType,
+        partSize: 5 * 1024 * 1024, maxBytes: kind === 'IMAGE' ? 10 * 1024 * 1024 : 500 * 1024 * 1024,
+        expectedBytes: 1024, expectedPartCount: 1, expiresAt: future, now: nowIso,
+      });
+      await repo.transition({ sessionId: id, ownerId, from: ['UPLOADING'], to: 'COMPLETING', now: nowIso });
+      const claim = await repo.claimDue({ workerId: 'commit-worker-' + label, now: nowIso, leaseExpiresAt: lease, sessionId: id });
+      if (!claim) throw new Error('Could not claim synthetic completion fixture.');
+      return { id, workerId: 'commit-worker-' + label, session: claim, objectKey, contentType };
+    };
+
+    const completeImage = await createCompletionFixture('IMAGE', 'image');
+    checks.imageAssetIntentAndSessionCommitTogether = await repo.commitCompleted({
+      session: completeImage.session, workerId: completeImage.workerId, now: nowIso,
+      byteSize: 1024, contentType: completeImage.contentType,
+    }) &&
+      (await db.prepare('SELECT "id" FROM "PropertyImage" WHERE "objectKey"=?').bind(completeImage.objectKey).first()) !== null &&
+      (await db.prepare('SELECT "status" FROM "PropertyMediaUploadIntent" WHERE "id"=?').bind(completeImage.session.uploadIntentId).first<{status:string}>())?.status === 'COMPLETED' &&
+      (await repo.findOwned(completeImage.id, ownerId))?.status === 'COMPLETED';
+
+    const completeVideo = await createCompletionFixture('ORIGINAL_VIDEO', 'video');
+    checks.originalVideoAssetIntentAndSessionCommitTogether = await repo.commitCompleted({
+      session: completeVideo.session, workerId: completeVideo.workerId, now: nowIso,
+      byteSize: 1024, contentType: completeVideo.contentType,
+    }) &&
+      (await db.prepare('SELECT "id" FROM "PropertyOriginalVideoAsset" WHERE "uploadIntentId"=?')
+        .bind(completeVideo.session.uploadIntentId).first()) !== null &&
+      (await db.prepare('SELECT "status" FROM "PropertyMediaUploadIntent" WHERE "id"=?')
+        .bind(completeVideo.session.uploadIntentId).first<{status:string}>())?.status === 'COMPLETED' &&
+      (await repo.findOwned(completeVideo.id, ownerId))?.status === 'COMPLETED';
+
+    const staleFixture = await createCompletionFixture('IMAGE', 'stale');
+    await db.prepare('UPDATE "PropertyMediaMultipartSession" SET "leaseExpiresAt"=? WHERE "id"=?')
+      .bind(new Date(now.getTime() - 1_000).toISOString(), staleFixture.id).run();
+    checks.expiredLeaseCannotPartiallyPersistAssetOrIntent = !(await repo.commitCompleted({
+      session: staleFixture.session, workerId: staleFixture.workerId, now: nowIso,
+      byteSize: 1024, contentType: staleFixture.contentType,
+    })) &&
+      (await db.prepare('SELECT "id" FROM "PropertyImage" WHERE "objectKey"=?').bind(staleFixture.objectKey).first()) === null &&
+      (await db.prepare('SELECT "status" FROM "PropertyMediaUploadIntent" WHERE "id"=?')
+        .bind(staleFixture.session.uploadIntentId).first<{status:string}>())?.status === 'PENDING' &&
+      (await repo.findOwned(staleFixture.id, ownerId))?.status === 'COMPLETING';
+
     const completeId = await create('complete');
     const owned = await repo.findOwned(completeId, 'owner-' + suffix);
     checks.sessionPersistsAllServerControlledFields = owned?.r2UploadId === 'r2-' + completeId &&
@@ -219,5 +286,7 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
   } finally {
     await db.prepare('DELETE FROM "PropertyMediaMultipartSession" WHERE "id" LIKE ?')
       .bind('%-' + suffix).run();
+    await db.prepare('DELETE FROM "Property" WHERE "id"=?').bind(propertyId).run();
+    await db.prepare('DELETE FROM "User" WHERE "id"=?').bind(ownerId).run();
   }
 }
