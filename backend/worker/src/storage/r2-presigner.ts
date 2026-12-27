@@ -282,10 +282,10 @@ export async function createR2PresignedDeleteUrl(
     'DELETE',
     canonicalUri,
     query,
-    'host:' + host + '\\n',
+    'host:' + host + '\n',
     'host',
     'UNSIGNED-PAYLOAD',
-  ].join('\\n');
+  ].join('\n');
   const stringToSign = [
     'AWS4-HMAC-SHA256',
     parts.timestamp,
