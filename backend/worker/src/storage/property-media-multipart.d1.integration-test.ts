@@ -55,9 +55,19 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       !(await repo.markCompleted({ sessionId: completeId, workerId: claimed[0]?.leaseOwner ?? '', now: nowIso }));
 
     const partSessionId = await create('parts');
-    checks.firstPartReceiptIsPersisted = await repo.recordPart({
+    checks.partNumberClaimIsOwnerScopedAndExclusive = await repo.claimPart({
       sessionId: partSessionId, ownerId: 'owner-' + suffix, partNumber: 1,
-      etag: 'r2-etag-part-1', byteSize: 32 * 1024 * 1024, now: nowIso,
+      claimOwner: 'part-worker-' + suffix, now: nowIso, leaseExpiresAt: lease,
+    }) && !(await repo.claimPart({
+      sessionId: partSessionId, ownerId: 'owner-' + suffix, partNumber: 1,
+      claimOwner: 'competing-worker-' + suffix, now: nowIso, leaseExpiresAt: lease,
+    })) && !(await repo.claimPart({
+      sessionId: partSessionId, ownerId: 'different-owner', partNumber: 2,
+      claimOwner: 'wrong-owner-' + suffix, now: nowIso, leaseExpiresAt: lease,
+    }));
+    checks.firstPartReceiptIsPersisted = await repo.recordPart({
+      sessionId: partSessionId, ownerId: 'owner-' + suffix, claimOwner: 'part-worker-' + suffix,
+      partNumber: 1, etag: 'r2-etag-part-1', byteSize: 32 * 1024 * 1024, now: nowIso,
     });
     const partRows = await repo.listParts(partSessionId, 'owner-' + suffix);
     checks.partReceiptsAreOrderedAndOwnerScoped = partRows.length === 1 &&
