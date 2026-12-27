@@ -135,6 +135,25 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       etag: 'late-part', byteSize: 32 * 1024 * 1024, now: nowIso,
     }));
 
+    const completeSetId = 'complete-set-' + suffix;
+    await repo.create({
+      id: completeSetId, uploadIntentId: 'intent-' + completeSetId, r2UploadId: 'r2-' + completeSetId,
+      propertyId: 'property-' + suffix, ownerId: 'owner-' + suffix, mediaKind: 'IMAGE',
+      objectKey: 'properties/' + suffix + '/images/' + completeSetId + '.webp',
+      contentType: 'image/webp', partSize: 5 * 1024 * 1024, maxBytes: 10 * 1024 * 1024,
+      expectedBytes: 6 * 1024 * 1024, expectedPartCount: 2, expiresAt: future, now: nowIso,
+    });
+    checks.completionRejectsMissingPartReceipts = !(await repo.hasCompletePartSet(completeSetId, 'owner-' + suffix));
+    await repo.claimPart({ sessionId: completeSetId, ownerId: 'owner-' + suffix, partNumber: 1,
+      claimOwner: 'complete-set-part-1', now: nowIso, leaseExpiresAt: lease });
+    await repo.recordPart({ sessionId: completeSetId, ownerId: 'owner-' + suffix, claimOwner: 'complete-set-part-1',
+      partNumber: 1, etag: 'etag-1', byteSize: 5 * 1024 * 1024, now: nowIso });
+    checks.completionRejectsIncompleteFinalPart = !(await repo.hasCompletePartSet(completeSetId, 'owner-' + suffix));
+    await repo.claimPart({ sessionId: completeSetId, ownerId: 'owner-' + suffix, partNumber: 2,
+      claimOwner: 'complete-set-part-2', now: nowIso, leaseExpiresAt: lease });
+    await repo.recordPart({ sessionId: completeSetId, ownerId: 'owner-' + suffix, claimOwner: 'complete-set-part-2',
+      partNumber: 2, etag: 'etag-2', byteSize: 1 * 1024 * 1024, now: nowIso });
+    checks.completionAcceptsContiguousPartsWithExactTotal = await repo.hasCompletePartSet(completeSetId, 'owner-' + suffix);
     const abortId = await create('abort');
     checks.ownerCanBeginAbort = await repo.transition({
       sessionId: abortId, ownerId: 'owner-' + suffix, from: ['UPLOADING'], to: 'ABORTING', now: nowIso,
