@@ -102,7 +102,7 @@ export function createPropertyMediaMultipartCompleteHandler(input: {
         nextAttemptAt: new Date(retryNow.getTime() + (input.retryDelayMs ?? 5 * 60_000)).toISOString(),
         errorCode: 'R2_COMPLETE_OR_D1_COMMIT_FAILED',
       }).catch(() => false);
-      throw new ApiError('service_unavailable', 'Upload completion could not be verified yet. The session is retained for safe recovery.');
+      throw new ApiError('internal_error', 'Upload completion could not be verified yet. The session is retained for safe recovery.');
     }
   };
 }
