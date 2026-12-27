@@ -489,6 +489,7 @@ jobs:
           grep -q '"unrelatedOwnerDenied":true' /tmp/property-media-multipart-part-route.json
           grep -q '"invalidLengthRejectedBeforeR2":true' /tmp/property-media-multipart-part-route.json
           grep -q '"validPartStreamAndReceipt":true' /tmp/property-media-multipart-part-route.json
+          grep -q '"routePropertyIdMustMatchSession":true' /tmp/property-media-multipart-part-route.json
           grep -q '"duplicatePartRejected":true' /tmp/property-media-multipart-part-route.json
           grep -q '"exactFinalPartAccepted":true' /tmp/property-media-multipart-part-route.json
           grep -q '"anonymousCallerRejected":true' /tmp/property-media-multipart-part-route.json
