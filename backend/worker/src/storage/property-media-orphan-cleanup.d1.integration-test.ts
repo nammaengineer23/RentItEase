@@ -228,8 +228,8 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
       deletedKeys[0] === executorKey && executorState?.status === 'COMPLETED';
 
     const failedDeleteIntentId = `executor-fail-intent-${suffix}`;
-    const failedDeleteKey = `properties/${propertyId}/original-videos/${failedDeleteIntentId}.mp4`;
-    await intent(failedDeleteIntentId, 'ORIGINAL_VIDEO', failedDeleteKey);
+    const failedDeleteKey = `properties/${propertyId}/images/${failedDeleteIntentId}.webp`;
+    await intent(failedDeleteIntentId, 'IMAGE', failedDeleteKey);
     await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
     const failedDeleteResult = await runOnePropertyMediaOrphanCleanup({
       db, workerId: 'cleanup-executor-failure', uploadIntentId: failedDeleteIntentId, now,
