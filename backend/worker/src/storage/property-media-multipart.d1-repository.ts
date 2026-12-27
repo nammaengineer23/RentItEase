@@ -1,6 +1,7 @@
 export interface PropertyMediaMultipartD1Statement {
   bind(...values: unknown[]): PropertyMediaMultipartD1Statement;
   first<T>(): Promise<T | null>;
+  all<T>(): Promise<{ results?: T[] }>;
   run(): Promise<{ success: boolean; meta?: { changes?: number } }>;
 }
 export interface PropertyMediaMultipartD1Database {
