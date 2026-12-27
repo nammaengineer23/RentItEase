@@ -18,6 +18,10 @@ export interface PropertyMediaFinalizeStore {
     uploadId: string; propertyId: string; objectKey: string; contentType: string; byteSize: number;
     isPrimary: boolean; displayOrder: number;
   }): Promise<{ imageId: string }>;
+  completeOriginalVideo(input: {
+    uploadId: string; propertyId: string; ownerId: string; objectKey: string;
+    contentType: string; byteSize: number;
+  }): Promise<{ videoId: string }>;
 }
 export interface PropertyMediaFinalizeOptions {
   headObject(objectKey: string): Promise<R2HeadObject | null>;
