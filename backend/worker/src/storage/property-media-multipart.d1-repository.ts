@@ -36,6 +36,7 @@ export interface PropertyMediaMultipartSession {
   leaseOwner: string | null;
   leaseExpiresAt: string | null;
   lastErrorCode: string | null;
+  recoveryAction: 'COMPLETE' | 'ABORT' | null;
 }
 
 const SESSION_COLUMNS = '"id","uploadIntentId","r2UploadId","propertyId","ownerId","mediaKind","objectKey","contentType","partSize","maxBytes","expectedBytes","expectedPartCount","status","expiresAt","createdAt","updatedAt","completedAt","abortedAt","attempts","nextAttemptAt","leaseOwner","leaseExpiresAt","lastErrorCode"';
@@ -95,7 +96,8 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
       const result = await db.prepare(`UPDATE "PropertyMediaMultipartSession"
         SET "leaseOwner"=?, "leaseExpiresAt"=?, "attempts"="attempts"+1, "updatedAt"=?
         WHERE "id"=(SELECT "id" FROM "PropertyMediaMultipartSession"
-          WHERE ("status" IN ('COMPLETING','ABORTING','FAILED') OR
+          WHERE ("status" IN ('COMPLETING','ABORTING') OR
+            ("status"='FAILED' AND "recoveryAction" IS NOT NULL) OR
             ("status"='UPLOADING' AND julianday("expiresAt")<=julianday(?)))
             AND ("nextAttemptAt" IS NULL OR julianday("nextAttemptAt")<=julianday(?))
             AND ("leaseExpiresAt" IS NULL OR julianday("leaseExpiresAt")<=julianday(?))
@@ -117,7 +119,8 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
       assertIso(input.now, 'now');
       const placeholders = input.from.map(() => '?').join(',');
       const result = await db.prepare(`UPDATE "PropertyMediaMultipartSession"
-        SET "status"=?, "updatedAt"=?, "leaseOwner"=NULL, "leaseExpiresAt"=NULL
+        SET "status"=?, "updatedAt"=?, "leaseOwner"=NULL, "leaseExpiresAt"=NULL,
+            "recoveryAction"=CASE WHEN "status"='FAILED' THEN NULL ELSE "recoveryAction" END
         WHERE "id"=? AND "ownerId"=? AND "status" IN (${placeholders})`)
         .bind(input.to, input.now, input.sessionId, input.ownerId, ...input.from).run();
       return result.success && result.meta?.changes === 1;
@@ -338,7 +341,8 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
       assertIso(input.nextAttemptAt, 'nextAttemptAt');
       if (!/^[A-Z0-9_]{1,64}$/.test(input.errorCode)) throw new Error('Invalid multipart recovery error code');
       const result = await db.prepare(`UPDATE "PropertyMediaMultipartSession"
-        SET "status"='FAILED',"nextAttemptAt"=?,"lastErrorCode"=?,"updatedAt"=?,
+        SET "status"='FAILED',"recoveryAction"=CASE WHEN "status"='COMPLETING' THEN 'COMPLETE' WHEN "status"='ABORTING' THEN 'ABORT' ELSE "recoveryAction" END,
+            "nextAttemptAt"=?,"lastErrorCode"=?,"updatedAt"=?,
             "leaseOwner"=NULL,"leaseExpiresAt"=NULL
         WHERE "id"=? AND "leaseOwner"=? AND "status" IN ('COMPLETING','ABORTING','FAILED')
           AND julianday("leaseExpiresAt")>julianday(?)`)
