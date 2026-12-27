@@ -58,6 +58,7 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
       if (!['IMAGE', 'ORIGINAL_VIDEO', 'GENERATED_REEL'].includes(input.mediaKind)) throw new Error('Invalid multipart media kind');
       assertPositiveInteger(input.partSize, 'partSize');
       assertPositiveInteger(input.maxBytes, 'maxBytes');
+      assertPositiveInteger(input.expectedBytes, 'expectedBytes');
       assertPositiveInteger(input.expectedPartCount, 'expectedPartCount');
       if (input.partSize < 5 * 1024 * 1024 || input.maxBytes > 500 * 1024 * 1024 ||
           input.expectedBytes > input.maxBytes || input.expectedBytes <= 0 ||
