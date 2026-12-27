@@ -482,6 +482,17 @@ jobs:
           grep -q '"rejectsMismatchedContentLengthBeforeR2Call":true' /tmp/property-media-multipart-r2.json
           grep -q '"rejectsInvalidPartNumber":true' /tmp/property-media-multipart-r2.json
           grep -q '"realR2Accessed":false' /tmp/property-media-multipart-r2.json
+          multipart_part_route_status=$(curl --silent --show-error --output /tmp/property-media-multipart-part-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/property-media-multipart-part-route-test)
+          cat /tmp/property-media-multipart-part-route.json
+          test "$multipart_part_route_status" = "200"
+          grep -q '"status":"ok"' /tmp/property-media-multipart-part-route.json
+          grep -q '"unrelatedOwnerDenied":true' /tmp/property-media-multipart-part-route.json
+          grep -q '"invalidLengthRejectedBeforeR2":true' /tmp/property-media-multipart-part-route.json
+          grep -q '"validPartStreamAndReceipt":true' /tmp/property-media-multipart-part-route.json
+          grep -q '"duplicatePartRejected":true' /tmp/property-media-multipart-part-route.json
+          grep -q '"exactFinalPartAccepted":true' /tmp/property-media-multipart-part-route.json
+          grep -q '"anonymousCallerRejected":true' /tmp/property-media-multipart-part-route.json
+          grep -q '"realR2Accessed":false' /tmp/property-media-multipart-part-route.json
           grep -q '"r2Accessed":false' /tmp/property-media-multipart.json
           grep -q '"retryCannotBeClaimedBeforeBackoff":true' /tmp/property-media-orphan-cleanup.json
           grep -q '"retryCanResumeAfterBackoff":true' /tmp/property-media-orphan-cleanup.json
