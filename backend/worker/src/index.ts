@@ -24,6 +24,8 @@ import { runRendererCallbackRouteSyntheticTests } from './social-media/renderer-
 import { runOwnerSocialConsentHttpBoundaryTests, runOwnerSocialConsentRouteSyntheticTests } from './social-media/owner-social-consent-route.synthetic-test';
 import { createPropertyMediaUploadHandler } from './storage/property-media-upload-route';
 import { createPropertyMediaFinalizeHandler } from './storage/property-media-finalize-route';
+import { createPropertyMediaMultipartInitiateHandler } from './storage/property-media-multipart-initiate-route';
+import type { PropertyMediaR2Bucket } from './storage/property-media-multipart-r2';
 import { createPublicPropertyMediaHandler } from './storage/public-property-media-route';
 import { createPrivatePropertyMediaHandler } from './storage/private-property-media-route';
 import { createPrivateOriginalVideoHandler } from './storage/private-original-video-route';
@@ -248,7 +250,7 @@ interface WorkerEnv {
   YOUTUBE_OAUTH_CLIENT_ID?: string;
   YOUTUBE_OAUTH_CLIENT_SECRET?: string;
   YOUTUBE_OAUTH_REDIRECT_URI?: string;
-  R2_MEDIA_BUCKET?: { head(key: string): Promise<{ size: number; httpMetadata?: { contentType?: string } } | null> };
+  R2_MEDIA_BUCKET?: PropertyMediaR2Bucket;
   // Diagnostic and synthetic routes are disabled unless explicitly enabled for local CI.
   PROTOTYPE_TEST_MODE?: string;
 }
@@ -1509,6 +1511,51 @@ app.post('/db/record-property-view-route-test', async (context) => {
     return context.json({ status: 'unavailable', test: 'record-property-view-route', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
+
+// Multipart initiation creates the private R2 upload and atomically persists its intent/session in D1.
+app.post('/properties/:id/media/multipart',
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try { return await resolveCanonicalApplicationUser(prisma, userId); }
+      finally { await prisma.$disconnect(); }
+    },
+  }),
+  async (context) => {
+    const bucket = context.env.R2_MEDIA_BUCKET;
+    if (!bucket) return context.json({ status: 'unavailable', message: 'Private R2 multipart storage is not configured.' }, 503);
+    const db = context.env.DB;
+    const store = {
+      findProperty: async (propertyId: string) => db.prepare(
+        'SELECT "id","ownerId" FROM "Property" WHERE "id"=? LIMIT 1',
+      ).bind(propertyId).first<{ id: string; ownerId: string }>(),
+      createIntentAndSession: async (input: {
+        intent: { id: string; propertyId: string; ownerId: string; objectKey: string; mediaKind: 'IMAGE' | 'ORIGINAL_VIDEO'; contentType: string; expiresAt: string; now: string };
+        session: { id: string; uploadIntentId: string; r2UploadId: string; propertyId: string; ownerId: string; mediaKind: string; objectKey: string; contentType: string; partSize: number; maxBytes: number; expectedBytes: number; expectedPartCount: number; expiresAt: string };
+      }) => {
+        const intent = input.intent, session = input.session;
+        const results = await db.batch([
+          db.prepare(`INSERT INTO "PropertyMediaUploadIntent"
+            ("id","propertyId","ownerId","objectKey","mediaKind","contentType","status","expiresAt","createdAt")
+            VALUES (?,?,?,?,?,?,'PENDING',?,?)`)
+            .bind(intent.id, intent.propertyId, intent.ownerId, intent.objectKey, intent.mediaKind,
+              intent.contentType, intent.expiresAt, intent.now),
+          db.prepare(`INSERT INTO "PropertyMediaMultipartSession"
+            ("id","uploadIntentId","r2UploadId","propertyId","ownerId","mediaKind","objectKey","contentType",
+             "partSize","maxBytes","expectedBytes","expectedPartCount","status","expiresAt","createdAt","updatedAt")
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'UPLOADING',?,?,?)`)
+            .bind(session.id, session.uploadIntentId, session.r2UploadId, session.propertyId, session.ownerId,
+              session.mediaKind, session.objectKey, session.contentType, session.partSize, session.maxBytes,
+              session.expectedBytes, session.expectedPartCount, session.expiresAt, input.intent.now, input.intent.now),
+        ]);
+        if (results.some((result) => !result.success || result.meta.changes !== 1)) {
+          throw new Error('Multipart upload intent and session were not atomically persisted.');
+        }
+      },
+    };
+    return createPropertyMediaMultipartInitiateHandler({ store, bucket })(context as never);
+  },
+);
 
 // Upload URL issuance is owner/admin scoped; object keys remain server-side in D1 upload intents.
 app.post('/properties/:id/media/upload-url',
