@@ -502,3 +502,25 @@ The D1 orphan-cleanup foundation currently includes migrations 0036 and 0037:
 - The repository and local D1 integration suite validate expiry, reference checks, leases, retries, and deletion cascades. The Worker Runtime workflow exercises this suite only against isolated local D1 fixtures.
 - This is not authorization to enable cleanup in staging. No scheduled handler currently claims these jobs or deletes R2 objects. Keep R2 deletion disabled until the storage-side deletion contract, race-safe final reference checks, retry/restart behavior, and explicit staging acceptance are complete.
 - Apply migrations through 0037 only to an explicitly authorized staging D1 database. Never apply them to production as part of this acceptance runbook.
+
+
+A further candidate for preserving the 500 MiB video contract without routing
+the full file through a Worker request is an authenticated, server-controlled
+R2 multipart flow. R2 supports multipart objects up to its documented limits,
+with individual parts uploaded directly to R2; the Worker can own initiation,
+part-URL issuance, authoritative part listing/validation, completion, and
+abort. Before completion it must validate the actual stored part numbers,
+ETags, uniform non-final part sizes, and aggregate byte count against the
+500 MiB application maximum. Client-reported sizes or ETags alone are not
+authoritative. The upload intent must bind the R2 upload ID, exact canonical
+object key, owner, property, media kind, expiry, and allowed part plan; callers
+must not be able to complete arbitrary keys or upload IDs.
+
+This is a design candidate, not an implemented or accepted control. It needs
+tests for oversized aggregate parts, missing/reordered/duplicate parts,
+forged ETags, replayed completion, concurrent complete/abort, expiry,
+abandoned multipart abort, Worker restart, and R2/D1 partial failure. A
+lifecycle rule for incomplete multipart uploads is useful as a backstop, not
+a replacement for durable application cleanup. Verify the Cloudflare R2 S3
+API and current SDK behavior in the deployed Worker runtime before selecting
+this approach.
