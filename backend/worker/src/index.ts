@@ -78,6 +78,7 @@ import { runPublicPropertyMediaSyntheticTests } from './storage/public-property-
 import { runPropertyMediaFinalizeSyntheticTests } from './storage/property-media-finalize-route.synthetic-test';
 import { runPropertyMediaOrphanCleanupD1IntegrationTests } from './storage/property-media-orphan-cleanup.d1.integration-test';
 import { runPropertyMediaMultipartD1IntegrationTests } from './storage/property-media-multipart.d1.integration-test';
+import { runPropertyMediaMultipartR2SyntheticTests } from './storage/property-media-multipart-r2.synthetic-test';
 import { runPropertyMediaUploadSyntheticTests } from './storage/property-media-upload-route.synthetic-test';
 import { runR2PresignerSyntheticTests } from './storage/r2-presigner.synthetic-test';
 import { verifyFirebaseIdToken } from './auth/firebase-id-token';
@@ -6311,6 +6312,17 @@ app.post('/db/property-media-orphan-cleanup-d1-test', async (context) => {
 });
 
 // Multipart D1 state-machine test uses synthetic session rows and never calls R2.
+app.post('/db/property-media-multipart-r2-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runPropertyMediaMultipartR2SyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'property-media-multipart-r2', ...checks, realR2Accessed: false }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'unavailable', test: 'property-media-multipart-r2', reason: error instanceof Error ? error.message : String(error), realR2Accessed: false }, 500);
+  }
+});
+
 app.post('/db/property-media-multipart-d1-test', async (context) => {
   if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
   try {
