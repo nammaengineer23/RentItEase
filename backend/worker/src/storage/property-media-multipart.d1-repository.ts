@@ -156,34 +156,41 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
     },
 
     async recordPart(input: {
-      sessionId: string; ownerId: string; partNumber: number; etag: string; byteSize: number; now: string;
+      sessionId: string; ownerId: string; claimOwner: string; partNumber: number;
+      etag: string; byteSize: number; now: string;
     }): Promise<boolean> {
       assertPositiveInteger(input.partNumber, 'partNumber');
       assertPositiveInteger(input.byteSize, 'byteSize');
       assertIso(input.now, 'now');
-      if (!input.ownerId || !input.etag || input.etag.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(input.etag)) {
+      if (!input.ownerId || !input.claimOwner || !input.etag || input.etag.length > 256 ||
+          /[\\u0000-\\u001f\\u007f]/.test(input.etag)) {
         throw new Error('Invalid multipart part receipt');
       }
       const result = await db.prepare(`INSERT INTO "PropertyMediaMultipartPart"
         ("id","sessionId","partNumber","etag","byteSize","createdAt")
-        SELECT ?,?,?,?,?,?
-        WHERE EXISTS (
-          SELECT 1 FROM "PropertyMediaMultipartSession" s
-          WHERE s."id"=? AND s."ownerId"=? AND s."status"='UPLOADING'
-            AND ?<=s."expectedPartCount"
-            AND ?<=s."partSize"
-            AND ((?<s."expectedPartCount" AND ?=s."partSize") OR ?=s."expectedPartCount")
-            AND (SELECT COALESCE(SUM(p."byteSize"),0) FROM "PropertyMediaMultipartPart" p
-              WHERE p."sessionId"=s."id") + ? <= s."maxBytes"
-        )
-        AND NOT EXISTS (
-          SELECT 1 FROM "PropertyMediaMultipartPart" p WHERE p."sessionId"=? AND p."partNumber"=?
-        )`)
+        SELECT ?,s."id",?,?,?,?,?
+        FROM "PropertyMediaMultipartSession" s
+        INNER JOIN "PropertyMediaMultipartPartClaim" c
+          ON c."sessionId"=s."id" AND c."partNumber"=? AND c."claimOwner"=?
+        WHERE s."id"=? AND s."ownerId"=? AND s."status"='UPLOADING'
+          AND julianday(s."expiresAt")>julianday(?)
+          AND julianday(c."leaseExpiresAt")>julianday(?)
+          AND ?<=s."expectedPartCount"
+          AND ?<=s."partSize"
+          AND ((?<s."expectedPartCount" AND ?=s."partSize") OR ?=s."expectedPartCount")
+          AND (SELECT COALESCE(SUM(p."byteSize"),0) FROM "PropertyMediaMultipartPart" p
+            WHERE p."sessionId"=s."id") + ? <= s."maxBytes"
+          AND NOT EXISTS (SELECT 1 FROM "PropertyMediaMultipartPart" p
+            WHERE p."sessionId"=s."id" AND p."partNumber"=?)
+        RETURNING "id"`)
         .bind(crypto.randomUUID(), input.sessionId, input.partNumber, input.etag, input.byteSize, input.now,
-          input.sessionId, input.ownerId, input.partNumber, input.byteSize,
-          input.partNumber, input.byteSize, input.partNumber, input.byteSize,
-          input.sessionId, input.partNumber).run();
-      return result.success && result.meta?.changes === 1;
+          input.partNumber, input.claimOwner, input.sessionId, input.ownerId, input.now, input.now,
+          input.partNumber, input.byteSize, input.partNumber, input.byteSize, input.partNumber,
+          input.byteSize, input.partNumber)
+        .first<{ id: string }>();
+      if (!result) return false;
+      await this.releasePartClaim({ sessionId: input.sessionId, partNumber: input.partNumber, claimOwner: input.claimOwner });
+      return true;
     },
 
     async listParts(sessionId: string, ownerId: string): Promise<Array<{
