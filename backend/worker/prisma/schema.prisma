@@ -887,6 +887,36 @@ model PropertyMediaUploadIntent {
   @@index([status, expiresAt])
 }
 
+// Durable R2 multipart state; deliberately has no cascading relation so cleanup survives deletion.
+model PropertyMediaMultipartSession {
+  id                 String   @id
+  uploadIntentId     String   @unique
+  r2UploadId         String   @unique
+  propertyId         String
+  ownerId            String
+  mediaKind          String
+  objectKey          String   @unique
+  contentType        String
+  partSize           Int
+  maxBytes           Int
+  expectedPartCount  Int
+  status             String   @default("UPLOADING")
+  expiresAt          DateTime
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime
+  completedAt        DateTime?
+  abortedAt          DateTime?
+  attempts           Int      @default(0)
+  nextAttemptAt      DateTime?
+  leaseOwner         String?
+  leaseExpiresAt     DateTime?
+  lastErrorCode      String?
+
+  @@index([status, expiresAt])
+  @@index([status, nextAttemptAt])
+  @@index([ownerId, status])
+}
+
 // Encrypted YouTube OAuth refresh-token envelopes; plaintext tokens and key material never enter D1.
 enum YouTubeOAuthCredentialStatus {
   ACTIVE
