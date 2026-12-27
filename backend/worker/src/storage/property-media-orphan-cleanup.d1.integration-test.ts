@@ -202,7 +202,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     const protectedVideoIntentId = `protected-video-intent-${suffix}`;
     const protectedVideoKey = `properties/${propertyId}/original-videos/${protectedVideoIntentId}.mp4`;
     await intent(protectedVideoIntentId, 'ORIGINAL_VIDEO', protectedVideoKey);
-    const protectedVideoEnqueueCount = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
+    await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
     const protectedVideoIntent = await db.prepare('SELECT "status" FROM "PropertyMediaUploadIntent" WHERE "id"=?')
       .bind(protectedVideoIntentId).first<{ status: string }>();
     const protectedVideoJob = await db.prepare('SELECT "id" FROM "PropertyMediaOrphanCleanupJob" WHERE "uploadIntentId"=?')
