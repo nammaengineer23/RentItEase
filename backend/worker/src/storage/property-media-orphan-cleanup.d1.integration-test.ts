@@ -63,7 +63,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     await db.prepare('INSERT INTO "PropertyImage" ("id","objectKey","propertyId") VALUES (?,?,?)')
       .bind(`already-registered-image-${suffix}`, alreadyRegisteredKey, propertyId).run();
 
-    const enqueued = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 1 });
+    const enqueued = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 1, ownerId });
     checks.expiredIntentsEnqueuedAtomically = enqueued === 1;
     const statusAfterExpiry = await db.prepare('SELECT "status" FROM "PropertyMediaUploadIntent" WHERE "id"=?')
       .bind(cleanupIntentId).first<{ status: string }>();
@@ -76,15 +76,15 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
       (await db.prepare('SELECT "status" FROM "PropertyMediaUploadIntent" WHERE "id"=?')
         .bind(registeredPendingIntentId).first<{ status: string }>())?.status === 'PENDING';
 
-    const duplicateEnqueue = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
+    const duplicateEnqueue = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20, ownerId });
     checks.duplicateEnqueueIsIdempotent = duplicateEnqueue === 0 &&
       await db.prepare('SELECT COUNT(*) AS count FROM "PropertyMediaOrphanCleanupJob" WHERE "uploadIntentId" IN (?,?)')
         .bind(cleanupIntentId, retryIntentId).first<{ count: number }>().then(row => row?.count === 1);
 
     const leaseOne = new Date(now.getTime() + 60_000).toISOString();
     const claims = await Promise.all([
-      repo.claimNext({ workerId: 'cleanup-worker-a', now: nowIso, leaseExpiresAt: leaseOne }),
-      repo.claimNext({ workerId: 'cleanup-worker-b', now: nowIso, leaseExpiresAt: new Date(now.getTime() + 90_000).toISOString() }),
+      repo.claimNext({ workerId: 'cleanup-worker-a', now: nowIso, leaseExpiresAt: leaseOne, uploadIntentId: cleanupIntentId }),
+      repo.claimNext({ workerId: 'cleanup-worker-b', now: nowIso, leaseExpiresAt: new Date(now.getTime() + 90_000).toISOString(), uploadIntentId: cleanupIntentId }),
     ]);
     checks.concurrentClaimHasSingleWinner = claims.filter(Boolean).length === 1;
     const first = claims.find((claim) => claim !== null);
@@ -111,12 +111,12 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
 
     await db.prepare(`UPDATE "PropertyMediaUploadIntent" SET "expiresAt"=? WHERE "id"=? AND "status"='PENDING'`)
       .bind(expiredAt, retryIntentId).run();
-    const secondEnqueue = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
+    const secondEnqueue = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20, ownerId });
     checks.remainingExpiredIntentCanBeEnqueuedLater = secondEnqueue === 1;
 
     const retryClaim = await repo.claimNext({
       workerId: 'cleanup-worker-retry', now: nowIso,
-      leaseExpiresAt: new Date(now.getTime() + 60_000).toISOString(),
+      leaseExpiresAt: new Date(now.getTime() + 60_000).toISOString(), uploadIntentId: retryIntentId,
     });
     if (!retryClaim) throw new Error('Retry fixture was not claimable.');
     const retryAt = new Date(now.getTime() + 3 * 60_000).toISOString();
@@ -130,11 +130,11 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
       retryRow.lastErrorCode === 'R2_DELETE_UNAVAILABLE' && retryRow.leaseOwner === null;
     checks.retryCannotBeClaimedBeforeBackoff = await repo.claimNext({
       workerId: 'cleanup-worker-too-early', now: new Date(now.getTime() + 2 * 60_000).toISOString(),
-      leaseExpiresAt: new Date(now.getTime() + 4 * 60_000).toISOString(),
+      leaseExpiresAt: new Date(now.getTime() + 4 * 60_000).toISOString(), uploadIntentId: retryIntentId,
     }) === null;
     const retryAgain = await repo.claimNext({
       workerId: 'cleanup-worker-after-backoff', now: retryAt,
-      leaseExpiresAt: new Date(now.getTime() + 5 * 60_000).toISOString(),
+      leaseExpiresAt: new Date(now.getTime() + 5 * 60_000).toISOString(), uploadIntentId: retryIntentId,
     });
     checks.retryCanResumeAfterBackoff = retryAgain?.id === retryClaim.id;
 
@@ -154,7 +154,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
       ("id","propertyId","ownerId","objectKey","mediaKind","contentType","status","expiresAt","createdAt")
       VALUES (?,?,?,?,?,'image/webp','PENDING',?,?)`)
       .bind(deletedIntentId, deletedPropertyId, ownerId, deletedObjectKey, 'IMAGE', expiredAt, oldCreatedAt).run();
-    const deletedPropertyEnqueued = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
+    const deletedPropertyEnqueued = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20, ownerId });
     const deletedPropertyJob = await repo.claimNext({
       workerId: 'cleanup-worker-property-delete', now: nowIso,
       leaseExpiresAt: new Date(now.getTime() + 60_000).toISOString(), uploadIntentId: deletedIntentId,
@@ -194,7 +194,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
       Date.parse(earlyDeleteJob.availableAt) >= Date.parse(stillValidExpiry) + 10 * 60_000;
     checks.pendingDeleteJobCannotBeClaimedEarly = await repo.claimNext({
       workerId: 'cleanup-worker-early-delete', now: nowIso,
-      leaseExpiresAt: new Date(now.getTime() + 60_000).toISOString(),
+      leaseExpiresAt: new Date(now.getTime() + 60_000).toISOString(), uploadIntentId: earlyDeletedIntentId,
     }) === null;
 
     // Original owner videos are intentionally excluded until a dedicated,
@@ -202,7 +202,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     const protectedVideoIntentId = `protected-video-intent-${suffix}`;
     const protectedVideoKey = `properties/${propertyId}/original-videos/${protectedVideoIntentId}.mp4`;
     await intent(protectedVideoIntentId, 'ORIGINAL_VIDEO', protectedVideoKey);
-    await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
+    await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20, ownerId });
     const protectedVideoIntent = await db.prepare('SELECT "status" FROM "PropertyMediaUploadIntent" WHERE "id"=?')
       .bind(protectedVideoIntentId).first<{ status: string }>();
     const protectedVideoJob = await db.prepare('SELECT "id" FROM "PropertyMediaOrphanCleanupJob" WHERE "uploadIntentId"=?')
@@ -214,7 +214,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     const executorIntentId = `executor-intent-${suffix}`;
     const executorKey = `properties/${propertyId}/images/${executorIntentId}.webp`;
     await intent(executorIntentId, 'IMAGE', executorKey);
-    const executorEnqueued = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
+    const executorEnqueued = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20, ownerId });
     const deletedKeys: string[] = [];
     const executorResult = await runOnePropertyMediaOrphanCleanup({
       db, workerId: 'cleanup-executor-success', uploadIntentId: executorIntentId, now,
@@ -230,7 +230,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     const failedDeleteIntentId = `executor-fail-intent-${suffix}`;
     const failedDeleteKey = `properties/${propertyId}/images/${failedDeleteIntentId}.webp`;
     await intent(failedDeleteIntentId, 'IMAGE', failedDeleteKey);
-    await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
+    await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20, ownerId });
     const failedDeleteResult = await runOnePropertyMediaOrphanCleanup({
       db, workerId: 'cleanup-executor-failure', uploadIntentId: failedDeleteIntentId, now,
       clock: () => now,
@@ -244,7 +244,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     const restartIntentId = `executor-restart-intent-${suffix}`;
     const restartKey = `properties/${propertyId}/images/${restartIntentId}.webp`;
     await intent(restartIntentId, 'IMAGE', restartKey);
-    await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
+    await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20, ownerId });
     let failCompletionOnce = true;
     const wrapStatement = (statement: ReturnType<PropertyMediaOrphanCleanupDatabase['prepare']>, sql: string) => ({
       bind: (...values: unknown[]) => wrapStatement(statement.bind(...values), sql),
@@ -291,7 +291,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     const referencedIntentId = `executor-referenced-intent-${suffix}`;
     const referencedKey = `properties/${propertyId}/images/${referencedIntentId}.webp`;
     await intent(referencedIntentId, 'IMAGE', referencedKey);
-    await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
+    await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20, ownerId });
     await db.prepare('INSERT INTO "PropertyImage" ("id","objectKey","propertyId") VALUES (?,?,?)')
       .bind(`executor-referenced-image-${suffix}`, referencedKey, propertyId).run();
     const shouldNotDelete: string[] = [];
