@@ -34,7 +34,10 @@ export async function streamPropertyMediaMultipartPart(input: {
   const pipe = input.body.pipeTo(fixed.writable);
   const upload = input.bucket.resumeMultipartUpload(input.key, input.uploadId)
     .uploadPart(input.partNumber, fixed.readable);
-  const [part] = await Promise.all([upload, pipe]);
+  const [uploadResult, pipeResult] = await Promise.allSettled([upload, pipe]);
+  if (uploadResult.status === 'rejected') throw uploadResult.reason;
+  if (pipeResult.status === 'rejected') throw pipeResult.reason;
+  const part = uploadResult.value;
   if (part.partNumber !== input.partNumber || !part.etag || part.etag.length > 256) {
     throw new Error('INVALID_R2_PART_RECEIPT');
   }
