@@ -77,6 +77,7 @@ import { runPrivatePropertyMediaSyntheticTests } from './storage/private-propert
 import { runPublicPropertyMediaSyntheticTests } from './storage/public-property-media-route.synthetic-test';
 import { runPropertyMediaFinalizeSyntheticTests } from './storage/property-media-finalize-route.synthetic-test';
 import { runPropertyMediaOrphanCleanupD1IntegrationTests } from './storage/property-media-orphan-cleanup.d1.integration-test';
+import { runPropertyMediaMultipartD1IntegrationTests } from './storage/property-media-multipart.d1.integration-test';
 import { runPropertyMediaUploadSyntheticTests } from './storage/property-media-upload-route.synthetic-test';
 import { runR2PresignerSyntheticTests } from './storage/r2-presigner.synthetic-test';
 import { verifyFirebaseIdToken } from './auth/firebase-id-token';
@@ -6306,6 +6307,18 @@ app.post('/db/property-media-orphan-cleanup-d1-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'property-media-orphan-cleanup-d1', ...checks, syntheticRowsOnly: true, r2Accessed: false }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'failed', test: 'property-media-orphan-cleanup-d1', reason: error instanceof Error ? error.message : 'unknown error', syntheticRowsOnly: true, r2Accessed: false }, 500);
+  }
+});
+
+// Multipart D1 state-machine test uses synthetic session rows and never calls R2.
+app.post('/db/property-media-multipart-d1-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runPropertyMediaMultipartD1IntegrationTests(context.env.DB as never);
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'property-media-multipart-d1', ...checks, syntheticRowsOnly: true, r2Accessed: false }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'property-media-multipart-d1', reason: error instanceof Error ? error.message : 'unknown error', syntheticRowsOnly: true, r2Accessed: false }, 500);
   }
 });
 
