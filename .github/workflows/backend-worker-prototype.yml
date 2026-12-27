@@ -493,6 +493,17 @@ jobs:
           grep -q '"exactFinalPartAccepted":true' /tmp/property-media-multipart-part-route.json
           grep -q '"anonymousCallerRejected":true' /tmp/property-media-multipart-part-route.json
           grep -q '"realR2Accessed":false' /tmp/property-media-multipart-part-route.json
+          multipart_initiate_status=$(curl --silent --show-error --output /tmp/property-media-multipart-initiate.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/property-media-multipart-initiate-test)
+          cat /tmp/property-media-multipart-initiate.json
+          test "$multipart_initiate_status" = "200"
+          grep -q '"status":"ok"' /tmp/property-media-multipart-initiate.json
+          grep -q '"unrelatedOwnerDeniedBeforeR2":true' /tmp/property-media-multipart-initiate.json
+          grep -q '"multipartPlanComputedByServer":true' /tmp/property-media-multipart-initiate.json
+          grep -q '"canonicalKeyAndUploadIdPersisted":true' /tmp/property-media-multipart-initiate.json
+          grep -q '"unknownFieldsAndOversizeRejected":true' /tmp/property-media-multipart-initiate.json
+          grep -q '"r2MultipartAbortedOnD1Failure":true' /tmp/property-media-multipart-initiate.json
+          grep -q '"anonymousCallerDenied":true' /tmp/property-media-multipart-initiate.json
+          grep -q '"realR2Accessed":false' /tmp/property-media-multipart-initiate.json
           grep -q '"r2Accessed":false' /tmp/property-media-multipart.json
           grep -q '"retryCannotBeClaimedBeforeBackoff":true' /tmp/property-media-orphan-cleanup.json
           grep -q '"retryCanResumeAfterBackoff":true' /tmp/property-media-orphan-cleanup.json
