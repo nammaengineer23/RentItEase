@@ -168,7 +168,7 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
       }
       const result = await db.prepare(`INSERT INTO "PropertyMediaMultipartPart"
         ("id","sessionId","partNumber","etag","byteSize","createdAt")
-        SELECT ?,s."id",?,?,?,?,?
+        SELECT ?,s."id",?,?,?,?
         FROM "PropertyMediaMultipartSession" s
         INNER JOIN "PropertyMediaMultipartPartClaim" c
           ON c."sessionId"=s."id" AND c."partNumber"=? AND c."claimOwner"=?
