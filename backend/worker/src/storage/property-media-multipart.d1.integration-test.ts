@@ -165,6 +165,31 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       nextAttemptAt: future, errorCode: 'R2_COMPLETE_UNAVAILABLE',
     }));
 
+    stage = 'durable recovery action tests';
+    const completeRetryId = await create('complete-retry');
+    await repo.transition({ sessionId: completeRetryId, ownerId: 'owner-' + suffix, from: ['UPLOADING'], to: 'COMPLETING', now: nowIso });
+    await repo.claimDue({ workerId: 'complete-retry-worker', now: nowIso, leaseExpiresAt: lease, sessionId: completeRetryId });
+    checks.completionRetryPersistsExplicitAction = await repo.scheduleRetry({
+      sessionId: completeRetryId, workerId: 'complete-retry-worker', now: nowIso,
+      nextAttemptAt: future, errorCode: 'R2_COMPLETE_UNAVAILABLE',
+    }) && (await db.prepare('SELECT "recoveryAction" FROM "PropertyMediaMultipartSession" WHERE "id"=?')
+      .bind(completeRetryId).first<{ recoveryAction: string | null }>())?.recoveryAction === 'COMPLETE';
+    await db.prepare('UPDATE "PropertyMediaMultipartSession" SET "nextAttemptAt"=? WHERE "id"=?')
+      .bind(nowIso, completeRetryId).run();
+    const completionRetryClaim = await repo.claimDue({
+      workerId: 'complete-retry-reclaimer', now: nowIso, leaseExpiresAt: lease, sessionId: completeRetryId,
+    });
+    checks.completionRetryClaimRetainsAction = completionRetryClaim?.recoveryAction === 'COMPLETE';
+
+    const abortRetryId = await create('abort-retry');
+    await repo.transition({ sessionId: abortRetryId, ownerId: 'owner-' + suffix, from: ['UPLOADING'], to: 'ABORTING', now: nowIso });
+    await repo.claimDue({ workerId: 'abort-retry-worker', now: nowIso, leaseExpiresAt: lease, sessionId: abortRetryId });
+    checks.abortRetryPersistsExplicitAction = await repo.scheduleRetry({
+      sessionId: abortRetryId, workerId: 'abort-retry-worker', now: nowIso,
+      nextAttemptAt: future, errorCode: 'R2_ABORT_UNAVAILABLE',
+    }) && (await db.prepare('SELECT "recoveryAction" FROM "PropertyMediaMultipartSession" WHERE "id"=?')
+      .bind(abortRetryId).first<{ recoveryAction: string | null }>())?.recoveryAction === 'ABORT';
+
     stage = 'legacy part receipt tests';
     const partSessionId = await create('parts');
     checks.partNumberClaimIsOwnerScopedAndExclusive = await repo.claimPart({
