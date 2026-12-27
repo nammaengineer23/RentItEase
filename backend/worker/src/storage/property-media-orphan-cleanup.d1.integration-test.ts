@@ -228,6 +228,53 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     checks.executorPersistsRetryOnR2Failure = failedDeleteResult.status === 'retry_scheduled' &&
       failedDeleteState?.status === 'RETRY' && failedDeleteState.lastErrorCode === 'R2_DELETE_UNAVAILABLE';
 
+    const restartIntentId = `executor-restart-intent-${suffix}`;
+    const restartKey = `properties/${propertyId}/images/${restartIntentId}.webp`;
+    await intent(restartIntentId, 'IMAGE', restartKey);
+    await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
+    let failCompletionOnce = true;
+    const wrapStatement = (statement: ReturnType<PropertyMediaOrphanCleanupDatabase['prepare']>, sql: string) => ({
+      bind: (...values: unknown[]) => wrapStatement(statement.bind(...values), sql),
+      first: <T>() => statement.first<T>(),
+      run: async () => {
+        if (failCompletionOnce && sql.includes(`SET "status"='COMPLETED'`)) {
+          failCompletionOnce = false;
+          throw new Error('synthetic D1 completion outage after R2 delete');
+        }
+        return statement.run();
+      },
+    });
+    const failCompletionDb: PropertyMediaOrphanCleanupDatabase = {
+      prepare: (sql) => wrapStatement(db.prepare(sql), sql),
+      batch: (statements) => db.batch(statements),
+    };
+    const physicallyPresent = new Set<string>([restartKey]);
+    let deleteCalls = 0;
+    let firstCompletionFailed = false;
+    try {
+      await runOnePropertyMediaOrphanCleanup({
+        db: failCompletionDb, workerId: 'cleanup-executor-restart-a',
+        uploadIntentId: restartIntentId, now, clock: () => now,
+        bucket: { delete: async (key) => { deleteCalls += 1; physicallyPresent.delete(key); } },
+      });
+    } catch {
+      firstCompletionFailed = true;
+    }
+    const afterFirstAttempt = await db.prepare('SELECT "status" FROM "PropertyMediaOrphanCleanupJob" WHERE "uploadIntentId"=?')
+      .bind(restartIntentId).first<{ status: string }>();
+    const restartNow = new Date(now.getTime() + 61_000);
+    const resumed = await runOnePropertyMediaOrphanCleanup({
+      db, workerId: 'cleanup-executor-restart-b',
+      uploadIntentId: restartIntentId, now: restartNow, clock: () => restartNow,
+      bucket: { delete: async (key) => { deleteCalls += 1; physicallyPresent.delete(key); } },
+    });
+    const afterResume = await db.prepare('SELECT "status","attempts" FROM "PropertyMediaOrphanCleanupJob" WHERE "uploadIntentId"=?')
+      .bind(restartIntentId).first<{ status: string; attempts: number }>();
+    checks.executorRecoversAfterDeleteBeforeD1Completion = firstCompletionFailed &&
+      afterFirstAttempt?.status === 'CLAIMED' && resumed.status === 'completed' &&
+      afterResume?.status === 'COMPLETED' && afterResume.attempts === 2 &&
+      deleteCalls === 2 && !physicallyPresent.has(restartKey);
+
     const referencedIntentId = `executor-referenced-intent-${suffix}`;
     const referencedKey = `properties/${propertyId}/images/${referencedIntentId}.webp`;
     await intent(referencedIntentId, 'IMAGE', referencedKey);
