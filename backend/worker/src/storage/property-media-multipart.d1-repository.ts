@@ -210,6 +210,24 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
       return result.results ?? [];
     },
 
+    async hasCompletePartSet(sessionId: string, ownerId: string): Promise<boolean> {
+      const result = await db.prepare(`SELECT
+          s."expectedPartCount",s."expectedBytes",
+          COUNT(p."partNumber") AS "partCount",
+          COALESCE(SUM(p."byteSize"),0) AS "totalBytes",
+          COALESCE(MIN(p."partNumber"),0) AS "firstPart",
+          COALESCE(MAX(p."partNumber"),0) AS "lastPart"
+        FROM "PropertyMediaMultipartSession" s
+        LEFT JOIN "PropertyMediaMultipartPart" p ON p."sessionId"=s."id"
+        WHERE s."id"=? AND s."ownerId"=? AND s."status" IN ('UPLOADING','COMPLETING')
+        GROUP BY s."id"`)
+        .bind(sessionId, ownerId)
+        .first<{ expectedPartCount: number; expectedBytes: number; partCount: number; totalBytes: number; firstPart: number; lastPart: number }>();
+      return !!result && result.partCount === result.expectedPartCount &&
+        result.totalBytes === result.expectedBytes && result.firstPart === 1 &&
+        result.lastPart === result.expectedPartCount;
+    },
+
     async markCompleted(input: { sessionId: string; workerId: string; now: string }): Promise<boolean> {
       assertIso(input.now, 'now');
       const result = await db.prepare(`UPDATE "PropertyMediaMultipartSession"
