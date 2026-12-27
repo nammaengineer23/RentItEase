@@ -55,14 +55,14 @@ export async function runPropertyMediaMultipartPartRouteSyntheticTests(): Promis
   };
   const app = new Hono();
   app.use('*', async (c, next) => { if (principal) c.set('applicationUser', principal); await next(); });
-  app.post('/media/:sessionId/parts', (c) => createPropertyMediaMultipartPartHandler({
+  app.post('/properties/:id/media/multipart/:sessionId/parts', (c) => createPropertyMediaMultipartPartHandler({
     store, bucket, now: () => now, createClaimId: () => 'synthetic-claim-id-123456',
   })(c as never));
   app.onError((error, c) => c.json({ error: error instanceof Error ? error.message : 'error' }, 400));
   const post = (partNumber: number, bytes: number, user = principal) => {
     principal = user;
     const body = new Uint8Array(bytes);
-    return app.request('/media/' + session.id + '/parts?partNumber=' + partNumber, {
+    return app.request('/properties/property-123/media/multipart/' + session.id + '/parts?partNumber=' + partNumber, {
       method: 'POST', headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes) },
       body,
     });
@@ -73,6 +73,11 @@ export async function runPropertyMediaMultipartPartRouteSyntheticTests(): Promis
   assert(badLength.status === 400 && uploadedBytes === 0, 'incorrect length must fail before R2');
   const good = await post(1, session.partSize, { id: 'owner-123', role: 'OWNER' });
   assert(good.status === 200 && uploadedBytes === session.partSize, 'valid part streams to R2 and records receipt');
+  const wrongProperty = await app.request('/properties/another-property/media/multipart/' + session.id + '/parts?partNumber=1', {
+    method: 'POST', headers: { 'content-type': 'application/octet-stream', 'content-length': String(session.partSize) },
+    body: new Uint8Array(session.partSize),
+  });
+  assert(wrongProperty.status === 400 && uploadedBytes === session.partSize, 'route property ID must match session before R2');
   const duplicate = await post(1, session.partSize, { id: 'owner-123', role: 'OWNER' });
   assert(duplicate.status === 400, 'duplicate part must be rejected');
   const final = await post(2, session.expectedBytes - session.partSize, { id: 'owner-123', role: 'OWNER' });
@@ -84,6 +89,7 @@ export async function runPropertyMediaMultipartPartRouteSyntheticTests(): Promis
     unrelatedOwnerDenied: true,
     invalidLengthRejectedBeforeR2: true,
     validPartStreamAndReceipt: true,
+    routePropertyIdMustMatchSession: true,
     duplicatePartRejected: true,
     exactFinalPartAccepted: true,
     anonymousCallerRejected: true,
