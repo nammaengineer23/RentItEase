@@ -1,0 +1,123 @@
+import {
+  createPropertyMediaMultipartD1Repository,
+  type PropertyMediaMultipartD1Database,
+} from './property-media-multipart.d1-repository';
+
+/** Uses only isolated D1 rows. It never creates an R2 multipart upload or contacts R2. */
+export async function runPropertyMediaMultipartD1IntegrationTests(
+  db: PropertyMediaMultipartD1Database,
+): Promise<Record<string, boolean>> {
+  const suffix = crypto.randomUUID();
+  const now = new Date('2027-01-10T12:00:00.000Z');
+  const nowIso = now.toISOString();
+  const future = new Date(now.getTime() + 60 * 60_000).toISOString();
+  const lease = new Date(now.getTime() + 60_000).toISOString();
+  const repo = createPropertyMediaMultipartD1Repository(db);
+  const checks: Record<string, boolean> = {};
+  const create = async (name: string) => {
+    const id = name + '-' + suffix;
+    await repo.create({
+      id, uploadIntentId: 'intent-' + id, r2UploadId: 'r2-' + id,
+      propertyId: 'property-' + suffix, ownerId: 'owner-' + suffix,
+      mediaKind: 'ORIGINAL_VIDEO', objectKey: 'properties/property-' + suffix + '/original-videos/' + id + '.mp4',
+      contentType: 'video/mp4', partSize: 32 * 1024 * 1024, maxBytes: 500 * 1024 * 1024,
+      expectedPartCount: 16, expiresAt: future, now: nowIso,
+    });
+    return id;
+  };
+  try {
+    const completeId = await create('complete');
+    const owned = await repo.findOwned(completeId, 'owner-' + suffix);
+    checks.sessionPersistsAllServerControlledFields = owned?.r2UploadId === 'r2-' + completeId &&
+      owned.objectKey.endsWith('/' + completeId + '.mp4') && owned.maxBytes === 500 * 1024 * 1024 &&
+      owned.expectedPartCount === 16 && owned.status === 'UPLOADING';
+    checks.sessionLookupIsOwnerScoped = await repo.findOwned(completeId, 'different-owner') === null;
+    checks.sessionCanBeFoundByUploadIntent = (await repo.findByIntent('intent-' + completeId))?.id === completeId;
+    checks.ownerScopedTransitionToCompleting = await repo.transition({
+      sessionId: completeId, ownerId: 'owner-' + suffix, from: ['UPLOADING'], to: 'COMPLETING', now: nowIso,
+    });
+    checks.wrongOwnerCannotTransition = !(await repo.transition({
+      sessionId: completeId, ownerId: 'different-owner', from: ['COMPLETING'], to: 'COMPLETED', now: nowIso,
+    }));
+
+    const claims = await Promise.all([
+      repo.claimDue({ workerId: 'multipart-worker-a', now: nowIso, leaseExpiresAt: lease, sessionId: completeId }),
+      repo.claimDue({ workerId: 'multipart-worker-b', now: nowIso, leaseExpiresAt: lease, sessionId: completeId }),
+    ]);
+    const claimed = claims.filter(Boolean);
+    checks.concurrentRecoveryClaimHasSingleWinner = claimed.length === 1 &&
+      claimed[0]?.leaseOwner === 'multipart-worker-a' || claimed.length === 1 && claimed[0]?.leaseOwner === 'multipart-worker-b';
+    checks.claimIncrementsAttemptCounter = claimed[0]?.attempts === 1;
+    checks.currentLeaseCanComplete = await repo.markCompleted({
+      sessionId: completeId, workerId: claimed[0]?.leaseOwner ?? '', now: nowIso,
+    });
+    checks.completedSessionIsTerminal = (await repo.findOwned(completeId, 'owner-' + suffix))?.status === 'COMPLETED' &&
+      !(await repo.markCompleted({ sessionId: completeId, workerId: claimed[0]?.leaseOwner ?? '', now: nowIso }));
+
+    const abortId = await create('abort');
+    checks.ownerCanBeginAbort = await repo.transition({
+      sessionId: abortId, ownerId: 'owner-' + suffix, from: ['UPLOADING'], to: 'ABORTING', now: nowIso,
+    });
+    const abortClaim = await repo.claimDue({
+      workerId: 'multipart-abort-worker', now: nowIso, leaseExpiresAt: lease, sessionId: abortId,
+    });
+    checks.abortClaimCanBeDurablyCompleted = abortClaim !== null && await repo.markAborted({
+      sessionId: abortId, workerId: 'multipart-abort-worker', now: nowIso,
+    });
+    checks.abortedSessionCannotBeClaimedAgain = await repo.claimDue({
+      workerId: 'multipart-abort-worker-2', now: nowIso,
+      leaseExpiresAt: new Date(now.getTime() + 120_000).toISOString(), sessionId: abortId,
+    }) === null;
+
+    const retryId = await create('retry');
+    await repo.transition({
+      sessionId: retryId, ownerId: 'owner-' + suffix, from: ['UPLOADING'], to: 'COMPLETING', now: nowIso,
+    });
+    const retryClaim = await repo.claimDue({
+      workerId: 'multipart-retry-worker', now: nowIso, leaseExpiresAt: lease, sessionId: retryId,
+    });
+    if (!retryClaim) throw new Error('Multipart retry fixture could not be claimed.');
+    const retryAt = new Date(now.getTime() + 5 * 60_000).toISOString();
+    checks.retryStateAndSafeErrorCodePersist = await repo.scheduleRetry({
+      sessionId: retryId, workerId: 'multipart-retry-worker', now: nowIso,
+      nextAttemptAt: retryAt, errorCode: 'R2_COMPLETE_UNAVAILABLE',
+    });
+    const retryState = await repo.findOwned(retryId, 'owner-' + suffix);
+    checks.retryReleasesLeaseAndStoresBackoff = retryState?.status === 'FAILED' &&
+      retryState.lastErrorCode === 'R2_COMPLETE_UNAVAILABLE' && retryState.leaseOwner === null &&
+      retryState.nextAttemptAt === retryAt;
+    checks.retryCannotBeClaimedBeforeBackoff = await repo.claimDue({
+      workerId: 'multipart-too-early', now: new Date(now.getTime() + 2 * 60_000).toISOString(),
+      leaseExpiresAt: new Date(now.getTime() + 3 * 60_000).toISOString(), sessionId: retryId,
+    }) === null;
+    const retryAgain = await repo.claimDue({
+      workerId: 'multipart-after-backoff', now: retryAt,
+      leaseExpiresAt: new Date(now.getTime() + 6 * 60_000).toISOString(), sessionId: retryId,
+    });
+    checks.retryCanBeReclaimedAfterBackoff = retryAgain?.id === retryId;
+    checks.invalidErrorCodeRejected = await repo.scheduleRetry({
+      sessionId: retryId, workerId: 'multipart-after-backoff', now: retryAt,
+      nextAttemptAt: future, errorCode: 'token=secret',
+    }).then(() => false, () => true);
+
+    const expiredId = await create('expired');
+    await db.prepare('UPDATE "PropertyMediaMultipartSession" SET "expiresAt"=? WHERE "id"=?')
+      .bind(new Date(now.getTime() - 1_000).toISOString(), expiredId).run();
+    const expiredClaim = await repo.claimDue({
+      workerId: 'multipart-expiry-worker', now: nowIso,
+      leaseExpiresAt: lease, sessionId: expiredId,
+    });
+    checks.expiredUploadSessionIsAvailableForRecovery = expiredClaim?.id === expiredId;
+    checks.invalidPartLimitsRejectedBeforeD1Write = await repo.create({
+      id: 'invalid-' + suffix, uploadIntentId: 'invalid-intent-' + suffix, r2UploadId: 'invalid-r2-' + suffix,
+      propertyId: 'property-' + suffix, ownerId: 'owner-' + suffix, mediaKind: 'ORIGINAL_VIDEO',
+      objectKey: 'properties/property-' + suffix + '/original-videos/invalid.mp4',
+      contentType: 'video/mp4', partSize: 1024, maxBytes: 500 * 1024 * 1024,
+      expectedPartCount: 1, expiresAt: future, now: nowIso,
+    }).then(() => false, () => true);
+    return checks;
+  } finally {
+    await db.prepare('DELETE FROM "PropertyMediaMultipartSession" WHERE "id" LIKE ?')
+      .bind('%-' + suffix).run();
+  }
+}
