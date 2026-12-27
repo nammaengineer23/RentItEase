@@ -29,6 +29,7 @@ export async function runOnePropertyMediaOrphanCleanup(input: {
   retryMaxDelayMs?: number;
   /** Test seam for deterministic failure injection. */
   beforeDelete?: (job: PropertyMediaOrphanCleanupJob) => Promise<void>;
+  clock?: () => Date;
 }): Promise<PropertyMediaOrphanCleanupExecutorResult> {
   const now = input.now;
   const leaseDurationMs = input.leaseDurationMs ?? 60_000;
@@ -41,6 +42,7 @@ export async function runOnePropertyMediaOrphanCleanup(input: {
     throw new Error('Invalid property-media cleanup executor configuration');
   }
 
+  const clock = input.clock ?? (() => new Date());
   const repo = createPropertyMediaOrphanCleanupD1Repository(input.db);
   const nowIso = now.toISOString();
   const leaseExpiresAt = new Date(now.getTime() + leaseDurationMs).toISOString();
@@ -49,11 +51,14 @@ export async function runOnePropertyMediaOrphanCleanup(input: {
 
   // Revalidate exact identity, canonical key, reference absence and live lease
   // immediately before touching R2. A false result always fails closed.
-  if (!(await repo.isStillUnreferenced({ job, now: new Date().toISOString() }))) {
-    const retryAt = new Date(Date.now() + retryBaseDelayMs).toISOString();
+  const validationNow = clock();
+  if (!Number.isFinite(validationNow.getTime())) throw new Error('Invalid cleanup executor clock');
+  if (!(await repo.isStillUnreferenced({ job, now: validationNow.toISOString() }))) {
+    const retryNow = clock();
+    const retryAt = new Date(retryNow.getTime() + retryBaseDelayMs).toISOString();
     const recorded = await repo.scheduleRetry({
       jobId: job.id, workerId: job.leaseOwner, leaseExpiresAt: job.leaseExpiresAt,
-      now: new Date().toISOString(), availableAt: retryAt, errorCode: 'REFERENCE_REVALIDATION_FAILED',
+      now: retryNow.toISOString(), availableAt: retryAt, errorCode: 'REFERENCE_REVALIDATION_FAILED',
     });
     return recorded
       ? { status: 'retry_scheduled', uploadIntentId: job.uploadIntentId, errorCode: 'REFERENCE_REVALIDATION_FAILED' }
@@ -66,7 +71,7 @@ export async function runOnePropertyMediaOrphanCleanup(input: {
     // already absent. The key comes only from the validated D1 job.
     await input.bucket.delete(job.objectKey);
   } catch {
-    const retryNow = new Date();
+    const retryNow = clock();
     const exponent = Math.min(20, Math.max(0, job.attempts - 1));
     const delay = Math.min(retryMaxDelayMs, retryBaseDelayMs * (2 ** exponent));
     const retryAt = new Date(retryNow.getTime() + delay).toISOString();
@@ -83,7 +88,7 @@ export async function runOnePropertyMediaOrphanCleanup(input: {
   // job recoverable. A later retry safely repeats the idempotent R2 delete.
   const completed = await repo.markCompleted({
     jobId: job.id, workerId: job.leaseOwner, leaseExpiresAt: job.leaseExpiresAt,
-    now: new Date().toISOString(),
+    now: clock().toISOString(),
   });
   return completed
     ? { status: 'completed', uploadIntentId: job.uploadIntentId }
