@@ -145,11 +145,6 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
     },
   };
 }
-).test(job.objectKey);
-}
-function oneChange(result: D1Result): boolean {
-  return result.success === true && result.meta?.changes === 1;
-}
 
 /**
  * D1-only state machine. This module never calls R2. The caller may delete an object
