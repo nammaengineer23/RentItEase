@@ -169,7 +169,7 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
       assertIso(input.now, 'now');
       // A receipt without its active D1 claim is an expected authorization/race rejection.
       if (!input.ownerId || !input.claimOwner) return false;
-      if (!input.etag || input.etag.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(input.etag)) {
+      if (!input.etag || input.etag.length > 256 || /[\u0000-\u001f\u007f]/.test(input.etag)) {
         throw new Error('Invalid multipart part receipt');
       }
       const result = await db.prepare(`INSERT INTO "PropertyMediaMultipartPart"
