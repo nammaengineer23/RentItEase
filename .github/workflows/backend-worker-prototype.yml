@@ -454,6 +454,21 @@ jobs:
           grep -q '"newLeaseCanComplete":true' /tmp/property-media-orphan-cleanup.json
           grep -q '"remainingExpiredIntentCanBeEnqueuedLater":true' /tmp/property-media-orphan-cleanup.json
           grep -q '"retryStateIsDurableAndLeaseReleased":true' /tmp/property-media-orphan-cleanup.json
+          multipart_status=$(curl --silent --show-error --output /tmp/property-media-multipart.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/property-media-multipart-d1-test)
+          cat /tmp/property-media-multipart.json
+          test "$multipart_status" = "200"
+          grep -q '"status":"ok"' /tmp/property-media-multipart.json
+          grep -q '"sessionPersistsAllServerControlledFields":true' /tmp/property-media-multipart.json
+          grep -q '"sessionLookupIsOwnerScoped":true' /tmp/property-media-multipart.json
+          grep -q '"concurrentRecoveryClaimHasSingleWinner":true' /tmp/property-media-multipart.json
+          grep -q '"currentLeaseCanComplete":true' /tmp/property-media-multipart.json
+          grep -q '"completedSessionIsTerminal":true' /tmp/property-media-multipart.json
+          grep -q '"abortClaimCanBeDurablyCompleted":true' /tmp/property-media-multipart.json
+          grep -q '"retryReleasesLeaseAndStoresBackoff":true' /tmp/property-media-multipart.json
+          grep -q '"retryCanBeReclaimedAfterBackoff":true' /tmp/property-media-multipart.json
+          grep -q '"expiredUploadSessionIsAvailableForRecovery":true' /tmp/property-media-multipart.json
+          grep -q '"invalidPartLimitsRejectedBeforeD1Write":true' /tmp/property-media-multipart.json
+          grep -q '"r2Accessed":false' /tmp/property-media-multipart.json
           grep -q '"retryCannotBeClaimedBeforeBackoff":true' /tmp/property-media-orphan-cleanup.json
           grep -q '"retryCanResumeAfterBackoff":true' /tmp/property-media-orphan-cleanup.json
           grep -q '"propertyCascadePreservesCleanupJob":true' /tmp/property-media-orphan-cleanup.json
