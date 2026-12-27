@@ -16,7 +16,7 @@ export async function runPropertyMediaMultipartCompleteSyntheticTests(): Promise
     expectedBytes: 6 * 1024 * 1024, expectedPartCount: 2, status: 'UPLOADING',
     expiresAt: '2026-12-27T13:00:00.000Z', createdAt: now.toISOString(),
     updatedAt: now.toISOString(), completedAt: null, abortedAt: null, attempts: 0,
-    nextAttemptAt: null, leaseOwner: null, leaseExpiresAt: null, lastErrorCode: null,
+    nextAttemptAt: null, leaseOwner: null, leaseExpiresAt: null, lastErrorCode: null, recoveryAction: null,
   };
   const receipts = [
     { partNumber: 1, etag: 'etag-1', byteSize: 5 * 1024 * 1024 },
@@ -32,7 +32,7 @@ export async function runPropertyMediaMultipartCompleteSyntheticTests(): Promise
     listParts: async () => receipts,
     transition: async ({ from, to }) => {
       if (!from.includes(session.status)) return false;
-      session.status = to; return true;
+      session.status = to; if (from.includes('FAILED')) session.recoveryAction = null; return true;
     },
     claimDue: async ({ workerId, leaseExpiresAt }) => {
       if (!['COMPLETING', 'FAILED'].includes(session.status) ||
@@ -43,7 +43,7 @@ export async function runPropertyMediaMultipartCompleteSyntheticTests(): Promise
     },
     scheduleRetry: async ({ workerId, nextAttemptAt, errorCode }) => {
       if (session.leaseOwner !== workerId) return false;
-      session.status = 'FAILED'; session.nextAttemptAt = nextAttemptAt;
+      session.status = 'FAILED'; session.recoveryAction = 'COMPLETE'; session.nextAttemptAt = nextAttemptAt;
       session.lastErrorCode = errorCode; session.leaseOwner = null; session.leaseExpiresAt = null;
       return true;
     },
