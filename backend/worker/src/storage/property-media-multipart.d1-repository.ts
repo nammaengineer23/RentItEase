@@ -190,7 +190,7 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
           AND NOT EXISTS (SELECT 1 FROM "PropertyMediaMultipartPart" p
             WHERE p."sessionId"=s."id" AND p."partNumber"=?)
         RETURNING "id"`)
-        .bind(crypto.randomUUID(), input.sessionId, input.partNumber, input.etag, input.byteSize, input.now,
+        .bind(crypto.randomUUID(), input.partNumber, input.etag, input.byteSize, input.now,
           input.partNumber, input.claimOwner, input.sessionId, input.ownerId, input.now, input.now,
           input.partNumber, input.byteSize, input.partNumber, input.byteSize, input.partNumber,
           input.byteSize, input.byteSize, input.partNumber)
