@@ -27,6 +27,7 @@ import { createPropertyMediaFinalizeHandler } from './storage/property-media-fin
 import { createPropertyMediaMultipartInitiateHandler } from './storage/property-media-multipart-initiate-route';
 import { createPropertyMediaMultipartPartHandler } from './storage/property-media-multipart-part-route';
 import { createPropertyMediaMultipartCompleteHandler } from './storage/property-media-multipart-complete-route';
+import { runPropertyMediaMultipartCompleteSyntheticTests } from './storage/property-media-multipart-complete-route.synthetic-test';
 import { createPropertyMediaMultipartD1Repository } from './storage/property-media-multipart.d1-repository';
 import type { PropertyMediaR2Bucket } from './storage/property-media-multipart-r2';
 import { createPublicPropertyMediaHandler } from './storage/public-property-media-route';
@@ -6423,6 +6424,17 @@ app.post('/db/property-media-multipart-initiate-test', async (context) => {
     return context.json({ status: passed ? 'ok' : 'failed', test: 'property-media-multipart-initiate', ...checks, realR2Accessed: false }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'unavailable', test: 'property-media-multipart-initiate', reason: error instanceof Error ? error.message : String(error), realR2Accessed: false }, 500);
+  }
+});
+
+app.post('/db/property-media-multipart-complete-route-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runPropertyMediaMultipartCompleteSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'property-media-multipart-complete-route', ...checks, realR2Accessed: false }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'property-media-multipart-complete-route', reason: error instanceof Error ? error.message : 'unknown error', realR2Accessed: false }, 500);
   }
 });
 
