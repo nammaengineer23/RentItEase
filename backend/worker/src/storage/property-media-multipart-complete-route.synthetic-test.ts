@@ -95,7 +95,7 @@ export async function runPropertyMediaMultipartCompleteSyntheticTests(): Promise
     session.status === 'COMPLETED' && commitCalls === 2;
   const idempotent = await app.request(path, { method: 'POST' });
   return {
-    unrelatedOwnerDenied,
+    unrelatedOwnerDenied: otherOwnerDenied,
     failedD1CommitSchedulesDurableRetry: retryWasScheduled,
     retryFindsCompletedR2ObjectWithoutCompletingTwice: crashRecoveryReusesCompletedR2Object,
     repeatedCompletionIsIdempotent: idempotent.status === 200 && completeCalls === 1,
