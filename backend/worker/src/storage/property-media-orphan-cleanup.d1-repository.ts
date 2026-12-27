@@ -19,7 +19,8 @@ function validText(value: string, max = 256): boolean {
 }
 function validTime(value: string): boolean { return Number.isFinite(Date.parse(value)); }
 function validCanonicalObjectKey(job: Pick<PropertyMediaOrphanCleanupJob, 'propertyId' | 'uploadIntentId' | 'mediaKind' | 'objectKey'>): boolean {
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(job.propertyId) ||
+  if ((job.mediaKind !== 'IMAGE' && job.mediaKind !== 'ORIGINAL_VIDEO') ||
+      !/^[A-Za-z0-9_-]{1,64}$/.test(job.propertyId) ||
       !/^[A-Za-z0-9_-]{16,64}$/.test(job.uploadIntentId)) return false;
   const folder = job.mediaKind === 'IMAGE' ? 'images' : 'original-videos';
   const extensions = job.mediaKind === 'IMAGE' ? 'jpg|png|webp' : 'mp4|mov|m4v';
