@@ -54,6 +54,36 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
     checks.completedSessionIsTerminal = (await repo.findOwned(completeId, 'owner-' + suffix))?.status === 'COMPLETED' &&
       !(await repo.markCompleted({ sessionId: completeId, workerId: claimed[0]?.leaseOwner ?? '', now: nowIso }));
 
+    const partSessionId = await create('parts');
+    checks.firstPartReceiptIsPersisted = await repo.recordPart({
+      sessionId: partSessionId, ownerId: 'owner-' + suffix, partNumber: 1,
+      etag: 'r2-etag-part-1', byteSize: 32 * 1024 * 1024, now: nowIso,
+    });
+    const partRows = await repo.listParts(partSessionId, 'owner-' + suffix);
+    checks.partReceiptsAreOrderedAndOwnerScoped = partRows.length === 1 &&
+      partRows[0].partNumber === 1 && partRows[0].etag === 'r2-etag-part-1' &&
+      partRows[0].byteSize === 32 * 1024 * 1024 &&
+      (await repo.listParts(partSessionId, 'different-owner')).length === 0;
+    checks.duplicatePartReceiptRejected = !(await repo.recordPart({
+      sessionId: partSessionId, ownerId: 'owner-' + suffix, partNumber: 1,
+      etag: 'forged-replay-etag', byteSize: 32 * 1024 * 1024, now: nowIso,
+    }));
+    checks.nonFinalPartMustMatchFixedPartSize = !(await repo.recordPart({
+      sessionId: partSessionId, ownerId: 'owner-' + suffix, partNumber: 2,
+      etag: 'short-nonfinal-part', byteSize: 1024, now: nowIso,
+    }));
+    checks.partNumberOutsideServerPlanRejected = !(await repo.recordPart({
+      sessionId: partSessionId, ownerId: 'owner-' + suffix, partNumber: 17,
+      etag: 'out-of-plan-part', byteSize: 1024, now: nowIso,
+    }));
+    checks.partReceiptCannotBeAddedAfterCompletionStarts = await repo.transition({
+      sessionId: partSessionId, ownerId: 'owner-' + suffix,
+      from: ['UPLOADING'], to: 'COMPLETING', now: nowIso,
+    }) && !(await repo.recordPart({
+      sessionId: partSessionId, ownerId: 'owner-' + suffix, partNumber: 2,
+      etag: 'late-part', byteSize: 32 * 1024 * 1024, now: nowIso,
+    }));
+
     const abortId = await create('abort');
     checks.ownerCanBeginAbort = await repo.transition({
       sessionId: abortId, ownerId: 'owner-' + suffix, from: ['UPLOADING'], to: 'ABORTING', now: nowIso,
