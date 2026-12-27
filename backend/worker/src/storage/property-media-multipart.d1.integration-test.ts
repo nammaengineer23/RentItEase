@@ -101,13 +101,16 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       (await repo.findOwned(staleFixture.id, ownerId))?.status === 'COMPLETING';
 
     stage = 'legacy multipart session tests';
+    stage = 'legacy create complete session';
     const completeId = await create('complete');
+    stage = 'legacy find owned session';
     const owned = await repo.findOwned(completeId, 'owner-' + suffix);
     checks.sessionPersistsAllServerControlledFields = owned?.r2UploadId === 'r2-' + completeId &&
       owned.objectKey.endsWith('/' + completeId + '.mp4') && owned.maxBytes === 500 * 1024 * 1024 &&
       owned.expectedBytes === 500 * 1024 * 1024 && owned.expectedPartCount === 16 && owned.status === 'UPLOADING';
     checks.sessionLookupIsOwnerScoped = await repo.findOwned(completeId, 'different-owner') === null;
     checks.sessionCanBeFoundByUploadIntent = (await repo.findByIntent('intent-' + completeId))?.id === completeId;
+    stage = 'legacy owner transition';
     checks.ownerScopedTransitionToCompleting = await repo.transition({
       sessionId: completeId, ownerId: 'owner-' + suffix, from: ['UPLOADING'], to: 'COMPLETING', now: nowIso,
     });
@@ -115,6 +118,7 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       sessionId: completeId, ownerId: 'different-owner', from: ['COMPLETING'], to: 'COMPLETED', now: nowIso,
     }));
 
+    stage = 'legacy competing session claims';
     const claims = await Promise.all([
       repo.claimDue({ workerId: 'multipart-worker-a', now: nowIso, leaseExpiresAt: lease, sessionId: completeId }),
       repo.claimDue({ workerId: 'multipart-worker-b', now: nowIso, leaseExpiresAt: lease, sessionId: completeId }),
@@ -123,12 +127,14 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
     checks.concurrentRecoveryClaimHasSingleWinner = claimed.length === 1 &&
       claimed[0]?.leaseOwner === 'multipart-worker-a' || claimed.length === 1 && claimed[0]?.leaseOwner === 'multipart-worker-b';
     checks.claimIncrementsAttemptCounter = claimed[0]?.attempts === 1;
+    stage = 'legacy mark completed';
     checks.currentLeaseCanComplete = await repo.markCompleted({
       sessionId: completeId, workerId: claimed[0]?.leaseOwner ?? '', now: nowIso,
     });
     checks.completedSessionIsTerminal = (await repo.findOwned(completeId, 'owner-' + suffix))?.status === 'COMPLETED' &&
       !(await repo.markCompleted({ sessionId: completeId, workerId: claimed[0]?.leaseOwner ?? '', now: nowIso }));
 
+    stage = 'legacy stale completion lease';
     const staleCompleteId = await create('stale-complete');
     await repo.transition({ sessionId: staleCompleteId, ownerId: 'owner-' + suffix, from: ['UPLOADING'], to: 'COMPLETING', now: nowIso });
     await repo.claimDue({ workerId: 'stale-complete-worker', now: nowIso, leaseExpiresAt: lease, sessionId: staleCompleteId });
@@ -138,6 +144,7 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       sessionId: staleCompleteId, workerId: 'stale-complete-worker', now: nowIso,
     }));
 
+    stage = 'legacy stale abort lease';
     const staleAbortId = await create('stale-abort');
     await repo.transition({ sessionId: staleAbortId, ownerId: 'owner-' + suffix, from: ['UPLOADING'], to: 'ABORTING', now: nowIso });
     await repo.claimDue({ workerId: 'stale-abort-worker', now: nowIso, leaseExpiresAt: lease, sessionId: staleAbortId });
@@ -147,6 +154,7 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       sessionId: staleAbortId, workerId: 'stale-abort-worker', now: nowIso,
     }));
 
+    stage = 'legacy stale retry lease';
     const staleRetryId = await create('stale-retry');
     await repo.transition({ sessionId: staleRetryId, ownerId: 'owner-' + suffix, from: ['UPLOADING'], to: 'COMPLETING', now: nowIso });
     await repo.claimDue({ workerId: 'stale-retry-worker', now: nowIso, leaseExpiresAt: lease, sessionId: staleRetryId });
@@ -157,6 +165,7 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       nextAttemptAt: future, errorCode: 'R2_COMPLETE_UNAVAILABLE',
     }));
 
+    stage = 'legacy part receipt tests';
     const partSessionId = await create('parts');
     checks.partNumberClaimIsOwnerScopedAndExclusive = await repo.claimPart({
       sessionId: partSessionId, ownerId: 'owner-' + suffix, partNumber: 1,
@@ -210,6 +219,7 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       etag: 'late-part', byteSize: 32 * 1024 * 1024, now: nowIso,
     }));
 
+    stage = 'legacy complete part set';
     const completeSetId = 'complete-set-' + suffix;
     await repo.create({
       id: completeSetId, uploadIntentId: 'intent-' + completeSetId, r2UploadId: 'r2-' + completeSetId,
@@ -229,6 +239,7 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
     await repo.recordPart({ sessionId: completeSetId, ownerId: 'owner-' + suffix, claimOwner: 'complete-set-part-2',
       partNumber: 2, etag: 'etag-2', byteSize: 1 * 1024 * 1024, now: nowIso });
     checks.completionAcceptsContiguousPartsWithExactTotal = await repo.hasCompletePartSet(completeSetId, 'owner-' + suffix);
+    stage = 'legacy abort state';
     const abortId = await create('abort');
     checks.ownerCanBeginAbort = await repo.transition({
       sessionId: abortId, ownerId: 'owner-' + suffix, from: ['UPLOADING'], to: 'ABORTING', now: nowIso,
@@ -244,6 +255,7 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       leaseExpiresAt: new Date(now.getTime() + 120_000).toISOString(), sessionId: abortId,
     }) === null;
 
+    stage = 'legacy retry state';
     const retryId = await create('retry');
     await repo.transition({
       sessionId: retryId, ownerId: 'owner-' + suffix, from: ['UPLOADING'], to: 'COMPLETING', now: nowIso,
@@ -275,6 +287,7 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       nextAttemptAt: future, errorCode: 'token=secret',
     }).then(() => false, () => true);
 
+    stage = 'legacy expiry recovery';
     const expiredId = await create('expired');
     await db.prepare('UPDATE "PropertyMediaMultipartSession" SET "expiresAt"=? WHERE "id"=?')
       .bind(new Date(now.getTime() - 1_000).toISOString(), expiredId).run();
