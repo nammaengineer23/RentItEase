@@ -487,8 +487,7 @@ silently rely on client-provided Content-Length, CORS, MIME type, or finalize
 HEAD checks as storage-side enforcement. The 10 MiB image and 500 MiB video /
 generated-reel limits remain registration checks only until this is resolved.
 
-. Finalization
-does enforce the size limit, which protects registration but does not prevent
+Finalization does enforce the size limit, which protects registration but does not prevent
 an oversized object from temporarily occupying R2. Consider a storage-enforced
 size constraint or a trusted upload proxy before enabling untrusted large
 uploads. Until cleanup and storage-side size enforcement are implemented and
