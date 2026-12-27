@@ -210,8 +210,8 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
       const result = await db.prepare(`UPDATE "PropertyMediaMultipartSession"
         SET "status"='COMPLETED',"completedAt"=?,"updatedAt"=?,"leaseOwner"=NULL,"leaseExpiresAt"=NULL,
             "nextAttemptAt"=NULL,"lastErrorCode"=NULL
-        WHERE "id"=? AND "status"='COMPLETING' AND "leaseOwner"=?`)
-        .bind(input.now, input.now, input.sessionId, input.workerId).run();
+        WHERE "id"=? AND "status"='COMPLETING' AND "leaseOwner"=? AND julianday("leaseExpiresAt")>julianday(?)`)
+        .bind(input.now, input.now, input.sessionId, input.workerId, input.now).run();
       return result.success && result.meta?.changes === 1;
     },
 
@@ -220,8 +220,8 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
       const result = await db.prepare(`UPDATE "PropertyMediaMultipartSession"
         SET "status"='ABORTED',"abortedAt"=?,"updatedAt"=?,"leaseOwner"=NULL,"leaseExpiresAt"=NULL,
             "nextAttemptAt"=NULL,"lastErrorCode"=NULL
-        WHERE "id"=? AND "status"='ABORTING' AND "leaseOwner"=?`)
-        .bind(input.now, input.now, input.sessionId, input.workerId).run();
+        WHERE "id"=? AND "status"='ABORTING' AND "leaseOwner"=? AND julianday("leaseExpiresAt")>julianday(?)`)
+        .bind(input.now, input.now, input.sessionId, input.workerId, input.now).run();
       return result.success && result.meta?.changes === 1;
     },
 
@@ -234,8 +234,9 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
       const result = await db.prepare(`UPDATE "PropertyMediaMultipartSession"
         SET "status"='FAILED',"nextAttemptAt"=?,"lastErrorCode"=?,"updatedAt"=?,
             "leaseOwner"=NULL,"leaseExpiresAt"=NULL
-        WHERE "id"=? AND "leaseOwner"=? AND "status" IN ('COMPLETING','ABORTING','FAILED')`)
-        .bind(input.nextAttemptAt, input.errorCode, input.now, input.sessionId, input.workerId).run();
+        WHERE "id"=? AND "leaseOwner"=? AND "status" IN ('COMPLETING','ABORTING','FAILED')
+          AND julianday("leaseExpiresAt")>julianday(?)`)
+        .bind(input.nextAttemptAt, input.errorCode, input.now, input.sessionId, input.workerId, input.now).run();
       return result.success && result.meta?.changes === 1;
     },
   };
