@@ -68,14 +68,15 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
       return results[1].meta?.changes ?? 0;
     },
 
-    async claimNext(input: { workerId: string; now: string; leaseExpiresAt: string }): Promise<PropertyMediaOrphanCleanupJob | null> {
+    async claimNext(input: { workerId: string; now: string; leaseExpiresAt: string; uploadIntentId?: string }): Promise<PropertyMediaOrphanCleanupJob | null> {
       if (!validText(input.workerId, 128) || !validTime(input.now) ||
           !validTime(input.leaseExpiresAt) || Date.parse(input.leaseExpiresAt) <= Date.parse(input.now)) return null;
       const candidate = await db.prepare(`SELECT "id" FROM "PropertyMediaOrphanCleanupJob"
-        WHERE ("status" IN ('PENDING','RETRY') AND julianday("availableAt")<=julianday(?))
-          OR ("status"='CLAIMED' AND julianday("leaseExpiresAt")<=julianday(?))
+        WHERE (("status" IN ('PENDING','RETRY') AND julianday("availableAt")<=julianday(?))
+          OR ("status"='CLAIMED' AND julianday("leaseExpiresAt")<=julianday(?)))
+          AND (? IS NULL OR "uploadIntentId"=?)
         ORDER BY julianday("availableAt") ASC, julianday("createdAt") ASC LIMIT 1`)
-        .bind(input.now, input.now).first<{ id: string }>();
+        .bind(input.now, input.now, input.uploadIntentId ?? null, input.uploadIntentId ?? null).first<{ id: string }>();
       if (!candidate?.id) return null;
       const claimed = await db.prepare(`UPDATE "PropertyMediaOrphanCleanupJob"
         SET "status"='CLAIMED', "leaseOwner"=?, "leaseExpiresAt"=?,
@@ -83,8 +84,8 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
         WHERE "id"=? AND (
           ("status" IN ('PENDING','RETRY') AND julianday("availableAt")<=julianday(?))
           OR ("status"='CLAIMED' AND julianday("leaseExpiresAt")<=julianday(?))
-        )`).bind(input.workerId, input.leaseExpiresAt, input.now,
-          candidate.id, input.now, input.now).run();
+        ) AND (? IS NULL OR "uploadIntentId"=?)`).bind(input.workerId, input.leaseExpiresAt, input.now,
+          candidate.id, input.now, input.now, input.uploadIntentId ?? null, input.uploadIntentId ?? null).run();
       if (!oneChange(claimed)) return null;
       return db.prepare(`SELECT "id","uploadIntentId","propertyId","ownerId","mediaKind",
           "objectKey","status","leaseOwner","leaseExpiresAt","attempts"
