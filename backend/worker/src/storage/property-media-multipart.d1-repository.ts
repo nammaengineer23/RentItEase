@@ -190,8 +190,8 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
         RETURNING "id"`)
         .bind(crypto.randomUUID(), input.sessionId, input.partNumber, input.etag, input.byteSize, input.now,
           input.partNumber, input.claimOwner, input.sessionId, input.ownerId, input.now, input.now,
-          input.partNumber, input.byteSize, input.partNumber, input.partNumber, input.byteSize,
-          input.byteSize, input.partNumber)
+          input.partNumber, input.byteSize, input.partNumber, input.byteSize, input.partNumber,
+          input.byteSize, input.byteSize, input.partNumber)
         .first<{ id: string }>();
       if (!result) return false;
       await this.releasePartClaim({ sessionId: input.sessionId, partNumber: input.partNumber, claimOwner: input.claimOwner });
