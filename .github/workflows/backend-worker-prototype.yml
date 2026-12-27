@@ -474,6 +474,14 @@ jobs:
           grep -q '"nonFinalPartMustMatchFixedPartSize":true' /tmp/property-media-multipart.json
           grep -q '"partNumberOutsideServerPlanRejected":true' /tmp/property-media-multipart.json
           grep -q '"partReceiptCannotBeAddedAfterCompletionStarts":true' /tmp/property-media-multipart.json
+          multipart_r2_status=$(curl --silent --show-error --output /tmp/property-media-multipart-r2.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/property-media-multipart-r2-test)
+          cat /tmp/property-media-multipart-r2.json
+          test "$multipart_r2_status" = "200"
+          grep -q '"status":"ok"' /tmp/property-media-multipart-r2.json
+          grep -q '"streamsPartToR2WithoutBufferingAndReturnsReceipt":true' /tmp/property-media-multipart-r2.json
+          grep -q '"rejectsMismatchedContentLengthBeforeR2Call":true' /tmp/property-media-multipart-r2.json
+          grep -q '"rejectsInvalidPartNumber":true' /tmp/property-media-multipart-r2.json
+          grep -q '"realR2Accessed":false' /tmp/property-media-multipart-r2.json
           grep -q '"r2Accessed":false' /tmp/property-media-multipart.json
           grep -q '"retryCannotBeClaimedBeforeBackoff":true' /tmp/property-media-orphan-cleanup.json
           grep -q '"retryCanResumeAfterBackoff":true' /tmp/property-media-orphan-cleanup.json
