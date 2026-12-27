@@ -22,6 +22,24 @@ Status: Prototype planning; no production runtime or database changes.
 8. Property photos and original property videos are intended for private R2 storage with short-lived signed access only after existing authorization checks. Do not migrate profile images or chat attachments by assumption.
 9. Social video rendering/publishing, filesystem/temp-file use, native binaries, and long-running jobs require separate runtime assessments. They are not part of the minimal Worker prototype.
 
+## Property-media multipart prototype status
+
+The Worker branch now contains an owner-authenticated multipart upload path for property images and original owner-uploaded videos:
+
+- `POST /properties/:id/media/multipart` creates the R2 multipart upload and persists its server-controlled upload intent/session in D1.
+- `POST /properties/:id/media/multipart/:sessionId/parts?partNumber=N` streams one fixed-size part through the Worker, uses an exclusive D1 part claim, and records the R2 ETag only after upload success.
+- `POST /properties/:id/media/multipart/:sessionId/complete` checks the exact contiguous receipt set, completes R2 with server-recorded ETags, verifies final object size/content type with HEAD, then atomically persists the media row, completes the upload intent, and marks the D1 session complete.
+
+Completion recovery is deliberately idempotent across the R2/D1 boundary. If R2 completion succeeds but the D1 batch fails or the Worker crashes, a later retry checks the canonical object key with R2 HEAD first and reuses the verified object rather than completing the multipart upload a second time. A retry state and lease are persisted in D1; only a current lease can commit completion. The media row, upload-intent status, and session status are committed in one D1 batch.
+
+Generic orphan cleanup remains IMAGE-only. Original videos are not eligible for generic deletion because their YouTube publication evidence and retention lifecycle must be preserved. Generated reels are also excluded. Original-video deletion needs a separate publication-aware lifecycle.
+
+Prototype boundaries:
+- The routes return unavailable until the private `R2_MEDIA_BUCKET` binding is configured in the Worker environment. No binding or deployment is performed by these commits.
+- Synthetic R2 tests use fake buckets and explicitly report `realR2Accessed: false`; they do not prove a live Cloudflare R2 integration.
+- Confirm the Cloudflare zone Maximum Upload Size before choosing a production part size. Do not assume a 32 MiB or other part will pass ingress limits.
+- No automatic scheduler or production cleanup execution is enabled by this prototype. No production R2 object is read, written, or deleted.
+
 ## Prototype acceptance gates
 
 - [ ] Worker starts in local Wrangler dev and in a separate staging Worker environment.
