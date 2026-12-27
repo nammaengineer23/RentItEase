@@ -45,7 +45,7 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
         SET "status"='EXPIRED'
         WHERE "id" IN (
           SELECT i."id" FROM "PropertyMediaUploadIntent" i
-          WHERE i."status"='PENDING' AND julianday(i."expiresAt")<=julianday(?)
+          WHERE i."status"='PENDING' AND i."mediaKind"='IMAGE' AND julianday(i."expiresAt")<=julianday(?)
             AND julianday(i."createdAt")<=julianday(?)
             AND NOT EXISTS (SELECT 1 FROM "PropertyImage" p WHERE p."objectKey"=i."objectKey")
             AND NOT EXISTS (SELECT 1 FROM "PropertyOriginalVideoAsset" v WHERE v."objectKey"=i."objectKey")
@@ -57,7 +57,7 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
         SELECT lower(hex(randomblob(16))), i."id", i."propertyId", i."ownerId", i."mediaKind",
           i."objectKey", 'PENDING', ?, ?
         FROM "PropertyMediaUploadIntent" i
-        WHERE i."status"='EXPIRED' AND julianday(i."expiresAt")<=julianday(?) AND julianday(i."createdAt")<=julianday(?)
+        WHERE i."status"='EXPIRED' AND i."mediaKind"='IMAGE' AND julianday(i."expiresAt")<=julianday(?) AND julianday(i."createdAt")<=julianday(?)
           AND NOT EXISTS (SELECT 1 FROM "PropertyImage" p WHERE p."objectKey"=i."objectKey")
           AND NOT EXISTS (SELECT 1 FROM "PropertyOriginalVideoAsset" v WHERE v."objectKey"=i."objectKey")
           AND NOT EXISTS (SELECT 1 FROM "PropertyMediaOrphanCleanupJob" j WHERE j."uploadIntentId"=i."id")
@@ -98,7 +98,7 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
 
     async isStillUnreferenced(input: { job: PropertyMediaOrphanCleanupJob; now: string }): Promise<boolean> {
       const job = input.job;
-      if (!validText(job.id) || !validText(job.uploadIntentId) || !validText(job.objectKey, 1024) ||
+      if (job.mediaKind !== 'IMAGE' || !validText(job.id) || !validText(job.uploadIntentId) || !validText(job.objectKey, 1024) ||
           !validText(job.leaseOwner, 128) || !validCanonicalObjectKey(job) || !validTime(job.leaseExpiresAt) ||
           !validTime(input.now) || Date.parse(job.leaseExpiresAt) <= Date.parse(input.now)) return false;
       const row = await db.prepare(`SELECT j."id"
