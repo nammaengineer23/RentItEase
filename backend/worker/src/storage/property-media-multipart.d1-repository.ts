@@ -244,10 +244,10 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
       const completedIntent = db.prepare(`UPDATE "PropertyMediaUploadIntent"
         SET "status"='COMPLETED',"completedAt"=?,"byteSize"=?
         WHERE "id"=? AND "propertyId"=? AND "ownerId"=? AND "objectKey"=? AND "contentType"=?
-          AND "mediaKind"=? AND "status"='PENDING' AND julianday("expiresAt")>julianday(?)`)
+          AND "mediaKind"=? AND "status"='PENDING'`)
         .bind(input.now, input.byteSize, input.session.uploadIntentId, input.session.propertyId,
           input.session.ownerId, input.session.objectKey, input.session.contentType,
-          input.session.mediaKind, input.now);
+          input.session.mediaKind);
       const asset = input.session.mediaKind === 'IMAGE'
         ? db.prepare(`INSERT INTO "PropertyImage"
             ("id","objectKey","isPrimary","displayOrder","propertyId","createdAt","section","contentType","byteSize")
