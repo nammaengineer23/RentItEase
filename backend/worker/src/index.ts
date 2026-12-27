@@ -27,6 +27,7 @@ import { createPropertyMediaFinalizeHandler } from './storage/property-media-fin
 import { createPropertyMediaMultipartInitiateHandler } from './storage/property-media-multipart-initiate-route';
 import { createPropertyMediaMultipartPartHandler } from './storage/property-media-multipart-part-route';
 import { createPropertyMediaMultipartCompleteHandler } from './storage/property-media-multipart-complete-route';
+import { createPropertyMediaMultipartAbortHandler } from './storage/property-media-multipart-abort-route';
 import { runPropertyMediaMultipartCompleteSyntheticTests } from './storage/property-media-multipart-complete-route.synthetic-test';
 import { createPropertyMediaMultipartD1Repository } from './storage/property-media-multipart.d1-repository';
 import type { PropertyMediaR2Bucket } from './storage/property-media-multipart-r2';
@@ -1598,6 +1599,23 @@ app.post('/properties/:id/media/multipart/:sessionId/complete',
       store: repository,
       bucket,
     })(context as never);
+  },
+);
+
+// Abort incomplete multipart uploads with an owner-scoped D1 lease and durable retry state.
+app.post('/properties/:id/media/multipart/:sessionId/abort',
+  createApplicationJwtMiddleware<WorkerEnv>({
+    resolveUser: async (userId, env) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+      try { return await resolveCanonicalApplicationUser(prisma, userId); }
+      finally { await prisma.$disconnect(); }
+    },
+  }),
+  async (context) => {
+    const bucket = context.env.R2_MEDIA_BUCKET;
+    if (!bucket) return context.json({ status: 'unavailable', message: 'Private R2 multipart storage is not configured.' }, 503);
+    const repository = createPropertyMediaMultipartD1Repository(context.env.DB as never);
+    return createPropertyMediaMultipartAbortHandler({ store: repository, bucket })(context as never);
   },
 );
 
