@@ -468,6 +468,12 @@ jobs:
           grep -q '"retryCanBeReclaimedAfterBackoff":true' /tmp/property-media-multipart.json
           grep -q '"expiredUploadSessionIsAvailableForRecovery":true' /tmp/property-media-multipart.json
           grep -q '"invalidPartLimitsRejectedBeforeD1Write":true' /tmp/property-media-multipart.json
+          grep -q '"firstPartReceiptIsPersisted":true' /tmp/property-media-multipart.json
+          grep -q '"partReceiptsAreOrderedAndOwnerScoped":true' /tmp/property-media-multipart.json
+          grep -q '"duplicatePartReceiptRejected":true' /tmp/property-media-multipart.json
+          grep -q '"nonFinalPartMustMatchFixedPartSize":true' /tmp/property-media-multipart.json
+          grep -q '"partNumberOutsideServerPlanRejected":true' /tmp/property-media-multipart.json
+          grep -q '"partReceiptCannotBeAddedAfterCompletionStarts":true' /tmp/property-media-multipart.json
           grep -q '"r2Accessed":false' /tmp/property-media-multipart.json
           grep -q '"retryCannotBeClaimedBeforeBackoff":true' /tmp/property-media-orphan-cleanup.json
           grep -q '"retryCanResumeAfterBackoff":true' /tmp/property-media-orphan-cleanup.json
