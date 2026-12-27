@@ -241,11 +241,11 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
           !['IMAGE', 'ORIGINAL_VIDEO'].includes(input.session.mediaKind)) return false;
       const bound = (label: string, sql: string, values: unknown[]) => {
         const placeholders = (sql.match(/\?/g) ?? []).length;
-        if (placeholders !== values.length) throw new Error(`Multipart ${label} binding mismatch: ${placeholders} placeholders, ${values.length} values`);
+        if (placeholders !== values.length) {
+          throw new Error(`Multipart ${label} binding mismatch: ${placeholders} placeholders, ${values.length} values`);
+        }
         return db.prepare(sql).bind(...values);
       };
-      const imageId = crypto.randomUUID();
-      const videoId = crypto.randomUUID();
       const activeLease = `EXISTS (SELECT 1 FROM "PropertyMediaMultipartSession" s
         WHERE s."id"=? AND s."status"='COMPLETING' AND s."leaseOwner"=?
           AND julianday(s."leaseExpiresAt")>julianday(?))`;
@@ -257,8 +257,8 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
               WHERE "id"=? AND "propertyId"=? AND "ownerId"=? AND "objectKey"=?
                 AND "mediaKind"='IMAGE' AND "contentType"=? AND "status"='PENDING')
               AND ${activeLease}
-              AND NOT EXISTS (SELECT 1 FROM "PropertyImage" WHERE "objectKey"=?)`)
-          , [imageId, input.session.objectKey, input.session.propertyId, input.now,
+              AND NOT EXISTS (SELECT 1 FROM "PropertyImage" WHERE "objectKey"=?)`,
+          [crypto.randomUUID(), input.session.objectKey, input.session.propertyId, input.now,
             input.contentType, input.byteSize, input.session.uploadIntentId, input.session.propertyId,
             input.session.ownerId, input.session.objectKey, input.contentType,
             input.session.id, input.workerId, input.now, input.session.objectKey])
@@ -269,8 +269,8 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
               WHERE "id"=? AND "propertyId"=? AND "ownerId"=? AND "objectKey"=?
                 AND "mediaKind"='ORIGINAL_VIDEO' AND "contentType"=? AND "status"='PENDING')
               AND ${activeLease}
-              AND NOT EXISTS (SELECT 1 FROM "PropertyOriginalVideoAsset" WHERE "uploadIntentId"=?)`)
-          , [videoId, input.session.propertyId, input.session.ownerId, input.session.uploadIntentId,
+              AND NOT EXISTS (SELECT 1 FROM "PropertyOriginalVideoAsset" WHERE "uploadIntentId"=?)`,
+          [crypto.randomUUID(), input.session.propertyId, input.session.ownerId, input.session.uploadIntentId,
             input.session.objectKey, input.contentType, input.byteSize, input.now, input.now,
             input.session.uploadIntentId, input.session.propertyId, input.session.ownerId,
             input.session.objectKey, input.contentType, input.session.id, input.workerId, input.now,
@@ -288,8 +288,8 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
         SET "status"='COMPLETED',"completedAt"=COALESCE("completedAt",?),"byteSize"=?
         WHERE "id"=? AND "propertyId"=? AND "ownerId"=? AND "objectKey"=?
           AND "mediaKind"=? AND "contentType"=? AND "status" IN ('PENDING','COMPLETED')
-          AND ${assetExists}`)
-        , [input.now, input.byteSize, input.session.uploadIntentId, input.session.propertyId,
+          AND ${assetExists}`,
+        [input.now, input.byteSize, input.session.uploadIntentId, input.session.propertyId,
           input.session.ownerId, input.session.objectKey, input.session.mediaKind, input.contentType,
           ...assetArgs]);
       const closeSession = bound('multipart session', `UPDATE "PropertyMediaMultipartSession"
@@ -299,12 +299,11 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
           AND julianday("leaseExpiresAt")>julianday(?)
           AND EXISTS (SELECT 1 FROM "PropertyMediaUploadIntent"
             WHERE "id"=? AND "status"='COMPLETED' AND "byteSize"=?)
-          AND ${assetExists}`)
-        , [input.now, input.now, input.session.id, input.workerId, input.now,
+          AND ${assetExists}`,
+        [input.now, input.now, input.session.id, input.workerId, input.now,
           input.session.uploadIntentId, input.byteSize, ...assetArgs]);
       const results = await db.batch([asset, completedIntent, closeSession]);
       if (results.length !== 3 || results.some((result) => !result.success)) return false;
-      // A previously inserted matching asset/intent is an allowed idempotent recovery state.
       return (results[2].meta?.changes ?? 0) === 1 &&
         (results[0].meta?.changes ?? 0) <= 1 && (results[1].meta?.changes ?? 0) <= 1;
     },
