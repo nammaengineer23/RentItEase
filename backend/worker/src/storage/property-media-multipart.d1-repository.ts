@@ -239,13 +239,18 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
       assertPositiveInteger(input.byteSize, 'byteSize');
       if (input.byteSize !== input.session.expectedBytes || input.contentType !== input.session.contentType ||
           !['IMAGE', 'ORIGINAL_VIDEO'].includes(input.session.mediaKind)) return false;
+      const bound = (label: string, sql: string, values: unknown[]) => {
+        const placeholders = (sql.match(/\?/g) ?? []).length;
+        if (placeholders !== values.length) throw new Error(`Multipart ${label} binding mismatch: ${placeholders} placeholders, ${values.length} values`);
+        return db.prepare(sql).bind(...values);
+      };
       const imageId = crypto.randomUUID();
       const videoId = crypto.randomUUID();
       const activeLease = `EXISTS (SELECT 1 FROM "PropertyMediaMultipartSession" s
         WHERE s."id"=? AND s."status"='COMPLETING' AND s."leaseOwner"=?
           AND julianday(s."leaseExpiresAt")>julianday(?))`;
       const asset = input.session.mediaKind === 'IMAGE'
-        ? db.prepare(`INSERT INTO "PropertyImage"
+        ? bound('image asset', `INSERT INTO "PropertyImage"
             ("id","objectKey","isPrimary","displayOrder","propertyId","createdAt","section","contentType","byteSize")
             SELECT ?,?,0,0,?,?, 'OTHER',?,?
             WHERE EXISTS (SELECT 1 FROM "PropertyMediaUploadIntent"
@@ -253,11 +258,11 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
                 AND "mediaKind"='IMAGE' AND "contentType"=? AND "status"='PENDING')
               AND ${activeLease}
               AND NOT EXISTS (SELECT 1 FROM "PropertyImage" WHERE "objectKey"=?)`)
-          .bind(imageId, input.session.objectKey, input.session.propertyId, input.now,
+          , [imageId, input.session.objectKey, input.session.propertyId, input.now,
             input.contentType, input.byteSize, input.session.uploadIntentId, input.session.propertyId,
             input.session.ownerId, input.session.objectKey, input.contentType,
-            input.session.id, input.workerId, input.now, input.session.objectKey)
-        : db.prepare(`INSERT INTO "PropertyOriginalVideoAsset"
+            input.session.id, input.workerId, input.now, input.session.objectKey])
+        : bound('original video asset', `INSERT INTO "PropertyOriginalVideoAsset"
             ("id","propertyId","ownerId","uploadIntentId","objectKey","contentType","byteSize","status","createdAt","updatedAt")
             SELECT ?,?,?,?,?,?,?,'AVAILABLE',?,?
             WHERE EXISTS (SELECT 1 FROM "PropertyMediaUploadIntent"
@@ -265,11 +270,11 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
                 AND "mediaKind"='ORIGINAL_VIDEO' AND "contentType"=? AND "status"='PENDING')
               AND ${activeLease}
               AND NOT EXISTS (SELECT 1 FROM "PropertyOriginalVideoAsset" WHERE "uploadIntentId"=?)`)
-          .bind(videoId, input.session.propertyId, input.session.ownerId, input.session.uploadIntentId,
+          , [videoId, input.session.propertyId, input.session.ownerId, input.session.uploadIntentId,
             input.session.objectKey, input.contentType, input.byteSize, input.now, input.now,
             input.session.uploadIntentId, input.session.propertyId, input.session.ownerId,
             input.session.objectKey, input.contentType, input.session.id, input.workerId, input.now,
-            input.session.uploadIntentId);
+            input.session.uploadIntentId]);
       const assetExists = input.session.mediaKind === 'IMAGE'
         ? `EXISTS (SELECT 1 FROM "PropertyImage" WHERE "objectKey"=? AND "propertyId"=?
             AND "contentType"=? AND "byteSize"=?)`
@@ -279,15 +284,15 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
         ? [input.session.objectKey, input.session.propertyId, input.contentType, input.byteSize]
         : [input.session.uploadIntentId, input.session.propertyId, input.session.ownerId,
             input.session.objectKey, input.contentType, input.byteSize];
-      const completedIntent = db.prepare(`UPDATE "PropertyMediaUploadIntent"
+      const completedIntent = bound('upload intent', `UPDATE "PropertyMediaUploadIntent"
         SET "status"='COMPLETED',"completedAt"=COALESCE("completedAt",?),"byteSize"=?
         WHERE "id"=? AND "propertyId"=? AND "ownerId"=? AND "objectKey"=?
           AND "mediaKind"=? AND "contentType"=? AND "status" IN ('PENDING','COMPLETED')
           AND ${assetExists}`)
-        .bind(input.now, input.byteSize, input.session.uploadIntentId, input.session.propertyId,
+        , [input.now, input.byteSize, input.session.uploadIntentId, input.session.propertyId,
           input.session.ownerId, input.session.objectKey, input.session.mediaKind, input.contentType,
-          ...assetArgs);
-      const closeSession = db.prepare(`UPDATE "PropertyMediaMultipartSession"
+          ...assetArgs]);
+      const closeSession = bound('multipart session', `UPDATE "PropertyMediaMultipartSession"
         SET "status"='COMPLETED',"completedAt"=?,"updatedAt"=?,"leaseOwner"=NULL,"leaseExpiresAt"=NULL,
             "nextAttemptAt"=NULL,"lastErrorCode"=NULL
         WHERE "id"=? AND "status"='COMPLETING' AND "leaseOwner"=?
@@ -295,8 +300,8 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
           AND EXISTS (SELECT 1 FROM "PropertyMediaUploadIntent"
             WHERE "id"=? AND "status"='COMPLETED' AND "byteSize"=?)
           AND ${assetExists}`)
-        .bind(input.now, input.now, input.session.id, input.workerId, input.now,
-          input.session.uploadIntentId, input.byteSize, ...assetArgs);
+        , [input.now, input.now, input.session.id, input.workerId, input.now,
+          input.session.uploadIntentId, input.byteSize, ...assetArgs]);
       const results = await db.batch([asset, completedIntent, closeSession]);
       if (results.length !== 3 || results.some((result) => !result.success)) return false;
       // A previously inserted matching asset/intent is an allowed idempotent recovery state.
