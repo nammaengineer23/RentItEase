@@ -524,3 +524,16 @@ lifecycle rule for incomplete multipart uploads is useful as a backstop, not
 a replacement for durable application cleanup. Verify the Cloudflare R2 S3
 API and current SDK behavior in the deployed Worker runtime before selecting
 this approach.
+
+#### Multipart through the Worker: per-part ingress, not one large request
+
+Cloudflare's Workers multipart guide explicitly supports objects larger than the Worker request-body limit by sending each part in a separate Worker request; each individual part remains subject to the zone's configured request-size limit. Therefore the earlier statement that a 500 MiB object cannot pass through a Worker on Free/Pro or Business applies to a single-request proxy, not to a multipart workflow.
+
+A viable design candidate is a Worker-mediated R2 binding flow:
+- Use fixed, server-defined part sizes below the confirmed zone Maximum Upload Size (for example, 32 MiB only after confirming that setting allows it); the final part may be smaller. R2 requires non-final multipart parts to meet its 5 MiB minimum.
+- The authenticated Worker creates the multipart upload against the exact canonical object key and persists the R2 upload ID, owner, property, media kind, content type, maximum total bytes, part size/count, expiry, and state in D1 before returning an upload session.
+- Each part request authenticates the same owner/admin, resolves the upload ID only from the D1 session (never accepts a caller-selected key), checks session state/expiry and the server-derived expected part number/length, and streams through a FixedLengthStream of that exact length into resumeMultipartUpload(...).uploadPart(...). Reject absent/invalid length metadata; do not buffer large parts in Worker memory or trust a client-reported total file size.
+- The completion endpoint accepts only a bounded part manifest. It validates unique, contiguous part numbers, expected ETags/part identities, and expected aggregate length against the server-side plan, then completes the R2 upload and HEAD-verifies the resulting object's exact size/content type before transitioning the D1 intent to COMPLETED. Completion must be idempotent/reconcilable across the R2-success/D1-failure boundary.
+- Abort is owner-scoped and idempotent. Expired sessions need durable D1 cleanup state plus an abort retry worker; R2's automatic seven-day abort of incomplete uploads is only a backstop.
+
+This architecture may preserve the 500 MiB video/reel maximum even where a single Worker request cannot carry 500 MiB. It is not implemented or enabled. Confirm the configured zone request limit and validate FixedLengthStream + R2 uploadPart behavior in the actual Wrangler compatibility/runtime version before relying on it. Test oversize/undersize streams, absent or forged length, out-of-order and duplicate parts, part replay, wrong owner, expired session, concurrent complete/abort, aggregate over-limit, Worker restart, and D1/R2 partial failure. Do not expose the R2 upload ID as sufficient authorization by itself.
