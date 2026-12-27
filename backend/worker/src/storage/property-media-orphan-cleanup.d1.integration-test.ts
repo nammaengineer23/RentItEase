@@ -197,6 +197,19 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
       leaseExpiresAt: new Date(now.getTime() + 60_000).toISOString(),
     }) === null;
 
+    // Original owner videos are intentionally excluded until a dedicated,
+    // publication-aware retention workflow can prove they are safe to remove.
+    const protectedVideoIntentId = `protected-video-intent-${suffix}`;
+    const protectedVideoKey = `properties/${propertyId}/original-videos/${protectedVideoIntentId}.mp4`;
+    await intent(protectedVideoIntentId, 'ORIGINAL_VIDEO', protectedVideoKey);
+    const protectedVideoEnqueueCount = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20 });
+    const protectedVideoIntent = await db.prepare('SELECT "status" FROM "PropertyMediaUploadIntent" WHERE "id"=?')
+      .bind(protectedVideoIntentId).first<{ status: string }>();
+    const protectedVideoJob = await db.prepare('SELECT "id" FROM "PropertyMediaOrphanCleanupJob" WHERE "uploadIntentId"=?')
+      .bind(protectedVideoIntentId).first<{ id: string }>();
+    checks.originalVideosAreExcludedFromExpiryCleanup = protectedVideoEnqueueCount === 0 &&
+      protectedVideoIntent?.status === 'PENDING' && protectedVideoJob === null;
+
     // Exercise the real executor against local D1 and a mocked R2 bucket only.
     const executorIntentId = `executor-intent-${suffix}`;
     const executorKey = `properties/${propertyId}/images/${executorIntentId}.webp`;
