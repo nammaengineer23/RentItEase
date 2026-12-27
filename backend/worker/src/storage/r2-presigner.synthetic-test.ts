@@ -1,4 +1,4 @@
-import { createR2PresignedGetUrl, createR2PresignedPutUrl } from './r2-presigner';
+import { createR2PresignedDeleteUrl, createR2PresignedGetUrl, createR2PresignedPutUrl } from './r2-presigner';
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -29,10 +29,17 @@ export async function runR2PresignerSyntheticTests(): Promise<void> {
   assert(put.headers['Content-Type'] === 'image/webp', 'PUT response must provide the signed content type');
   assert(parsedPut.searchParams.get('X-Amz-Expires') === '300', 'PUT URL must default to five-minute expiry');
 
+  const deleteUrl = await createR2PresignedDeleteUrl(config, key, { now });
+  const parsedDelete = new URL(deleteUrl);
+  assert(parsedDelete.protocol === 'https:', 'DELETE URL must use HTTPS');
+  assert(parsedDelete.pathname === '/' + config.bucket + '/' + key, 'DELETE URL must target exactly one private object');
+  assert(parsedDelete.searchParams.get('X-Amz-Expires') === '60', 'DELETE URL must default to one-minute expiry');
+  assert(parsedDelete.searchParams.get('X-Amz-Signature')?.length === 64, 'DELETE URL must include a SigV4 signature');
+
   const invalidCases: Array<() => Promise<unknown>> = [
     () => createR2PresignedPutUrl(config, 'properties/../private.webp', 'image/webp', { now }),
     () => createR2PresignedPutUrl(config, key, 'text/html', { now }),
-    () => createR2PresignedPutUrl(config, key, 'image/webp', { now, expiresInSeconds: 901 }),
+    () => createR2PresignedPutUrl(config, key, 'image/webp', { now, expiresInSeconds: 901 }),\n    () => createR2PresignedDeleteUrl(config, 'properties/../private.webp', { now }),\n    () => createR2PresignedDeleteUrl(config, key, { now, expiresInSeconds: 301 }),\n    () => createR2PresignedDeleteUrl({ ...config, endpoint: 'http://insecure.example' }, key, { now }),
     () => createR2PresignedGetUrl({ ...config, endpoint: 'http://insecure.example' }, key, { now }),
   ];
   for (const run of invalidCases) {
