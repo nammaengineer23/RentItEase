@@ -459,6 +459,9 @@ jobs:
           test "$multipart_status" = "200"
           grep -q '"status":"ok"' /tmp/property-media-multipart.json
           grep -q '"sessionPersistsAllServerControlledFields":true' /tmp/property-media-multipart.json
+          grep -q '"imageAssetIntentAndSessionCommitTogether":true' /tmp/property-media-multipart.json
+          grep -q '"originalVideoAssetIntentAndSessionCommitTogether":true' /tmp/property-media-multipart.json
+          grep -q '"expiredLeaseCannotPartiallyPersistAssetOrIntent":true' /tmp/property-media-multipart.json
           grep -q '"sessionLookupIsOwnerScoped":true' /tmp/property-media-multipart.json
           grep -q '"concurrentRecoveryClaimHasSingleWinner":true' /tmp/property-media-multipart.json
           grep -q '"currentLeaseCanComplete":true' /tmp/property-media-multipart.json
