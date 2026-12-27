@@ -23,6 +23,7 @@ export async function runOnePropertyMediaOrphanCleanup(input: {
   db: PropertyMediaOrphanCleanupDatabase;
   bucket: PropertyMediaOrphanCleanupBucket;
   workerId: string;
+  uploadIntentId?: string;
   now: Date;
   leaseDurationMs?: number;
   retryBaseDelayMs?: number;
@@ -46,7 +47,7 @@ export async function runOnePropertyMediaOrphanCleanup(input: {
   const repo = createPropertyMediaOrphanCleanupD1Repository(input.db);
   const nowIso = now.toISOString();
   const leaseExpiresAt = new Date(now.getTime() + leaseDurationMs).toISOString();
-  const job = await repo.claimNext({ workerId: input.workerId, now: nowIso, leaseExpiresAt });
+  const job = await repo.claimNext({ workerId: input.workerId, now: nowIso, leaseExpiresAt, uploadIntentId: input.uploadIntentId });
   if (!job) return { status: 'no_job' };
 
   // Revalidate exact identity, canonical key, reference absence and live lease
