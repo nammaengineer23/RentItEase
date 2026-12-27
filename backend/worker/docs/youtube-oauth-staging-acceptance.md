@@ -408,33 +408,33 @@ content type recorded in the intent. Generated-reel finalization additionally
 requires active owner consent and an administrator/trusted renderer caller.
 Original-video and generated-reel object prefixes remain separate.
 
-**Known cleanup gap:** a presigned PUT can create an R2 object that finalization
-later rejects (for example, an oversized object or a content-type mismatch).
-An upload may also expire after its object was uploaded but before finalization.
-The current route contracts reject these cases but do not delete the object.
-A D1-only cleanup foundation is now present but is **not enabled**:
-migration 0036 adds a durable orphan-cleanup job table, and the repository
-atomically expires eligible pending intents and enqueues jobs. Claims use
-leases with retry/backoff and exact lease-expiry fencing; eligibility is
-rechecked against the intent snapshot and registered image/original-video
-references. Jobs intentionally survive property deletion so a property
-cascade cannot erase the only cleanup record. Migration 0037 also adds a
-DELETE trigger for a still-pending upload intent removed by a property cascade;
-its cleanup job is not claimable until the presigned PUT expiry plus a ten-minute
-grace period. The D1 eligibility check permits a missing intent only when the
-associated property has also been deleted, while still checking the exact
-persisted job metadata and absence of registered media references. Isolated
-local-D1 integration tests cover finalize/cleanup ordering, registered-media
-protection, idempotent enqueue, competing claims, lease recovery, stale-worker
-fencing, retry/backoff, and property deletion before and after intent expiry.
+**Implemented but not enabled:** migration 0036 adds a durable orphan-cleanup
+job table; the D1 repository atomically expires eligible pending IMAGE intents
+and enqueues jobs. Migration 0037 preserves pending IMAGE intents as delayed
+cleanup jobs when a property deletion cascades. Claims use leases with
+retry/backoff and exact lease-expiry fencing. The executor rechecks the exact
+job/intent identity and registered references immediately before calling its
+injected bucket delete method; R2 deletion failures are durably retried. The
+executor is not connected to a WorkerEnv R2 binding, route, or scheduled
+handler. Its local D1 integration tests use a mocked bucket only; they do not
+contact Cloudflare R2.
 
-**Remaining gap:** this foundation is not connected to a scheduled worker and
-does not call R2 delete. No object is automatically deleted. It does not yet
-prove the full R2 delete/restart saga or storage-side upload-size enforcement.
-Such objects can continue to consume private bucket storage until manually
-reconciled.
+**Original-video safety boundary:** automatic orphan cleanup is deliberately
+IMAGE-only. Expiry enqueue, the property-cascade trigger, and the executor all
+exclude ORIGINAL_VIDEO jobs. Original uploaded videos may carry YouTube
+publication metadata, and property cascades can remove asset rows; they must
+not be swept by this generic orphan cleanup. A separate publication-aware
+retention workflow is required. Generated reels are also excluded.
 
-Before implementing cleanup, verify the deployed R2 lifecycle and D1 intent
+**Remaining gap:** no object is automatically deleted because the executor is
+not wired to a real R2 binding or scheduled worker. The crash-boundary test
+for R2 delete success followed by D1 completion failure is being added and
+must pass Worker Runtime CI before this saga is considered validated. The
+presigned PUT still lacks storage-side size enforcement; finalization size
+checks protect registration but do not prevent oversized objects temporarily
+occupying R2.
+
+Before enabling cleanup, verify the deployed R2 lifecycle and D1 intent
 schema. The cleanup design must satisfy all of the following:
 
 - [ ] Persist an explicit cleanup state/intent in D1 before attempting R2
