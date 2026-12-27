@@ -39,7 +39,8 @@ export async function runR2PresignerSyntheticTests(): Promise<void> {
   const invalidCases: Array<() => Promise<unknown>> = [
     () => createR2PresignedPutUrl(config, 'properties/../private.webp', 'image/webp', { now }),
     () => createR2PresignedPutUrl(config, key, 'text/html', { now }),
-    () => createR2PresignedPutUrl(config, key, 'image/webp', { now, expiresInSeconds: 901 }),\n    () => createR2PresignedDeleteUrl(config, 'properties/../private.webp', { now }),\n    () => createR2PresignedDeleteUrl(config, key, { now, expiresInSeconds: 301 }),\n    () => createR2PresignedDeleteUrl({ ...config, endpoint: 'http://insecure.example' }, key, { now }),
+    () => createR2PresignedPutUrl(config, key, 'image/webp', { now, expiresInSeconds: 901 }),
+    () => createR2PresignedDeleteUrl(config, 'properties/../private.webp', { now }),\n    () => createR2PresignedDeleteUrl(config, key, { now, expiresInSeconds: 301 }),\n    () => createR2PresignedDeleteUrl({ ...config, endpoint: 'http://insecure.example' }, key, { now }),
     () => createR2PresignedGetUrl({ ...config, endpoint: 'http://insecure.example' }, key, { now }),
   ];
   for (const run of invalidCases) {
