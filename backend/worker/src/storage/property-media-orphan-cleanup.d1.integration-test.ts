@@ -40,11 +40,11 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     const retryIntentId = `retry-intent-${suffix}`;
     const finalizeWinsIntentId = `finalize-wins-intent-${suffix}`;
     const registeredPendingIntentId = `registered-pending-intent-${suffix}`;
-    const registeredKey = `properties/${propertyId}/images/registered-${suffix}.webp`;
-    await intent(cleanupIntentId, 'IMAGE', `properties/${propertyId}/images/orphan-${suffix}.webp`);
-    await intent(retryIntentId, 'ORIGINAL_VIDEO', `properties/${propertyId}/original-videos/orphan-${suffix}.mp4`, new Date(now.getTime() + 5 * 60_000).toISOString());
+    const registeredKey = `properties/${propertyId}/images/${finalizeWinsIntentId}.webp`;
+    await intent(cleanupIntentId, 'IMAGE', `properties/${propertyId}/images/${cleanupIntentId}.webp`);
+    await intent(retryIntentId, 'ORIGINAL_VIDEO', `properties/${propertyId}/original-videos/${retryIntentId}.mp4`, new Date(now.getTime() + 5 * 60_000).toISOString());
     await intent(finalizeWinsIntentId, 'IMAGE', registeredKey, new Date(now.getTime() + 5 * 60_000).toISOString());
-    const alreadyRegisteredKey = `properties/${propertyId}/images/already-registered-${suffix}.webp`;
+    const alreadyRegisteredKey = `properties/${propertyId}/images/${registeredPendingIntentId}.webp`;
     await intent(registeredPendingIntentId, 'IMAGE', alreadyRegisteredKey);
 
     // Model the same atomic finalization outcome as the production D1 batch.
@@ -141,7 +141,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     // must not erase the no-FK cleanup job or strand the private R2 object.
     const deletedPropertyId = `media-cleanup-deleted-property-${suffix}`;
     const deletedIntentId = `media-cleanup-deleted-intent-${suffix}`;
-    const deletedObjectKey = `properties/${deletedPropertyId}/images/deleted-property-${suffix}.webp`;
+    const deletedObjectKey = `properties/${deletedPropertyId}/images/${deletedIntentId}.webp`;
     await db.prepare(`INSERT INTO "Property"
       ("id","title","description","pricePaise","transactionType","address","city","state","country","pincode",
        "bedrooms","bathrooms","area","propertyType","furnishing","securityDepositPaise","ownerId","updatedAt")
@@ -171,7 +171,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     // a durable job but delay it until expiry plus the grace window.
     const earlyDeletedPropertyId = `media-cleanup-early-delete-property-${suffix}`;
     const earlyDeletedIntentId = `media-cleanup-early-delete-intent-${suffix}`;
-    const earlyDeletedKey = `properties/${earlyDeletedPropertyId}/images/pending-delete-${suffix}.webp`;
+    const earlyDeletedKey = `properties/${earlyDeletedPropertyId}/images/${earlyDeletedIntentId}.webp`;
     const stillValidExpiry = new Date(now.getTime() + 5 * 60_000).toISOString();
     await db.prepare(`INSERT INTO "Property"
       ("id","title","description","pricePaise","transactionType","address","city","state","country","pincode",
