@@ -43,7 +43,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     const registeredPendingIntentId = `registered-pending-intent-${suffix}`;
     const registeredKey = `properties/${propertyId}/images/${finalizeWinsIntentId}.webp`;
     await intent(cleanupIntentId, 'IMAGE', `properties/${propertyId}/images/${cleanupIntentId}.webp`);
-    await intent(retryIntentId, 'ORIGINAL_VIDEO', `properties/${propertyId}/original-videos/${retryIntentId}.mp4`, new Date(now.getTime() + 5 * 60_000).toISOString());
+    await intent(retryIntentId, 'IMAGE', `properties/${propertyId}/images/${retryIntentId}.webp`, new Date(now.getTime() + 5 * 60_000).toISOString());
     await intent(finalizeWinsIntentId, 'IMAGE', registeredKey, new Date(now.getTime() + 5 * 60_000).toISOString());
     const alreadyRegisteredKey = `properties/${propertyId}/images/${registeredPendingIntentId}.webp`;
     await intent(registeredPendingIntentId, 'IMAGE', alreadyRegisteredKey);
