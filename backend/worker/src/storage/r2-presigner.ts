@@ -229,3 +229,78 @@ export async function createR2PresignedPutUrl(
     headers: { 'Content-Type': contentType },
   };
 }
+
+
+/**
+ * Creates a short-lived S3-compatible DELETE URL for one private R2 object.
+ * Callers must hold a live cleanup lease and revalidate that the object is
+ * unreferenced immediately before using this URL.
+ */
+export async function createR2PresignedDeleteUrl(
+  config: R2PresignConfig,
+  objectKey: string,
+  options: R2PresignOptions = {},
+): Promise<string> {
+  const expiresInSeconds = options.expiresInSeconds ?? 60;
+  const now = options.now ?? new Date();
+
+  assertObjectKey(objectKey);
+  if (!Number.isInteger(expiresInSeconds) || expiresInSeconds < 1 || expiresInSeconds > 300) {
+    throw new Error('R2 delete URL expiry must be between 1 and 300 seconds');
+  }
+  if (!config.accessKeyId || !config.secretAccessKey || !config.bucket) {
+    throw new Error('R2 signing credentials and bucket are required');
+  }
+
+  const endpoint = new URL(config.endpoint);
+  if (
+    endpoint.protocol !== 'https:' || endpoint.username || endpoint.password ||
+    endpoint.search || endpoint.hash ||
+    (endpoint.pathname !== '/' && endpoint.pathname !== '')
+  ) {
+    throw new Error('R2 S3 endpoint must be an HTTPS origin');
+  }
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(config.bucket)) {
+    throw new Error('Invalid R2 bucket name');
+  }
+
+  const parts = toAmzDate(now);
+  const region = 'auto';
+  const service = 's3';
+  const scope = parts.date + '/' + region + '/' + service + '/aws4_request';
+  const host = endpoint.host;
+  const canonicalUri = '/' + awsEncode(config.bucket) + '/' +
+    objectKey.split('/').map(awsEncode).join('/');
+  const query = canonicalQuery([
+    ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
+    ['X-Amz-Credential', config.accessKeyId + '/' + scope],
+    ['X-Amz-Date', parts.timestamp],
+    ['X-Amz-Expires', String(expiresInSeconds)],
+    ['X-Amz-SignedHeaders', 'host'],
+  ]);
+  const canonicalRequest = [
+    'DELETE',
+    canonicalUri,
+    query,
+    'host:' + host + '\\n',
+    'host',
+    'UNSIGNED-PAYLOAD',
+  ].join('\\n');
+  const stringToSign = [
+    'AWS4-HMAC-SHA256',
+    parts.timestamp,
+    scope,
+    await sha256Hex(canonicalRequest),
+  ].join('\\n');
+
+  const dateKey = await hmac(encoder.encode('AWS4' + config.secretAccessKey), parts.date);
+  const regionKey = await hmac(dateKey, region);
+  const serviceKey = await hmac(regionKey, service);
+  const signingKey = await hmac(serviceKey, 'aws4_request');
+  const signatureBytes = new Uint8Array(await hmac(signingKey, stringToSign));
+  const signature = Array.from(signatureBytes, (byte) =>
+    byte.toString(16).padStart(2, '0')
+  ).join('');
+
+  return endpoint.origin + canonicalUri + '?' + query + '&X-Amz-Signature=' + signature;
+}
