@@ -30,6 +30,10 @@ export function createPropertyMediaMultipartPartHandler(input: {
     if (!/^[A-Za-z0-9_-]{16,64}$/.test(sessionId)) throw new ApiError('not_found', 'Upload session not found.');
     const session = await input.store.findOwned(sessionId, user.id);
     if (!session) throw new ApiError('not_found', 'Upload session not found.');
+    const propertyId = context.req.param('id');
+    if (propertyId && propertyId !== session.propertyId) {
+      throw new ApiError('not_found', 'Upload session not found.');
+    }
     const now = (input.now ?? (() => new Date()))();
     if (session.status !== 'UPLOADING' || Date.parse(session.expiresAt) <= now.getTime()) {
       throw new ApiError('conflict', 'Upload session is no longer accepting parts.');
