@@ -914,7 +914,21 @@ model PropertyMediaMultipartSession {
 
   @@index([status, expiresAt])
   @@index([status, nextAttemptAt])
+  parts              PropertyMediaMultipartPart[]
   @@index([ownerId, status])
+}
+
+model PropertyMediaMultipartPart {
+  id         String   @id
+  sessionId  String
+  partNumber Int
+  etag       String
+  byteSize   Int
+  createdAt  DateTime @default(now())
+  session    PropertyMediaMultipartSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, partNumber])
+  @@index([sessionId, partNumber])
 }
 
 // Encrypted YouTube OAuth refresh-token envelopes; plaintext tokens and key material never enter D1.
