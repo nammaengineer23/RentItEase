@@ -110,13 +110,19 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       sessionId: partSessionId, ownerId: 'owner-' + suffix, partNumber: 2,
       etag: 'short-nonfinal-part', byteSize: 1024, now: nowIso,
     }));
-    checks.finalPartMustMatchDeclaredRemainder = !(await repo.claimPart({
+    const finalPartClaimed = await repo.claimPart({
       sessionId: partSessionId, ownerId: 'owner-' + suffix, partNumber: 16,
       claimOwner: 'final-part-worker-' + suffix, now: nowIso, leaseExpiresAt: lease,
-    })) === false || !(await repo.recordPart({
+    });
+    checks.finalPartMustMatchDeclaredRemainder = finalPartClaimed &&
+      !(await repo.recordPart({
+        sessionId: partSessionId, ownerId: 'owner-' + suffix, claimOwner: 'final-part-worker-' + suffix,
+        partNumber: 16, etag: 'short-final-part', byteSize: 19 * 1024 * 1024, now: nowIso,
+      }));
+    checks.validFinalPartMatchesDeclaredRemainder = await repo.recordPart({
       sessionId: partSessionId, ownerId: 'owner-' + suffix, claimOwner: 'final-part-worker-' + suffix,
-      partNumber: 16, etag: 'short-final-part', byteSize: 19 * 1024 * 1024, now: nowIso,
-    }));
+      partNumber: 16, etag: 'valid-final-part', byteSize: 20 * 1024 * 1024, now: nowIso,
+    });
     checks.partNumberOutsideServerPlanRejected = !(await repo.recordPart({
       sessionId: partSessionId, ownerId: 'owner-' + suffix, partNumber: 17,
       etag: 'out-of-plan-part', byteSize: 1024, now: nowIso,
