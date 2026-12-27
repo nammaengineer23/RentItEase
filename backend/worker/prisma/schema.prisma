@@ -912,6 +912,7 @@ model PropertyMediaMultipartSession {
   leaseOwner         String?
   leaseExpiresAt     DateTime?
   lastErrorCode      String?
+  recoveryAction     String?
 
   @@index([status, expiresAt])
   @@index([status, nextAttemptAt])
