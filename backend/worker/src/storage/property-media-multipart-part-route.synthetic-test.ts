@@ -17,7 +17,7 @@ export async function runPropertyMediaMultipartPartRouteSyntheticTests(): Promis
     expectedBytes: 6 * 1024 * 1024, expectedPartCount: 2, status: 'UPLOADING',
     expiresAt: '2026-12-27T12:05:00.000Z', createdAt: now.toISOString(),
     updatedAt: now.toISOString(), completedAt: null, abortedAt: null, attempts: 0,
-    nextAttemptAt: null, leaseOwner: null, leaseExpiresAt: null, lastErrorCode: null,
+    nextAttemptAt: null, leaseOwner: null, leaseExpiresAt: null, lastErrorCode: null, recoveryAction: null,
   };
   const claims = new Set<string>();
   const receipts: Array<{ partNumber: number; etag: string; byteSize: number }> = [];
