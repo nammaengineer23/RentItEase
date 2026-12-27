@@ -37,7 +37,7 @@ function oneChange(result: D1Result): boolean {
  */
 export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOrphanCleanupDatabase) {
   return {
-    async enqueueExpired(input: { now: string; graceCutoff: string; limit?: number }): Promise<number> {
+    async enqueueExpired(input: { now: string; graceCutoff: string; limit?: number; ownerId?: string }): Promise<number> {
       if (!validTime(input.now) || !validTime(input.graceCutoff) ||
           Date.parse(input.graceCutoff) > Date.parse(input.now)) return 0;
       const limit = Number.isInteger(input.limit) ? Math.min(100, Math.max(1, input.limit!)) : 25;
@@ -50,8 +50,9 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
             AND NOT EXISTS (SELECT 1 FROM "PropertyImage" p WHERE p."objectKey"=i."objectKey")
             AND NOT EXISTS (SELECT 1 FROM "PropertyOriginalVideoAsset" v WHERE v."objectKey"=i."objectKey")
             AND NOT EXISTS (SELECT 1 FROM "PropertyMediaOrphanCleanupJob" j WHERE j."uploadIntentId"=i."id")
+          AND (? IS NULL OR i."ownerId"=?)
           ORDER BY i."expiresAt" ASC LIMIT ?
-        ) AND "status"='PENDING'`).bind(input.now, input.graceCutoff, limit);
+        ) AND "status"='PENDING'`).bind(input.now, input.graceCutoff, input.ownerId ?? null, input.ownerId ?? null, limit);
       const enqueue = db.prepare(`INSERT OR IGNORE INTO "PropertyMediaOrphanCleanupJob"
         ("id","uploadIntentId","propertyId","ownerId","mediaKind","objectKey","status","availableAt","updatedAt")
         SELECT lower(hex(randomblob(16))), i."id", i."propertyId", i."ownerId", i."mediaKind",
@@ -61,7 +62,8 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
           AND NOT EXISTS (SELECT 1 FROM "PropertyImage" p WHERE p."objectKey"=i."objectKey")
           AND NOT EXISTS (SELECT 1 FROM "PropertyOriginalVideoAsset" v WHERE v."objectKey"=i."objectKey")
           AND NOT EXISTS (SELECT 1 FROM "PropertyMediaOrphanCleanupJob" j WHERE j."uploadIntentId"=i."id")
-        ORDER BY i."expiresAt" ASC LIMIT ?`).bind(input.now, input.now, input.now, input.graceCutoff, limit);
+        AND (? IS NULL OR i."ownerId"=?)
+          ORDER BY i."expiresAt" ASC LIMIT ?`).bind(input.now, input.now, input.now, input.graceCutoff, input.ownerId ?? null, input.ownerId ?? null, limit);
       const results = await db.batch([expire, enqueue]);
       if (results.length !== 2 || results.some((result) => result.success !== true)) {
         throw new Error('Could not atomically enqueue expired property-media uploads.');
