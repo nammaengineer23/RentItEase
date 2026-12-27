@@ -21,7 +21,7 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       propertyId: 'property-' + suffix, ownerId: 'owner-' + suffix,
       mediaKind: 'ORIGINAL_VIDEO', objectKey: 'properties/property-' + suffix + '/original-videos/' + id + '.mp4',
       contentType: 'video/mp4', partSize: 32 * 1024 * 1024, maxBytes: 500 * 1024 * 1024,
-      expectedPartCount: 16, expiresAt: future, now: nowIso,
+      expectedBytes: 500 * 1024 * 1024, expectedPartCount: 16, expiresAt: future, now: nowIso,
     });
     return id;
   };
@@ -30,7 +30,7 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
     const owned = await repo.findOwned(completeId, 'owner-' + suffix);
     checks.sessionPersistsAllServerControlledFields = owned?.r2UploadId === 'r2-' + completeId &&
       owned.objectKey.endsWith('/' + completeId + '.mp4') && owned.maxBytes === 500 * 1024 * 1024 &&
-      owned.expectedPartCount === 16 && owned.status === 'UPLOADING';
+      owned.expectedBytes === 500 * 1024 * 1024 && owned.expectedPartCount === 16 && owned.status === 'UPLOADING';
     checks.sessionLookupIsOwnerScoped = await repo.findOwned(completeId, 'different-owner') === null;
     checks.sessionCanBeFoundByUploadIntent = (await repo.findByIntent('intent-' + completeId))?.id === completeId;
     checks.ownerScopedTransitionToCompleting = await repo.transition({
@@ -110,6 +110,13 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       sessionId: partSessionId, ownerId: 'owner-' + suffix, partNumber: 2,
       etag: 'short-nonfinal-part', byteSize: 1024, now: nowIso,
     }));
+    checks.finalPartMustMatchDeclaredRemainder = !(await repo.claimPart({
+      sessionId: partSessionId, ownerId: 'owner-' + suffix, partNumber: 16,
+      claimOwner: 'final-part-worker-' + suffix, now: nowIso, leaseExpiresAt: lease,
+    })) === false || !(await repo.recordPart({
+      sessionId: partSessionId, ownerId: 'owner-' + suffix, claimOwner: 'final-part-worker-' + suffix,
+      partNumber: 16, etag: 'short-final-part', byteSize: 19 * 1024 * 1024, now: nowIso,
+    }));
     checks.partNumberOutsideServerPlanRejected = !(await repo.recordPart({
       sessionId: partSessionId, ownerId: 'owner-' + suffix, partNumber: 17,
       etag: 'out-of-plan-part', byteSize: 1024, now: nowIso,
@@ -180,7 +187,7 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       id: 'invalid-' + suffix, uploadIntentId: 'invalid-intent-' + suffix, r2UploadId: 'invalid-r2-' + suffix,
       propertyId: 'property-' + suffix, ownerId: 'owner-' + suffix, mediaKind: 'ORIGINAL_VIDEO',
       objectKey: 'properties/property-' + suffix + '/original-videos/invalid.mp4',
-      contentType: 'video/mp4', partSize: 1024, maxBytes: 500 * 1024 * 1024,
+      contentType: 'video/mp4', partSize: 1024, maxBytes: 500 * 1024 * 1024, expectedBytes: 5 * 1024 * 1024,
       expectedPartCount: 1, expiresAt: future, now: nowIso,
     }).then(() => false, () => true);
     return checks;
