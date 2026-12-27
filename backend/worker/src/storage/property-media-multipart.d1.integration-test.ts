@@ -14,6 +14,7 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
   const lease = new Date(now.getTime() + 60_000).toISOString();
   const repo = createPropertyMediaMultipartD1Repository(db);
   const checks: Record<string, boolean> = {};
+  let stage = 'fixture setup';
   const ownerId = 'multipart-owner-' + suffix;
   const propertyId = 'multipart-property-' + suffix;
   const create = async (name: string) => {
@@ -61,7 +62,9 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       return { id, workerId: 'commit-worker-' + label, session: claim, objectKey, contentType };
     };
 
+    stage = 'create image completion fixture';
     const completeImage = await createCompletionFixture('IMAGE', 'image');
+    stage = 'commit image completion';
     checks.imageAssetIntentAndSessionCommitTogether = await repo.commitCompleted({
       session: completeImage.session, workerId: completeImage.workerId, now: nowIso,
       byteSize: 1024, contentType: completeImage.contentType,
@@ -70,7 +73,9 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       (await db.prepare('SELECT "status" FROM "PropertyMediaUploadIntent" WHERE "id"=?').bind(completeImage.session.uploadIntentId).first<{status:string}>())?.status === 'COMPLETED' &&
       (await repo.findOwned(completeImage.id, ownerId))?.status === 'COMPLETED';
 
+    stage = 'create original-video completion fixture';
     const completeVideo = await createCompletionFixture('ORIGINAL_VIDEO', 'video');
+    stage = 'commit original-video completion';
     checks.originalVideoAssetIntentAndSessionCommitTogether = await repo.commitCompleted({
       session: completeVideo.session, workerId: completeVideo.workerId, now: nowIso,
       byteSize: 1024, contentType: completeVideo.contentType,
@@ -81,9 +86,11 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
         .bind(completeVideo.session.uploadIntentId).first<{status:string}>())?.status === 'COMPLETED' &&
       (await repo.findOwned(completeVideo.id, ownerId))?.status === 'COMPLETED';
 
+    stage = 'create expired-lease fixture';
     const staleFixture = await createCompletionFixture('IMAGE', 'stale');
     await db.prepare('UPDATE "PropertyMediaMultipartSession" SET "leaseExpiresAt"=? WHERE "id"=?')
       .bind(new Date(now.getTime() - 1_000).toISOString(), staleFixture.id).run();
+    stage = 'reject expired-lease completion';
     checks.expiredLeaseCannotPartiallyPersistAssetOrIntent = !(await repo.commitCompleted({
       session: staleFixture.session, workerId: staleFixture.workerId, now: nowIso,
       byteSize: 1024, contentType: staleFixture.contentType,
@@ -93,6 +100,7 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
         .bind(staleFixture.session.uploadIntentId).first<{status:string}>())?.status === 'PENDING' &&
       (await repo.findOwned(staleFixture.id, ownerId))?.status === 'COMPLETING';
 
+    stage = 'legacy multipart session tests';
     const completeId = await create('complete');
     const owned = await repo.findOwned(completeId, 'owner-' + suffix);
     checks.sessionPersistsAllServerControlledFields = owned?.r2UploadId === 'r2-' + completeId &&
@@ -283,6 +291,8 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       expectedPartCount: 1, expiresAt: future, now: nowIso,
     }).then(() => false, () => true);
     return checks;
+  } catch (error) {
+    throw new Error(`Multipart D1 integration stage failed (${stage}): ${error instanceof Error ? error.message : String(error)}`);
   } finally {
     await db.prepare('DELETE FROM "PropertyMediaMultipartSession" WHERE "id" LIKE ?')
       .bind('%-' + suffix).run();
