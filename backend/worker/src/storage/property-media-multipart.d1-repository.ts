@@ -1,0 +1,154 @@
+export interface PropertyMediaMultipartD1Statement {
+  bind(...values: unknown[]): PropertyMediaMultipartD1Statement;
+  first<T>(): Promise<T | null>;
+  run(): Promise<{ success: boolean; meta?: { changes?: number } }>;
+}
+export interface PropertyMediaMultipartD1Database {
+  prepare(sql: string): PropertyMediaMultipartD1Statement;
+}
+
+export type PropertyMediaMultipartStatus =
+  | 'UPLOADING' | 'COMPLETING' | 'COMPLETED' | 'ABORTING' | 'ABORTED' | 'EXPIRED' | 'FAILED';
+
+export interface PropertyMediaMultipartSession {
+  id: string;
+  uploadIntentId: string;
+  r2UploadId: string;
+  propertyId: string;
+  ownerId: string;
+  mediaKind: 'IMAGE' | 'ORIGINAL_VIDEO' | 'GENERATED_REEL';
+  objectKey: string;
+  contentType: string;
+  partSize: number;
+  maxBytes: number;
+  expectedPartCount: number;
+  status: PropertyMediaMultipartStatus;
+  expiresAt: string;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+  abortedAt: string | null;
+  attempts: number;
+  nextAttemptAt: string | null;
+  leaseOwner: string | null;
+  leaseExpiresAt: string | null;
+  lastErrorCode: string | null;
+}
+
+const SESSION_COLUMNS = '"id","uploadIntentId","r2UploadId","propertyId","ownerId","mediaKind","objectKey","contentType","partSize","maxBytes","expectedPartCount","status","expiresAt","createdAt","updatedAt","completedAt","abortedAt","attempts","nextAttemptAt","leaseOwner","leaseExpiresAt","lastErrorCode"';
+
+function assertIso(value: string, field: string): void {
+  if (!Number.isFinite(Date.parse(value))) throw new Error(`Invalid multipart session ${field}`);
+}
+function assertPositiveInteger(value: number, field: string): void {
+  if (!Number.isSafeInteger(value) || value <= 0) throw new Error(`Invalid multipart session ${field}`);
+}
+
+export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultipartD1Database) {
+  return {
+    async create(input: {
+      id: string; uploadIntentId: string; r2UploadId: string; propertyId: string; ownerId: string;
+      mediaKind: PropertyMediaMultipartSession['mediaKind']; objectKey: string; contentType: string;
+      partSize: number; maxBytes: number; expectedPartCount: number; expiresAt: string; now: string;
+    }): Promise<void> {
+      if (!input.id || !input.uploadIntentId || !input.r2UploadId || !input.propertyId ||
+          !input.ownerId || !input.objectKey || !input.contentType) throw new Error('Invalid multipart session identity');
+      if (!['IMAGE', 'ORIGINAL_VIDEO', 'GENERATED_REEL'].includes(input.mediaKind)) throw new Error('Invalid multipart media kind');
+      assertPositiveInteger(input.partSize, 'partSize');
+      assertPositiveInteger(input.maxBytes, 'maxBytes');
+      assertPositiveInteger(input.expectedPartCount, 'expectedPartCount');
+      if (input.partSize < 5 * 1024 * 1024 || input.maxBytes > 500 * 1024 * 1024 ||
+          input.expectedPartCount > 10_000) throw new Error('Multipart session exceeds supported limits');
+      assertIso(input.expiresAt, 'expiresAt');
+      assertIso(input.now, 'now');
+      const result = await db.prepare(`INSERT INTO "PropertyMediaMultipartSession"
+        ("id","uploadIntentId","r2UploadId","propertyId","ownerId","mediaKind","objectKey","contentType",
+         "partSize","maxBytes","expectedPartCount","status","expiresAt","createdAt","updatedAt")
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,'UPLOADING',?,?,?)`)
+        .bind(input.id, input.uploadIntentId, input.r2UploadId, input.propertyId, input.ownerId,
+          input.mediaKind, input.objectKey, input.contentType, input.partSize, input.maxBytes,
+          input.expectedPartCount, input.expiresAt, input.now, input.now).run();
+      if (!result.success || result.meta?.changes !== 1) throw new Error('Multipart session was not persisted');
+    },
+
+    findOwned(sessionId: string, ownerId: string): Promise<PropertyMediaMultipartSession | null> {
+      return db.prepare(`SELECT ${SESSION_COLUMNS} FROM "PropertyMediaMultipartSession" WHERE "id"=? AND "ownerId"=?`)
+        .bind(sessionId, ownerId).first<PropertyMediaMultipartSession>();
+    },
+
+    findByIntent(uploadIntentId: string): Promise<PropertyMediaMultipartSession | null> {
+      return db.prepare(`SELECT ${SESSION_COLUMNS} FROM "PropertyMediaMultipartSession" WHERE "uploadIntentId"=?`)
+        .bind(uploadIntentId).first<PropertyMediaMultipartSession>();
+    },
+
+    /** Atomically claims one due session for completion/abort recovery. */
+    async claimDue(input: { workerId: string; now: string; leaseExpiresAt: string; sessionId?: string }): Promise<PropertyMediaMultipartSession | null> {
+      if (!input.workerId) throw new Error('Multipart recovery worker ID is required');
+      assertIso(input.now, 'now');
+      assertIso(input.leaseExpiresAt, 'leaseExpiresAt');
+      const result = await db.prepare(`UPDATE "PropertyMediaMultipartSession"
+        SET "leaseOwner"=?, "leaseExpiresAt"=?, "attempts"="attempts"+1, "updatedAt"=?
+        WHERE "id"=(SELECT "id" FROM "PropertyMediaMultipartSession"
+          WHERE ("status" IN ('COMPLETING','ABORTING','FAILED') OR
+            ("status"='UPLOADING' AND julianday("expiresAt")<=julianday(?)))
+            AND ("nextAttemptAt" IS NULL OR julianday("nextAttemptAt")<=julianday(?))
+            AND ("leaseExpiresAt" IS NULL OR julianday("leaseExpiresAt")<=julianday(?))
+            AND (? IS NULL OR "id"=?)
+          ORDER BY COALESCE("nextAttemptAt","expiresAt"),"createdAt" LIMIT 1)
+        AND ("leaseExpiresAt" IS NULL OR julianday("leaseExpiresAt")<=julianday(?))
+        RETURNING ${SESSION_COLUMNS}`)
+        .bind(input.workerId, input.leaseExpiresAt, input.now, input.now, input.now, input.now,
+          input.sessionId ?? null, input.sessionId ?? null, input.now)
+        .first<PropertyMediaMultipartSession>();
+      return result;
+    },
+
+    async transition(input: {
+      sessionId: string; ownerId: string; from: PropertyMediaMultipartStatus[];
+      to: PropertyMediaMultipartStatus; now: string;
+    }): Promise<boolean> {
+      if (!input.from.length) throw new Error('Multipart transition requires source states');
+      assertIso(input.now, 'now');
+      const placeholders = input.from.map(() => '?').join(',');
+      const result = await db.prepare(`UPDATE "PropertyMediaMultipartSession"
+        SET "status"=?, "updatedAt"=?, "leaseOwner"=NULL, "leaseExpiresAt"=NULL
+        WHERE "id"=? AND "ownerId"=? AND "status" IN (${placeholders})`)
+        .bind(input.to, input.now, input.sessionId, input.ownerId, ...input.from).run();
+      return result.success && result.meta?.changes === 1;
+    },
+
+    async markCompleted(input: { sessionId: string; workerId: string; now: string }): Promise<boolean> {
+      assertIso(input.now, 'now');
+      const result = await db.prepare(`UPDATE "PropertyMediaMultipartSession"
+        SET "status"='COMPLETED',"completedAt"=?,"updatedAt"=?,"leaseOwner"=NULL,"leaseExpiresAt"=NULL,
+            "nextAttemptAt"=NULL,"lastErrorCode"=NULL
+        WHERE "id"=? AND "status"='COMPLETING' AND "leaseOwner"=?`)
+        .bind(input.now, input.now, input.sessionId, input.workerId).run();
+      return result.success && result.meta?.changes === 1;
+    },
+
+    async markAborted(input: { sessionId: string; workerId: string; now: string }): Promise<boolean> {
+      assertIso(input.now, 'now');
+      const result = await db.prepare(`UPDATE "PropertyMediaMultipartSession"
+        SET "status"='ABORTED',"abortedAt"=?,"updatedAt"=?,"leaseOwner"=NULL,"leaseExpiresAt"=NULL,
+            "nextAttemptAt"=NULL,"lastErrorCode"=NULL
+        WHERE "id"=? AND "status"='ABORTING' AND "leaseOwner"=?`)
+        .bind(input.now, input.now, input.sessionId, input.workerId).run();
+      return result.success && result.meta?.changes === 1;
+    },
+
+    async scheduleRetry(input: {
+      sessionId: string; workerId: string; now: string; nextAttemptAt: string; errorCode: string;
+    }): Promise<boolean> {
+      assertIso(input.now, 'now');
+      assertIso(input.nextAttemptAt, 'nextAttemptAt');
+      if (!/^[A-Z0-9_]{1,64}$/.test(input.errorCode)) throw new Error('Invalid multipart recovery error code');
+      const result = await db.prepare(`UPDATE "PropertyMediaMultipartSession"
+        SET "status"='FAILED',"nextAttemptAt"=?,"lastErrorCode"=?,"updatedAt"=?,
+            "leaseOwner"=NULL,"leaseExpiresAt"=NULL
+        WHERE "id"=? AND "leaseOwner"=? AND "status" IN ('COMPLETING','ABORTING','FAILED')`)
+        .bind(input.nextAttemptAt, input.errorCode, input.now, input.sessionId, input.workerId).run();
+      return result.success && result.meta?.changes === 1;
+    },
+  };
+}
