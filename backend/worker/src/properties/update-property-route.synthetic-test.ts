@@ -19,5 +19,7 @@ export async function runUpdatePropertySyntheticTests():Promise<Record<string,bo
  existing.lifecycleStatus='ARCHIVED';captured=null;
  const archived=await request({title:'Try to restore'});
  const archivedEditRejected=archived.status===409&&captured===null;
- return {ownerReset,ownershipEnforced,ownerCannotPublish,unknownFieldsRejected,adminPreservesApproval,amenitiesReplaced,archivedEditRejected};
+ role='ADMIN';principal='admin-1';const archivedAdminEdit=await request({title:'Admin bypass'});
+ const archivedAdminEditRejected=archivedAdminEdit.status===409&&captured===null;
+ return {ownerReset,ownershipEnforced,ownerCannotPublish,unknownFieldsRejected,adminPreservesApproval,amenitiesReplaced,archivedEditRejected,archivedAdminEditRejected};
 }
