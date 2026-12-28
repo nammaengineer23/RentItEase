@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { apiErrorHandler } from '../http/api-error';
 import { createUpdatePropertyHandler } from './update-property-route';
-const existing={id:'p1',ownerId:'owner-1',transactionType:'RENT',price:25000,askingPrice:null,leaseTermMonths:null,leaseRenewalTerms:null,landArea:null,landAreaUnit:null,isVerified:true};
+const existing={id:'p1',ownerId:'owner-1',lifecycleStatus:'PUBLISHED',transactionType:'RENT',price:25000,askingPrice:null,leaseTermMonths:null,leaseRenewalTerms:null,landArea:null,landAreaUnit:null,isVerified:true};
 export async function runUpdatePropertySyntheticTests():Promise<Record<string,boolean>>{
  let role='OWNER',principal='owner-1',captured:Record<string,unknown>|null=null;
  const app=new Hono<{Variables:{applicationUser:{id:string;role:string}}}>();app.onError(apiErrorHandler);
@@ -16,5 +16,8 @@ export async function runUpdatePropertySyntheticTests():Promise<Record<string,bo
  const invalid=await request({unexpected:true});const unknownFieldsRejected=invalid.status===400;
  role='ADMIN';principal='admin-1';const admin=await request({title:'Admin edit'});const adminPreservesApproval=admin.status===200&&!('isVerified'in(captured??{}))&&!('lifecycleStatus'in(captured??{}));
  const amenities=await request({amenityIds:['wifi','parking']});const amenitiesReplaced=amenities.status===200&&Array.isArray((captured?.amenities as {create?:unknown[]})?.create);
- return {ownerReset,ownershipEnforced,ownerCannotPublish,unknownFieldsRejected,adminPreservesApproval,amenitiesReplaced};
+ existing.lifecycleStatus='ARCHIVED';captured=null;
+ const archived=await request({title:'Try to restore'});
+ const archivedEditRejected=archived.status===409&&captured===null;
+ return {ownerReset,ownershipEnforced,ownerCannotPublish,unknownFieldsRejected,adminPreservesApproval,amenitiesReplaced,archivedEditRejected};
 }
