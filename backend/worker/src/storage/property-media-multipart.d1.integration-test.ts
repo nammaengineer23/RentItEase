@@ -181,6 +181,12 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
     });
     checks.completionRetryClaimRetainsAction = completionRetryClaim?.recoveryAction === 'COMPLETE';
 
+    const preparedCompletion = completionRetryClaim && await repo.prepareClaimedRecovery({
+      sessionId: completeRetryId, workerId: 'complete-retry-reclaimer', now: nowIso,
+    });
+    checks.claimedCompletionRetryPromotesToCompleting = preparedCompletion?.status === 'COMPLETING' &&
+      preparedCompletion.recoveryAction === null;
+
     const abortRetryId = await create('abort-retry');
     await repo.transition({ sessionId: abortRetryId, ownerId: 'owner-' + suffix, from: ['UPLOADING'], to: 'ABORTING', now: nowIso });
     await repo.claimDue({ workerId: 'abort-retry-worker', now: nowIso, leaseExpiresAt: lease, sessionId: abortRetryId });
@@ -189,6 +195,17 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       nextAttemptAt: future, errorCode: 'R2_ABORT_UNAVAILABLE',
     }) && (await db.prepare('SELECT "recoveryAction" FROM "PropertyMediaMultipartSession" WHERE "id"=?')
       .bind(abortRetryId).first<{ recoveryAction: string | null }>())?.recoveryAction === 'ABORT';
+
+    await db.prepare('UPDATE "PropertyMediaMultipartSession" SET "nextAttemptAt"=? WHERE "id"=?')
+      .bind(nowIso, abortRetryId).run();
+    const abortRetryClaim = await repo.claimDue({
+      workerId: 'abort-retry-reclaimer', now: nowIso, leaseExpiresAt: lease, sessionId: abortRetryId,
+    });
+    const preparedAbort = abortRetryClaim && await repo.prepareClaimedRecovery({
+      sessionId: abortRetryId, workerId: 'abort-retry-reclaimer', now: nowIso,
+    });
+    checks.claimedAbortRetryPromotesToAborting = preparedAbort?.status === 'ABORTING' &&
+      preparedAbort.recoveryAction === null;
 
     stage = 'legacy part receipt tests';
     const partSessionId = await create('parts');
@@ -321,6 +338,23 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       leaseExpiresAt: lease, sessionId: expiredId,
     });
     checks.expiredUploadSessionIsAvailableForRecovery = expiredClaim?.id === expiredId;
+    const preparedExpired = expiredClaim && await repo.prepareClaimedRecovery({
+      sessionId: expiredId, workerId: 'multipart-expiry-worker', now: nowIso,
+    });
+    checks.expiredUploadIsPromotedToAbort = preparedExpired?.status === 'ABORTING' &&
+      preparedExpired.recoveryAction === 'ABORT';
+
+    const activePartLeaseId = await create('active-part-lease');
+    await repo.claimPart({
+      sessionId: activePartLeaseId, ownerId: 'owner-' + suffix, partNumber: 1,
+      claimOwner: 'still-uploading-part', now: nowIso, leaseExpiresAt: future,
+    });
+    await db.prepare('UPDATE "PropertyMediaMultipartSession" SET "expiresAt"=? WHERE "id"=?')
+      .bind(new Date(now.getTime() - 1_000).toISOString(), activePartLeaseId).run();
+    checks.expiredSessionWaitsForActivePartLease = await repo.claimDue({
+      workerId: 'multipart-expiry-waiter', now: nowIso,
+      leaseExpiresAt: lease, sessionId: activePartLeaseId,
+    }) === null;
     checks.invalidPartLimitsRejectedBeforeD1Write = await repo.create({
       id: 'invalid-' + suffix, uploadIntentId: 'invalid-intent-' + suffix, r2UploadId: 'invalid-r2-' + suffix,
       propertyId: 'property-' + suffix, ownerId: 'owner-' + suffix, mediaKind: 'ORIGINAL_VIDEO',
