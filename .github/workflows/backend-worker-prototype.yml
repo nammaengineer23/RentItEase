@@ -507,6 +507,18 @@ jobs:
           grep -q '"repeatedCompletionIsIdempotent":true' /tmp/property-media-multipart-complete-route.json
           grep -q '"finalR2SizeAndContentTypeVerified":true' /tmp/property-media-multipart-complete-route.json
           grep -q '"realR2Accessed":false' /tmp/property-media-multipart-complete-route.json
+          r2_readiness_status=$(curl --silent --show-error --output /tmp/property-media-r2-readiness.json --write-out '%{http_code}' http://127.0.0.1:8787/db/property-media-r2-readiness-test)
+          cat /tmp/property-media-r2-readiness.json
+          test "$r2_readiness_status" = "200"
+          grep -q '"status":"ok"' /tmp/property-media-r2-readiness.json
+          grep -q '"completePrivateMediaConfigIsReady":true' /tmp/property-media-r2-readiness.json
+          grep -q '"missingBindingFailsClosed":true' /tmp/property-media-r2-readiness.json
+          grep -q '"nonHttpsEndpointFailsClosed":true' /tmp/property-media-r2-readiness.json
+          grep -q '"missingSigningCredentialsFailsClosed":true' /tmp/property-media-r2-readiness.json
+          grep -q '"recoveryRequiresExplicitOptIn":true' /tmp/property-media-r2-readiness.json
+          grep -q '"readinessContainsNoCredentialValues":true' /tmp/property-media-r2-readiness.json
+          grep -q '"credentialsExposed":false' /tmp/property-media-r2-readiness.json
+          grep -q '"realR2Accessed":false' /tmp/property-media-r2-readiness.json
           multipart_recovery_status=$(curl --silent --show-error --output /tmp/property-media-multipart-recovery.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/property-media-multipart-recovery-test)
           cat /tmp/property-media-multipart-recovery.json
           test "$multipart_recovery_status" = "200"
