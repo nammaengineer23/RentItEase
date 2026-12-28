@@ -2091,7 +2091,7 @@ app.delete('/properties/:id',
     try {
       return await createDeletePropertyHandler({
         findProperty: (id) => prisma.property.findUnique({ where: { id }, select: { id: true, ownerId: true } }),
-        deleteProperty: async (id) => { await prisma.property.delete({ where: { id } }); },
+        archiveProperty: async (id) => { await prisma.property.update({ where: { id }, data: { lifecycleStatus: 'ARCHIVED', isAvailable: false } }); },
       })(context);
     } finally { await prisma.$disconnect(); }
   },
