@@ -10,7 +10,7 @@ type ExistingProperty = {
 };
 export interface UpdatePropertyStore {
   findProperty(id: string): Promise<ExistingProperty | null>;
-  updateProperty(input: { id: string; data: Record<string, unknown> }): Promise<unknown>;
+  updateProperty(input: { id: string; data: Record<string, unknown> }): Promise<unknown | null>;
 }
 const allowed = new Set([
   'title','description','price','transactionType','askingPrice','priceNegotiable','leaseTermMonths','leaseRenewalTerms',
@@ -88,6 +88,7 @@ export function createUpdatePropertyHandler(store:UpdatePropertyStore){
   const body=await context.req.json().catch(()=>null);
   const data=validatePatch(body,property,isAdmin);
   const updated=await store.updateProperty({id,data});
+  if(updated===null)throw new ApiError('conflict','Property was archived before the update could be saved.');
   return context.json({success:true,message:'Property updated successfully.',property:updated});
  };
 }
