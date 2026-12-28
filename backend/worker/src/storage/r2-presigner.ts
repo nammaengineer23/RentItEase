@@ -291,7 +291,7 @@ export async function createR2PresignedDeleteUrl(
     parts.timestamp,
     scope,
     await sha256Hex(canonicalRequest),
-  ].join('\\n');
+  ].join('\n');
 
   const dateKey = await hmac(encoder.encode('AWS4' + config.secretAccessKey), parts.date);
   const regionKey = await hmac(dateKey, region);
