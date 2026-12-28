@@ -9,8 +9,8 @@ export async function runDeletePropertySyntheticTests():Promise<Record<string,bo
   archiveProperty:async()=>{archived++;},
  }));
  const own=await app.request('/properties/p1',{method:'DELETE'});const ownerCanDelete=own.status===200&&archived===1;
- role='USER';principal='intruder';const denied=await app.request('/properties/p1',{method:'DELETE'});const otherOwnerDenied=denied.status===403&&deleted===1;
+ role='USER';principal='intruder';const denied=await app.request('/properties/p1',{method:'DELETE'});const otherOwnerDenied=denied.status===403&&archived===1;
  role='ADMIN';principal='admin-1';const admin=await app.request('/properties/p1',{method:'DELETE'});const adminCanDelete=admin.status===200&&archived===2;
- const missing=await app.request('/properties/missing',{method:'DELETE'});const missingRejected=missing.status===404&&deleted===2;
+ const missing=await app.request('/properties/missing',{method:'DELETE'});const missingRejected=missing.status===404&&archived===2;
  return {ownerCanDelete,otherOwnerDenied,adminCanDelete,missingRejected};
 }
