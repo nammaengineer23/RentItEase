@@ -191,3 +191,64 @@ The manifest must preserve source identifiers and publication evidence without c
 Do not implement until product/legal approves record-level retention and anonymization; product chooses Firebase disable/revoke and cancellation/reactivation semantics; media owner approves original-video and generated-reel retention; D1 schema inventory is reconciled with current media/social tables and foreign keys; and recent-auth/API authorization requirements are agreed.
 
 After approval, implement separately: D1 schema and repository tests; request transaction and refresh-race tests; Firebase outbox with fake provider; retention classification; media manifest capture; then a separately gated exact-key executor. No production enablement is implied by merging these steps.
+
+
+## Isolated local D1 runtime migration verification (2026-12-28)
+
+The Worker Prototype GitHub Actions job applied the complete source-controlled migration sequence to Wrangler's **local** D1 database and inspected the resulting SQLite catalog. This is runtime evidence, not just a static SQL-file review.
+
+- Source migration files discovered: **44**.
+- Rows recorded in local `d1_migrations`: **44**, with exact filename-set equality against the source directory.
+- Actual SQLite catalog: **51 tables**, **53 foreign-key constraints**, and **92 indexes** (including SQLite primary-key/unique autoindexes).
+- `PRAGMA foreign_key_check`: **0 violations**.
+- The 51-table total includes the intentionally retained synthetic compatibility/probe tables and `d1_migrations`; it is not a count of only production-domain tables.
+- The inspector emits the actual table columns, foreign-key targets/actions, index names/uniqueness/origin/partial status, and table DDL. It reads schema metadata only; no application rows are read.
+- Scope was Wrangler local D1 only. No remote D1 binding, production database, Firebase, or R2 operation was used.
+
+### Runtime-confirmed account and media relationships
+
+Selected results from `PRAGMA foreign_key_list`:
+
+| Child table.column | Parent | ON DELETE |
+|---|---|---|
+| `Property.ownerId` | `User.id` | CASCADE |
+| `RefreshToken.userId` | `User.id` | CASCADE |
+| `NotificationOutbox.userId` | `User.id` | CASCADE |
+| `PropertyGeneratedReel.ownerId` | `User.id` | CASCADE |
+| `PropertyGeneratedReel.propertyId` | `Property.id` | CASCADE |
+| `PropertyGeneratedReelUploadIntent.ownerId` | `User.id` | CASCADE |
+| `PropertyOriginalVideoAsset.propertyId` | `Property.id` | CASCADE |
+| `PropertyOriginalVideoAsset.uploadIntentId` | `PropertyMediaUploadIntent.id` | CASCADE |
+| `YoutubePublicationAttempt.ownerId` | `User.id` | CASCADE |
+| `YoutubePublicationAttempt.assetId` | `PropertyGeneratedReel.id` | CASCADE |
+| `YouTubeOAuthAuditEvent.ownerId` | `User.id` | CASCADE |
+| `YouTubeOAuthAuditEvent.credentialId` | `YouTubeOAuthCredential.id` | SET NULL |
+| `AdminAuditLog.adminId` | `User.id` | SET NULL |
+| `PropertyReelRenderJob.outputGeneratedReelId` | `PropertyGeneratedReel.id` | SET NULL |
+| `PropertyReelRenderJob.sourceVideoAssetId` | `PropertyOriginalVideoAsset.id` | CASCADE |
+
+Important corrections/confirmation from the actual catalog:
+
+- `PropertyOriginalVideoAsset.ownerId` is not a direct User FK; the asset is nevertheless deleted through its Property and upload-intent relationships.
+- `PropertyMediaUploadIntent.ownerId` is not a direct User FK; its Property FK cascades.
+- `PropertyGeneratedReelUploadIntent.ownerId` **is** a User FK with CASCADE.
+- `PropertyReelRenderJob` has four real D1 foreign keys, including owner/property and source/output links; the earlier schema-only note that its Worker model lacked declared relations must not be mistaken for absence of SQL constraints.
+- `PropertyMediaMultipartSession` and `PropertyMediaOrphanCleanupJob` have zero foreign keys, as intended, so recovery/cleanup records survive account/property cascades. Multipart parts and part claims each have a CASCADE FK to their multipart session.
+
+### Index and catalog observations
+
+The local catalog contains 92 indexes across all 51 tables. Relevant examples include:
+- `User`: five indexes (primary-key autoindex plus four unique/ordinary indexes).
+- `Property`: eight indexes, including owner/createdAt and public visibility/location query indexes.
+- `PropertyMediaMultipartSession`: seven indexes, including owner/status, status/nextAttemptAt, and status/expiry.
+- `PropertyMediaOrphanCleanupJob`: five indexes, including status/lease expiry and status/availableAt.
+- `YouTubeOAuthAuditEvent`: owner/createdAt and credential/createdAt indexes.
+- `YoutubePublicationAttempt`: owner/status index plus primary and unique autoindexes.
+
+The complete per-table column, FK, index, and DDL inventory is emitted in the successful CI job log by `scripts/inspect-local-full-d1-catalog.mjs`. The focused runtime report above is intentionally summarized here rather than copying the entire catalog into this design document.
+
+### Verification limitations and migration-design consequence
+
+This establishes that the **current checked-in migration sequence applies successfully to an isolated local D1 instance and produces a referentially consistent catalog**. It does not prove that any remote/staging D1 database has these migrations applied, nor does it validate data migration from PostgreSQL or application-level parity.
+
+No account-deletion migration should be authored yet. Runtime evidence strengthens the reason to avoid hard deletion: User and Property cascades can erase OAuth audit history, generated reels and publication attempts; existing cleanup records are not a general account media manifest or Firebase identity outbox. The next design step remains to obtain explicit retention/legal policy and define the account-deletion request, durable Firebase disable/revoke outbox, retention holds, and owner-independent media manifest before choosing new tables or FK actions.
