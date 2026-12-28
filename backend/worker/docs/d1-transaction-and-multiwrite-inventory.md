@@ -556,3 +556,22 @@ The isolated Worker now has a pure SigV4 GET presigner (HTTPS endpoint, `propert
 ### Firebase identity verification boundary
 
 The new Worker verifier checks the cryptographic Firebase ID token and core claims, but does not establish RentItEase account authorization. Application middleware still needs to resolve the verified uid to the canonical User and enforce active/deleted account policy. Property access must independently check owner/admin status or public verified-and-available visibility before issuing any R2 URL. Never infer ownership from token email, request body, or an object key. Revocation checking, rate limiting, and Firebase project ID configuration are preconditions before production route exposure.
+
+
+## 23. Property archive vs edit: concurrency gate
+
+The Worker property update route rejects an already-archived property and the route contract includes a conflict response when its store reports that a guarded write affected no row. This sequential check is not, by itself, a concurrency guarantee.
+
+A proposed Prisma `updateMany` guard was not retained: the property update payload supports nested `amenities` replacement (`deleteMany` + `create`), and Prisma `updateMany` cannot execute nested relation writes. Replacing the existing `update` with `updateMany` would therefore break legitimate amenity edits.
+
+**Current status:** the production adapter still uses Prisma `property.update` to preserve nested amenity behavior. The archive/edit TOCTOU race remains open; the synthetic `archiveRaceRejected` case only proves route handling when a store returns `null`, not that the current Prisma adapter performs a guarded write.
+
+Before closing this issue, implement and test a single atomic D1 operation that:
+1. Applies the scalar property patch only when the row is not ARCHIVED.
+2. Replaces PropertyAmenity rows in the same atomic unit when `amenityIds` is present.
+3. Preserves the existing owner/admin authorization and property response shape.
+4. Returns a conflict when the guarded property predicate matches no row.
+5. Proves rollback when an amenity FK/unique constraint fails and proves archive-vs-edit behavior under competing writes.
+
+Do not substitute independent Prisma writes, a read-then-write check, or a non-atomic amenity delete/insert sequence. The D1 batch implementation must inspect affected-row results and have local-D1 concurrency and rollback tests before replacing the current adapter.
+
