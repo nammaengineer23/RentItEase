@@ -425,3 +425,173 @@ A hold is scoped by default to the affected records/category, not automatically 
 - Reactivation never restores old refresh sessions, marketing consent, scheduled publishing or previously removed listing visibility automatically.
 
 This state machine and hold flow are design artifacts only. They do not add D1 tables, migrations, endpoints, Firebase calls, R2 bindings or cleanup execution. Product/legal approval remains required for the policy values and authority model.
+## Logical record model and D1 reconciliation (pre-SQL design, 2026-12-28)
+
+This section defines the smallest coherent logical record set for the future workflow. These are conceptual records and field contracts, not SQL tables, migration names, or an implementation decision. The verified local D1 catalog is the source of truth for current runtime objects; Prisma-only business models are explicitly marked as not yet reconciled into Worker D1.
+
+### Design principles
+
+- A deletion request is a durable workflow aggregate, not a User deletion command.
+- Deactivation and credential/session revocation happen promptly; retention assessment, provider reconciliation and data disposition progress independently.
+- Workflow records, holds and media manifests must survive User and Property deletion/anonymization. Do not put cascading FKs from these records to User, Property or business rows.
+- Store stable scalar identifiers and immutable snapshots. Optional source-row references are informational and must not be required for recovery.
+- Never store plaintext Firebase/YouTube credentials, access tokens, refresh tokens, PKCE verifiers, full provider response bodies or unnecessary personal data in outbox payloads.
+- Exact R2 object keys are server-captured from trusted rows, never supplied by the client. Record bucket identity as well as key.
+- The outbox is delivery state; the event ledger is evidence. A mutable outbox row alone is not a sufficient audit trail.
+- One account request may have many category decisions, holds, media manifest items and operations. All actions are idempotent and policy-versioned.
+
+### Proposed logical records
+
+#### 1. AccountDeletionRequest — durable request aggregate
+
+Required fields:
+- requestId: opaque immutable ID.
+- subjectUserId: stable canonical User ID captured at request time; scalar, no User FK.
+- requestedByUserId: actor ID; scalar snapshot. Admin-assisted requests also record authority and reason.
+- requestKind: SELF_SERVICE or AUTHORIZED_ADMIN.
+- status: ACTIVE/REQUESTED/DEACTIVATED/CANCELLED/COMPLETED/MANUAL_REVIEW.
+- idempotencyKey: unique within subject and request scope.
+- policyVersion: approved policy identifier pinned when accepted.
+- requestedAt, deactivatedAt, completedAt, cancelledAt, updatedAt.
+- identitySnapshot: minimum provider identifier needed for Firebase reconciliation (for example Firebase UID); protect it as restricted data.
+- inventoryStatus and inventoryCompletedAt: distinguish complete inventory from missing schema/source coverage.
+- summaryCode: safe API status; detailed evidence remains restricted.
+
+Relationships:
+- One request has many operations, decisions, holds/events, media manifest items and workflow events.
+- subjectUserId and actor IDs are scalar snapshots, not cascading User FKs. Recovery must work after User is anonymized.
+- At most one open request per subject under approved request semantics. Exact SQLite uniqueness implementation is deferred.
+- Completed/cancelled requests are immutable history. A later distinct request/correction gets a new ID and policy version.
+
+#### 2. AccountDeletionOperation — durable operation outbox item
+
+Required fields:
+- operationId, requestId, operationType (DEACTIVATE_LOCAL, REVOKE_APP_SESSIONS, DISABLE_FIREBASE_USER, REVOKE_FIREBASE_REFRESH_TOKENS, REVOKE_YOUTUBE_GRANT, STOP_PUBLICATION, UNPUBLISH_PROPERTY, INVENTORY_CATEGORY, APPLY_ANONYMIZATION, DELETE_MEDIA_OBJECT).
+- targetType and opaque targetId for scoped operations; avoid embedding full source rows.
+- idempotencyKey unique across request and operation target.
+- status: PENDING, LEASED, RETRY_WAIT, SUCCEEDED, FAILED_REQUIRES_REVIEW, CANCELLED.
+- attemptCount, maxAttempts, availableAt, leaseOwner, leaseExpiresAt, lastErrorCode, createdAt, updatedAt, completedAt.
+- payloadVersion and minimal structured payload/reference; secrets and broad personal data are prohibited.
+- policyVersion and optional retentionDecisionId/mediaManifestItemId scalar links.
+
+Relationships and behavior:
+- Many operations belong to one request; each may have append-only attempt/event rows.
+- Outbox rows are independent of User, Property, media source and provider tables; only requestId is a required parent relationship.
+- Lease acquisition is compare-and-set. Before side effects, recheck request state, policy version, holds, decision, due time and lease.
+- Reconcile uncertain provider outcomes; a timeout is not proof the provider did nothing.
+- Existing NotificationOutbox is not reusable: it is notification-specific, stores title/body/data, cascades from User/Notification, and has no identity-disable/revoke contract.
+
+#### 3. AccountDeletionOperationEvent — append-only execution evidence
+
+Fields: eventId, requestId, nullable operationId, eventType, outcome, occurredAt, workerOrActorId, attemptNumber, safeErrorCode, non-secret providerReference, and minimal sanitized evidence reference.
+
+- Many events belong to one request and optionally one operation. No User/Property FK.
+- Record claim, attempt, external confirmation, retry, conflict, manual review and completion without overwriting prior history.
+- Existing AdminAuditLog is not a substitute: adminId may SET NULL and it does not provide request-scoped worker attempt/reconciliation history. YouTubeOAuthAuditEvent is provider-specific and owner-cascading.
+
+#### 4. AccountRetentionDecision — category- or record-scope disposition
+
+Fields: decisionId, requestId, categoryCode, scopeType, scopeId, disposition (RETAIN, ANONYMIZE, DELETE_AFTER, HOLD, MANUAL_REVIEW, NOT_APPLICABLE), reasonCode, policyVersion, decidedAt, notBefore, reviewAt, decidedBy, authorityReference, fieldMapVersion, executionStatus, optional supersedesDecisionId.
+
+- One request has many decisions. A decision may authorize operations and govern media manifest items.
+- scopeId is scalar, not a hard FK to a source row; decisions survive source anonymization/removal.
+- Category decisions are defaults only. A narrower record-level HOLD/MANUAL_REVIEW overrides them.
+- Missing source rows or absent D1 tables never imply NOT_APPLICABLE. Incomplete inventory produces an explicit inventory-gap/manual-review result.
+
+#### 5. AccountRetentionHold — hold header, scope and events
+
+Hold header fields: holdId, requestId, holdType (LEGAL, REGULATORY, INVESTIGATION, FRAUD, SAFETY, DISPUTE, CONTRACT, THIRD_PARTY_RIGHTS, OTHER_APPROVED), authorityType, authorityReference, reasonCode, createdBy, createdAt, reviewAt, releasedAt, releasedBy, releaseReasonCode, status.
+
+Hold scope fields: holdScopeId, holdId, scopeType, scopeId, optional categoryCode, createdAt. One hold may cover multiple scopes; multiple holds may overlap one scope.
+
+Hold event fields: holdEventId, holdId, eventType (PLACED, SCOPE_ADDED, SCOPE_REMOVED, REVIEWED, RELEASED, REINSTATED), actor/authority reference, timestamp, reason code and sanitized evidence reference.
+
+- No FK to User, Property, Invoice or media source; scalar scope references survive cascades.
+- reviewAt is a review prompt, not an expiry. A hold remains active until an authorized release event.
+- Destructive action is blocked while any active matching hold exists.
+- Release must not erase placement or prior scope history. Sensitive legal details stay in restricted evidence; user-facing responses expose only safe status.
+
+#### 6. AccountDeletionMediaManifestItem — exact-key media inventory/disposition
+
+Fields: manifestItemId, requestId, subjectUserId, propertyId, sourceType (PROPERTY_IMAGE, ORIGINAL_VIDEO, GENERATED_REEL, TEMPORARY_UPLOAD, RENDER_OUTPUT, OTHER_APPROVED), sourceRecordId, uploadIntentId, bucketBinding/bucket identity, immutable objectKey, objectVersion if applicable, contentType, byteSize, capturedAt, sourceStatus, publicationState, verified youtubePublicationId/youtubeUrl/youtubePublishedAt/publicationEvidenceRef, multipartSessionId, renderJobId, active-work indicators, metadata digest, retentionDecisionId, disposition, notBefore, status, attempts, lease fields, safe last error and deletedAt.
+
+- One request has many manifest items; each item has one current governing decision and may match multiple active holds.
+- No FK to User, Property, upload intent, reel, render job or multipart session. Capture scalar provenance so the instruction survives cascades.
+- objectKey and bucket identity are immutable after capture. A corrected key creates a superseding item plus audit event; never silently retarget deletion.
+- Manifest existence does not authorize deletion. Require approved DELETE_AFTER, due time, no active holds/live references/leases, canonical key validation and a current worker lease.
+- Original videos and generated reels require type-specific publication/consent rules. Generic account cleanup must refuse those types until separate approved handlers exist.
+
+#### 7. AccountDeletionWorkflowEvent — request-level state ledger
+
+Fields: eventId, requestId, eventType, fromState, toState, actorType, actorId, reasonCode, policyVersion, occurredAt, correlationId and safe evidence reference.
+
+- Append-only request narrative for request, deactivation, inventory completion/gap, decision, hold placement/release, manual review, reactivation, completion and cancellation.
+- No User FK. This is not a replacement for security/admin audit tables.
+
+### Relationship map
+
+    User (canonical account; existing)
+      | scalar subjectUserId only; no cascading FK
+      v
+    AccountDeletionRequest
+      |-- 1:N AccountDeletionOperation
+      |       |-- 1:N AccountDeletionOperationEvent
+      |-- 1:N AccountRetentionDecision
+      |       |-- 1:N authorized operations
+      |       |-- 1:N governed media manifest items
+      |-- 1:N AccountRetentionHold
+      |       |-- 1:N AccountRetentionHoldScope
+      |       |-- 1:N AccountRetentionHoldEvent
+      |-- 1:N AccountDeletionMediaManifestItem
+      |-- 1:N AccountDeletionWorkflowEvent
+
+    Source rows (User, Property, media, OAuth, publication, financial, messages):
+      scalar source IDs/provenance only; no cascading workflow references.
+
+The request owns the workflow aggregate. Operation, decision, hold and manifest records require a parent relationship to the request with restrictive semantics (or equivalent repository enforcement). Child event/scope records may cascade only if the parent request is subject to a separately approved purge policy. Default design retains completed request evidence.
+
+### Reconciliation against verified local D1 catalog
+
+This comparison uses the isolated Wrangler local D1 catalog audit: 44 migration files applied, 51 tables, 53 FK constraints, 92 explicit/implicit indexes and zero FK violations. It does not assert remote/staging parity.
+
+| Logical need | Existing D1 candidate | Reuse decision | Gap |
+|---|---|---|---|
+| Request aggregate | User.isActive, User.deletedAt | Reuse only as canonical access state. | No request identity, idempotency, policy version, actor, phase timestamps or independent evidence. |
+| Firebase identity outbox | NotificationOutbox | Do not reuse. | Notification-specific content/status and User/Notification cascades; no provider operation contract. |
+| Generic operation outbox | NotificationOutbox | Do not reuse. | User-facing title/body/data and delivery semantics; not independent of User. |
+| Request/operation audit | AdminAuditLog, YouTubeOAuthAuditEvent | Do not reuse as workflow ledger. | Admin audit is generic/adminId SET NULL; OAuth audit is provider-specific/owner CASCADE. |
+| Category decisions | None | New logical record required. | No request/category/scope, policy version, disposition, due time, field map or supersession. |
+| Holds/scopes/events | None | New logical records required. | No scoped legal/investigation hold, multi-hold evaluation, authority/release workflow or immutable history. |
+| Exact media manifest | PropertyMediaOrphanCleanupJob | Do not reuse as account manifest. | Queue is for expired pending upload intents; one unique uploadIntentId; executor is IMAGE-only; no publication/consent/retention snapshot. SQL permits ORIGINAL_VIDEO but that does not make executor policy generic. |
+| Media recovery lease primitives | PropertyMediaMultipartSession, PropertyMediaMultipartPartClaim | Reuse operational patterns only. | These govern active multipart protocol, not account disposition or retention holds. |
+| Property media provenance | PropertyMediaUploadIntent, PropertyImage, PropertyOriginalVideoAsset, PropertyGeneratedReel, PropertyReelRenderJob | Source inventory only. | Source rows are cascade-sensitive and do not preserve an independent deletion manifest. |
+| Consent revocation | SocialMarketingConsent | Reuse existing consent domain operation. | Row cascades from User/Property; request ledger must snapshot revocation evidence. |
+| OAuth grant/audit | YouTubeOAuthCredential, YouTubeOAuthAuthorizationSession, YouTubeOAuthAuditEvent | Reuse provider-specific revoke logic as an operation target. | Credential, authorization and owner audit rows cascade from User; independent outcome evidence is missing. Never copy encrypted token envelopes into outbox. |
+| Publication evidence | PropertyGeneratedReel, YoutubePublicationAttempt | Reuse as source of verified facts before snapshot. | Cascade-sensitive; preserve required evidence before any destructive action. |
+| Terms acceptance | PropertyTermsAcceptance | Reuse as source record. | Cascades from User/Property; retention decision/evidence must be independent. |
+| Auth sessions/secrets | RefreshToken, PasswordResetToken, OtpCode, UserDevice | Reuse existing rows and auth logic for immediate invalidation. | Need atomic coordination and durable operation evidence; no reactivation/session-generation semantics. |
+| Business/financial inventory | Prisma Booking, Lease, Invoice, Membership, PremiumListing, Conversation, Message, PropertyEnquiry | Do not infer D1 parity from Prisma. | Current Worker migration inventory does not establish these tables. Mark category UNSUPPORTED_SCHEMA/MANUAL_REVIEW until authoritative D1 representation exists. |
+| External identity snapshot | User.firebaseUid | Capture minimum required UID before mutation. | No durable independent identity operation history; do not rely on User after anonymization. |
+
+### Relationship and FK policy for later SQL review
+
+- subjectUserId, actor IDs, source IDs, media source IDs, propertyId, Firebase UID and provider IDs are scalar provenance, not cascading FKs.
+- AccountDeletionOperation, AccountRetentionDecision, AccountRetentionHold, AccountDeletionMediaManifestItem and request-level events require a parent relationship to AccountDeletionRequest with restrictive parent semantics.
+- OperationEvent.operationId may be nullable for request-level events; when present, validate it belongs to the same request.
+- HoldScope.holdId and HoldEvent.holdId belong to a hold; scope targets remain scalar. Validate hold/request consistency transactionally.
+- Manifest retentionDecisionId is a logical relationship to a decision under the same request. Multiple active holds can match one item, so a single holdId column is insufficient.
+- Unique constraints must cover request idempotency, one open request per subject, operation idempotency, and hold-scope/event identity. Exact SQLite index expressions and status checks are deferred.
+- Every destructive action validates that request, decision, manifest item, operation and active hold scopes belong to the same request/subject. Never trust caller-supplied IDs alone.
+
+### Open questions before SQL
+
+1. Are completed request records retained indefinitely, for a defined period, or subject to a separate restricted purge workflow? This determines parent/child FK and purge semantics.
+2. Can a subject submit another request after cancellation, completion, reactivation or policy change? This determines open-request uniqueness/versioning.
+3. What is the authoritative D1 inventory source for Prisma business records not yet ported? Until then, completion is blocked by an explicit inventory gap.
+4. May Firebase UID/provider identifiers be retained in restricted request records, and for how long?
+5. What exact bucket/version identity and type-specific publication rules apply to images, original videos and generated reels?
+6. Should request and operation events share one ledger with nullable operationId, or remain separate for retention/query isolation?
+7. Who can place/release legal holds, at what scope granularity, and how long is hold audit retained?
+8. How are policy versions managed when in-flight operations are leased?
+
+No SQL, migration, Worker repository, endpoint, Firebase call, R2 binding or cleanup executor is created by this design section. Product/legal retention approval remains mandatory.
