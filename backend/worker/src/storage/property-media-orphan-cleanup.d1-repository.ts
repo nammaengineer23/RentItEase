@@ -52,18 +52,18 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
             AND NOT EXISTS (SELECT 1 FROM "PropertyMediaOrphanCleanupJob" j WHERE j."uploadIntentId"=i."id")
           AND (? IS NULL OR i."ownerId"=?)
           ORDER BY i."expiresAt" ASC LIMIT ?
-        ) AND "status"='PENDING'`).bind(input.now, input.graceCutoff, input.ownerId ?? null, input.ownerId ?? null, limit);
+        ) AND "status"='PENDING'`).bind(input.graceCutoff, input.ownerId ?? null, input.ownerId ?? null, limit);
       const enqueue = db.prepare(`INSERT OR IGNORE INTO "PropertyMediaOrphanCleanupJob"
         ("id","uploadIntentId","propertyId","ownerId","mediaKind","objectKey","status","availableAt","updatedAt")
         SELECT lower(hex(randomblob(16))), i."id", i."propertyId", i."ownerId", i."mediaKind",
           i."objectKey", 'PENDING', ?, ?
         FROM "PropertyMediaUploadIntent" i
-        WHERE i."status"='EXPIRED' AND i."mediaKind"='IMAGE' AND julianday(i."expiresAt")<=julianday(?) AND julianday(i."createdAt")<=julianday(?)
+        WHERE i."status"='EXPIRED' AND i."mediaKind"='IMAGE' AND julianday(i."expiresAt")<=julianday(?)
           AND NOT EXISTS (SELECT 1 FROM "PropertyImage" p WHERE p."objectKey"=i."objectKey")
           AND NOT EXISTS (SELECT 1 FROM "PropertyOriginalVideoAsset" v WHERE v."objectKey"=i."objectKey")
           AND NOT EXISTS (SELECT 1 FROM "PropertyMediaOrphanCleanupJob" j WHERE j."uploadIntentId"=i."id")
         AND (? IS NULL OR i."ownerId"=?)
-          ORDER BY i."expiresAt" ASC LIMIT ?`).bind(input.now, input.now, input.now, input.graceCutoff, input.ownerId ?? null, input.ownerId ?? null, limit);
+          ORDER BY i."expiresAt" ASC LIMIT ?`).bind(input.now, input.now, input.graceCutoff, input.ownerId ?? null, input.ownerId ?? null, limit);
       const results = await db.batch([expire, enqueue]);
       if (results.length !== 2 || results.some((result) => result.success !== true)) {
         throw new Error('Could not atomically enqueue expired property-media uploads.');
