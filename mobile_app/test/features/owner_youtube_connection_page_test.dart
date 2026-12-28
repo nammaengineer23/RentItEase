@@ -546,9 +546,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(adapter.getCount, 1);
 
-    final connectButton = find.text('Connect YouTube');
+    final connectButton = find.widgetWithText(FilledButton, 'Connect YouTube');
     await tester.ensureVisible(connectButton);
     await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(connectButton).onPressed, isNotNull);
     await tester.tap(connectButton);
     await tester.pump();
     expect(adapter.postCount, 1);
