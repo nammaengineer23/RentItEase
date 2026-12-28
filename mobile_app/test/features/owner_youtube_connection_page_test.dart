@@ -551,11 +551,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<FilledButton>(connectButton).onPressed, isNotNull);
     await tester.tap(connectButton);
-    // Flush the widget-test microtask queue so Dio can enter the injected
-    // adapter. Do not await an uncompleted network response or escape to
-    // runAsync: the request is deliberately held open until after disposal.
+    // Dispatch the tap in the fake-async widget-test zone first, then allow
+    // Dio's real asynchronous adapter handoff to run. Bound the wait so a
+    // regression reports a failure instead of hanging the entire test job.
     await tester.pump();
-    expect(adapter.postStarted.isCompleted, isTrue);
+    await tester.runAsync(
+      () => adapter.postStarted.future.timeout(const Duration(seconds: 2)),
+    );
     expect(adapter.postCount, 1);
 
     await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
