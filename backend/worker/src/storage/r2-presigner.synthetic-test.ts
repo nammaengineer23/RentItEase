@@ -22,11 +22,11 @@ async function verifyDeleteSignature(url: URL, secretAccessKey: string): Promise
     .map(([key, value]) => key + '=' + value)
     .join('&');
   const canonicalRequest = [
-    'DELETE', url.pathname, query, 'host:' + url.host + '\\n', 'host', 'UNSIGNED-PAYLOAD',
-  ].join('\\n');
+    'DELETE', url.pathname, query, 'host:' + url.host + '\n', 'host', 'UNSIGNED-PAYLOAD',
+  ].join('\n');
   const digest = await crypto.subtle.digest('SHA-256', encoder.encode(canonicalRequest));
   const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-  const stringToSign = ['AWS4-HMAC-SHA256', date, scope, hash].join('\\n');
+  const stringToSign = ['AWS4-HMAC-SHA256', date, scope, hash].join('\n');
   const hmac = async (key: ArrayBuffer | Uint8Array, value: string) => {
     const cryptoKey = await crypto.subtle.importKey(
       'raw', key instanceof Uint8Array ? key : new Uint8Array(key),
