@@ -309,6 +309,30 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     checks.executorRevalidatesLeaseAfterPreDeleteWait = expiredLeaseResult.status === 'lease_lost' &&
       expiredLeaseDeletes.length === 0;
 
+    const reclaimedDuringWaitIntentId = `executor-reclaimed-during-wait-${suffix}`;
+    const reclaimedDuringWaitKey = `properties/${propertyId}/images/${reclaimedDuringWaitIntentId}.webp`;
+    await intent(reclaimedDuringWaitIntentId, 'IMAGE', reclaimedDuringWaitKey);
+    await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20, ownerId });
+    let reclaimDuringWaitClock = new Date(now);
+    let competingClaim: Awaited<ReturnType<typeof repo.claimNext>> = null;
+    const reclaimedDuringWaitDeletes: string[] = [];
+    const reclaimedDuringWaitResult = await runOnePropertyMediaOrphanCleanup({
+      db, workerId: 'cleanup-executor-stale-worker', uploadIntentId: reclaimedDuringWaitIntentId, now,
+      clock: () => reclaimDuringWaitClock,
+      beforeDelete: async () => {
+        reclaimDuringWaitClock = new Date(now.getTime() + 61_000);
+        competingClaim = await repo.claimNext({
+          workerId: 'cleanup-executor-replacement-worker',
+          now: reclaimDuringWaitClock.toISOString(),
+          leaseExpiresAt: new Date(now.getTime() + 3 * 60_000).toISOString(),
+          uploadIntentId: reclaimedDuringWaitIntentId,
+        });
+      },
+      bucket: { delete: async (key) => { reclaimedDuringWaitDeletes.push(key); } },
+    });
+    checks.executorRejectsLeaseReclaimedByAnotherWorker = reclaimedDuringWaitResult.status === 'lease_lost' &&
+      competingClaim !== null && reclaimedDuringWaitDeletes.length === 0;
+
     const referencedIntentId = `executor-referenced-intent-${suffix}`;
     const referencedKey = `properties/${propertyId}/images/${referencedIntentId}.webp`;
     await intent(referencedIntentId, 'IMAGE', referencedKey);
