@@ -36,9 +36,9 @@ Record the returned database UUID in the staging-only Wrangler environment confi
 Before applying any migrations:
 
 1. Review the complete ordered migration list and verify there are no duplicate table/index/trigger definitions or dependency-order errors.
-2. Resolve the duplicate `0026_*` migration numbering/order in a reviewed follow-up migration plan; do not rename already-applied migrations in any existing database.
+2. Preserve both existing `0026_*` filenames. Wrangler 4.169.1 successfully applied both by full filename in the local validation run; do not renumber or rename historical migrations without a separate compatibility reason.
 3. Apply the full migration sequence to a disposable local D1 database first.
-4. Run the Worker schema parity checks, local D1 catalog inspection, foreign-key checks, and relevant Worker tests.
+4. Run the Worker schema parity checks, local D1 catalog inspection, foreign-key checks, and relevant Worker tests. The current full local validation passed on commit `5236ba0303ddc03c7773ce137fda93f5809e3e83`; see `fresh-d1-migration-validation.md`.
 5. Confirm the final local migration ledger contains every expected migration exactly once.
 
 Only after local validation, apply to the newly created staging database:
@@ -66,7 +66,7 @@ The fresh staging D1 database is ready for schema/data migration work only when 
 - [ ] Cloudflare account and target account identity confirmed.
 - [ ] New `rentitease-staging` database UUID recorded; no existing database reused.
 - [ ] Staging Wrangler binding points to that exact UUID.
-- [ ] Migration ordering and duplicate `0026_*` issue reviewed and resolved safely.
+- [x] Existing duplicate `0026_*` filenames validated by Wrangler using the full migration filenames; no renumbering required for the tested toolchain.
 - [ ] Full migration sequence succeeds on disposable local D1.
 - [ ] Local schema parity, catalog, foreign-key, and Worker checks pass.
 - [ ] Remote staging migration ledger matches the reviewed migration set.
