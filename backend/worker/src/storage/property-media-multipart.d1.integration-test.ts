@@ -355,6 +355,26 @@ export async function runPropertyMediaMultipartD1IntegrationTests(
       workerId: 'multipart-expiry-waiter', now: nowIso,
       leaseExpiresAt: lease, sessionId: activePartLeaseId,
     }) === null;
+
+    const manualAbortLeaseId = await create('manual-abort-active-part');
+    await repo.claimPart({
+      sessionId: manualAbortLeaseId, ownerId: 'owner-' + suffix, partNumber: 1,
+      claimOwner: 'manual-abort-active-part-worker', now: nowIso, leaseExpiresAt: future,
+    });
+    await repo.transition({
+      sessionId: manualAbortLeaseId, ownerId: 'owner-' + suffix,
+      from: ['UPLOADING'], to: 'ABORTING', now: nowIso,
+    });
+    checks.manualAbortWaitsForActivePartLease = await repo.claimDue({
+      workerId: 'manual-abort-waiter', now: nowIso, leaseExpiresAt: lease, sessionId: manualAbortLeaseId,
+    }) === null;
+    await db.prepare('UPDATE "PropertyMediaMultipartPartClaim" SET "leaseExpiresAt"=? WHERE "sessionId"=?')
+      .bind(new Date(now.getTime() - 1_000).toISOString(), manualAbortLeaseId).run();
+    const manualAbortClaim = await repo.claimDue({
+      workerId: 'manual-abort-after-part-lease', now: nowIso,
+      leaseExpiresAt: lease, sessionId: manualAbortLeaseId,
+    });
+    checks.manualAbortCanResumeAfterPartLeaseExpires = manualAbortClaim?.id === manualAbortLeaseId;
     checks.invalidPartLimitsRejectedBeforeD1Write = await repo.create({
       id: 'invalid-' + suffix, uploadIntentId: 'invalid-intent-' + suffix, r2UploadId: 'invalid-r2-' + suffix,
       propertyId: 'property-' + suffix, ownerId: 'owner-' + suffix, mediaKind: 'ORIGINAL_VIDEO',
