@@ -836,3 +836,71 @@ Rationale:
 
 The model-level disposition is no longer “unknown”: all ten are recommended for D1 migration, with Razorpay remaining the external payment authority and D1 holding the internal application ledger/inbox. The actual production row location and volume remain unverified until a read-only inventory is authorized and performed. This is a design decision record only: no migration, SQL, data copy, provider call, production read, or infrastructure change was performed.
 \n
+
+## Six-model social-media data-location and provider reconciliation (2026-12-28)
+
+### Evidence boundary and current persistence
+
+The Prisma datasource is PostgreSQL via `DATABASE_URL`. The NestJS social-media services use Prisma for social posts, settings, analytics snapshots, audit events and account connections. The legacy `SocialCampaign` model exists in the Prisma schema, but no use of that model was found in the inspected social-media module paths; its `propertyId Int` also differs from the canonical string property IDs used by current Worker/Prisma Property records. This is source inspection only, not a database row-count query or a claim that the model has no rows.
+
+Worker D1 already has a partial social/publication subsystem:
+- `SocialMarketingConsent` migration 0029, including owner/property scope, version, consent/revocation timestamps and prepared content metadata.
+- `YouTubeOAuthCredential`, `YouTubeOAuthAuditEvent` and `YouTubeOAuthAuthorizationSession` migrations 0031-0033, with encrypted credential envelopes and one-time authorization state.
+- `YoutubePublicationAttempt` migration 0034, an idempotent attempt record for generated-reel YouTube publishing.
+- `PropertyGeneratedReel`, `PropertyOriginalVideoAsset` and render-job tables/migrations for media provenance and YouTube publication metadata.
+- Worker consent routes and D1 stores; YouTube OAuth, publication, confirmation and reconciliation code.
+
+These Worker records are not one-to-one replacements for the six Prisma models. In particular, YouTube OAuth audit/attempt rows are not general social-media audit events or scheduled social-post rows.
+
+### Per-model disposition
+
+| Prisma model | Current location and observed use | Worker/provider coverage | Decision |
+|---|---|---|---|
+| SocialMediaPost | PostgreSQL / Prisma. NestJS creates idempotent posts, schedules them, claims/retries publication, records external IDs and published timestamps. | No canonical D1 social-post queue/table or general multi-platform scheduler found. YouTube publication attempts cover generated-reel upload only; they do not replace per-platform post state. | **Migrate to D1.** Port post state, schedule time, idempotency, attempts/leases, provider IDs/URLs, status and consent/property references. |
+| SocialMediaAuditEvent | PostgreSQL / Prisma. Social service records post creation/scheduling/publication/analytics and consent-related actions. | YouTubeOAuthAuditEvent is limited to YouTube credential lifecycle; publication attempts are operational state, not the general admin/owner social audit ledger. | **Migrate to D1.** Keep a general append-only social audit stream with actor, property, event type, post reference and minimized details. |
+| SocialMediaSetting | PostgreSQL / Prisma. Stores the `marketing` JSON settings row; runtime derives provider-enabled flags from environment credentials and forces `automaticPublishing: false`. | No matching general D1 settings table. Worker feature gates/config are environment-level, not a semantic replacement for editable marketing settings. | **Migrate safe settings to D1.** Store only non-secret product configuration and version it; keep credentials, API keys and secret toggles out of JSON settings. Preserve the current generate-only/automatic-publishing-off safety default. |
+| SocialCampaign | PostgreSQL / Prisma schema model. Legacy shape has integer `propertyId`, status/template/caption/hashtags/video/deep-link/QR/schedule/published fields. No use was found in the inspected active social-media service/controller paths. | No corresponding D1 campaign table or Worker campaign workflow found. | **Exclude from the new operational D1 workflow only with explicit Product approval.** First perform a read-only PostgreSQL row/reference inventory. If rows exist, preserve/export them to an approved read-only archive or map them to SocialMediaPost; do not drop or silently discard them. If Product confirms zero live use and approves retirement, mark excluded with that approval evidence. |
+| SocialAccountConnection | PostgreSQL / Prisma. NestJS stores encrypted access/refresh tokens (AES-256-GCM using `SOCIAL_ACCOUNT_ENCRYPTION_KEY`), account IDs/names, expiry and active state. YouTube provider reads this connection, with an environment refresh-token fallback; Instagram/Facebook also have environment-token configuration paths. | Worker D1 has a dedicated encrypted YouTube credential vault/OAuth lifecycle. No equivalent Worker Instagram/Facebook account-connection/token lifecycle found. YouTubeOAuthCredential is not a general Meta connection registry. | **Migrate connection metadata and supported credential lifecycle to D1, but do not copy legacy ciphertext blindly.** Re-authorize/reconnect provider accounts into a Worker-owned encrypted credential vault using the Worker keyring. Reuse the existing YouTube OAuth records; add equivalent Meta support only when provider OAuth, scopes, rotation, remote revocation and recovery are implemented. Provider remains authority for account identity, granted scopes and token validity. |
+| SocialAnalyticsSnapshot | PostgreSQL / Prisma. Stores time-stamped per-post platform metrics (impressions, clicks, likes, shares, leads); current service records snapshots and aggregates them for admin analytics. | No matching general D1 analytics snapshot table. External platform APIs are the source of raw platform engagement metrics; the snapshot is the application's historical observation. | **Migrate to D1.** Preserve capturedAt, platform, post linkage and source/provenance; distinguish provider-reported metrics from internally attributed clicks/leads and never imply the snapshot is the provider's canonical ledger. |
+
+### Consent and publication history crosswalk
+
+Owner marketing consent is already represented in Worker D1 by `SocialMarketingConsent` (0029), and the Worker owner-consent route enforces property ownership. Preserve consent version, consentedAt and revokedAt as evidence. Consent revocation must stop future work: the NestJS implementation cancels pending/ready/failed posts, while the Worker render queue and YouTube publication path must continue to check current consent at claim and immediately before irreversible provider publication. Do not assume the consent row alone cancels already-claimed external uploads; those require reconciliation/manual review.
+
+Publication history is split by platform:
+- **YouTube Worker path:** generated-reel asset metadata, `YoutubePublicationAttempt`, confirmed publication metadata and reconciliation state already exist in D1. Retain provider video ID/URL, confirmed processing/privacy evidence and publication timestamps. Do not duplicate this history into a second generic post row without a stable cross-reference.
+- **YouTube legacy NestJS path:** `SocialMediaPost.externalId` and `publishedAt` are PostgreSQL records. Reconcile these with D1 YouTube asset/attempt records by provider video ID, asset and property before cutover; do not assume all old posts have Worker-generated asset counterparts.
+- **Instagram/Facebook:** provider APIs own the actual remote posts and their current state. The legacy PostgreSQL `SocialMediaPost` is the internal record of intent/result (externalId, URL/video reference, status and publishedAt). Port it to D1 and retain the provider IDs/URLs needed for reconciliation. No Worker Meta publishing implementation was found in the inspected Worker social-media paths.
+
+The old NestJS social media storage service uses Firebase Storage for prepared videos. The Worker media architecture uses private R2 for property media and generated reels. Treat media object migration and publication reconciliation as a separate manifest-driven process; never infer that a social post can be deleted because a provider URL exists, or delete a prepared/original video before the confirmed publication and retention rules permit it.
+
+### Scheduler and operational ownership decision
+
+The legacy NestJS scheduler is enabled only when `SOCIAL_SCHEDULER_ENABLED=true`; it polls due posts every minute and performs daily orphan-video cleanup. The Worker scheduled handler currently processes notification outbox and explicitly gated property-media multipart recovery; no general social-post scheduler is wired there. The Worker render-job queue is a rendering queue, not a scheduled provider-publication queue.
+
+For the Workers + D1 target, **Worker D1 must become the single writer for post scheduling, claims, retries, publication outcomes and audit history**. Do not run the NestJS poller and a future Worker poller concurrently against the same provider posts. Keep automatic publishing disabled by default; scheduled posts should only execute after explicit admin scheduling, active owner consent, platform connection validity and the existing publication safety gates. A cutover needs a single-writer switch, lease/idempotency reconciliation and a pause/rollback plan.
+
+### Account-deletion disposition
+
+- Revoke owner marketing consent and stop new render/schedule/publish work promptly.
+- Revoke/disconnect provider credentials through provider-supported flows where authorized; remove local encrypted credential material only after remote revocation outcome is recorded or a documented unresolved/manual-review state is retained.
+- Preserve minimal publication IDs, consent evidence, audit evidence and campaign/post financial or dispute references for the approved retention period.
+- Apply approved anonymization to actor/owner identifiers and content fields; do not cascade-delete audit/publication evidence with User or Property.
+- Keep media disposition linked to the exact asset/object incarnation and publication evidence. No generic R2 or Firebase deletion is authorized by this reconciliation.
+
+### Approval and verification gates
+
+1. Product approves retiring `SocialCampaign` from the active system, after a read-only row/reference inventory; until then it remains an inventory blocker, not a silently excluded category.
+2. Security approves Worker credential vault/key rotation, provider reauthorization, scope minimization, remote disconnect/revocation and token-erasure evidence for Meta and YouTube.
+3. Product confirms which social settings are editable, which are deployment safety controls, and confirms automatic publishing remains disabled unless separately approved.
+4. Engineering reconciles every legacy `SocialMediaPost` publication with provider IDs and Worker YouTube assets/attempts; unresolved or ambiguous provider outcomes remain manual review.
+5. Product/Legal approves retention/anonymization of consent evidence, social audit events, post captions/media references, analytics snapshots, account connection metadata and provider publication evidence.
+6. Engineering performs read-only PostgreSQL row counts, orphan/reference checks and a Firebase prepared-video inventory before designing any data or media migration.
+7. Confirm Worker Meta provider support and a single scheduler owner before disabling the NestJS service; no overlapping pollers or dual writers.
+
+### Outcome
+
+Recommended target: migrate SocialMediaPost, SocialMediaAuditEvent, SocialMediaSetting (non-secret fields), SocialAccountConnection (through fresh provider authorization and a Worker credential vault) and SocialAnalyticsSnapshot to D1. Reuse the existing Worker YouTube OAuth/publication/consent/media tables where their semantics match; do not duplicate them. SocialCampaign is a candidate for approved retirement/exclusion, but exclusion is **not yet authorized** and remains blocked on Product approval plus a read-only source-row inventory.
+
+This is a source-level reconciliation only. No live PostgreSQL/Firebase/provider query, data copy, token exchange/revocation, D1 migration, scheduler change, publication or media deletion was performed.
+
