@@ -41,12 +41,14 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     const retryIntentId = `retry-intent-${suffix}`;
     const finalizeWinsIntentId = `finalize-wins-intent-${suffix}`;
     const registeredPendingIntentId = `registered-pending-intent-${suffix}`;
+    const recentExpiryIntentId = `recent-expiry-intent-${suffix}`;
     const registeredKey = `properties/${propertyId}/images/${finalizeWinsIntentId}.webp`;
     await intent(cleanupIntentId, 'IMAGE', `properties/${propertyId}/images/${cleanupIntentId}.webp`);
     await intent(retryIntentId, 'IMAGE', `properties/${propertyId}/images/${retryIntentId}.webp`, new Date(now.getTime() + 5 * 60_000).toISOString());
     await intent(finalizeWinsIntentId, 'IMAGE', registeredKey, new Date(now.getTime() + 5 * 60_000).toISOString());
     const alreadyRegisteredKey = `properties/${propertyId}/images/${registeredPendingIntentId}.webp`;
     await intent(registeredPendingIntentId, 'IMAGE', alreadyRegisteredKey);
+    await intent(recentExpiryIntentId, 'IMAGE', `properties/${propertyId}/images/${recentExpiryIntentId}.webp`, new Date(now.getTime() - 5 * 60_000).toISOString());
 
     // Model the same atomic finalization outcome as the production D1 batch.
     const finalize = await db.batch([
@@ -65,6 +67,10 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
 
     const enqueued = await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 1, ownerId });
     checks.expiredIntentsEnqueuedAtomically = enqueued === 1;
+    checks.cleanupWaitsFullGraceAfterExpiry = await db.prepare('SELECT "id" FROM "PropertyMediaOrphanCleanupJob" WHERE "uploadIntentId"=?')
+      .bind(recentExpiryIntentId).first<{ id: string }>() === null &&
+      (await db.prepare('SELECT "status" FROM "PropertyMediaUploadIntent" WHERE "id"=?')
+        .bind(recentExpiryIntentId).first<{ status: string }>())?.status === 'PENDING';
     const statusAfterExpiry = await db.prepare('SELECT "status" FROM "PropertyMediaUploadIntent" WHERE "id"=?')
       .bind(cleanupIntentId).first<{ status: string }>();
     checks.cleanupWinnerMakesFinalizationLose = statusAfterExpiry?.status === 'EXPIRED' &&
