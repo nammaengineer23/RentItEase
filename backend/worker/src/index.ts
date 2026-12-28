@@ -31,6 +31,8 @@ import { createPropertyMediaMultipartAbortHandler } from './storage/property-med
 import { runPropertyMediaMultipartAbortSyntheticTests } from './storage/property-media-multipart-abort-route.synthetic-test';
 import { runPropertyMediaMultipartCompleteSyntheticTests } from './storage/property-media-multipart-complete-route.synthetic-test';
 import { createPropertyMediaMultipartD1Repository } from './storage/property-media-multipart.d1-repository';
+import { processPropertyMediaMultipartRecoveryBatch } from './storage/property-media-multipart-recovery';
+import { runPropertyMediaMultipartRecoverySyntheticTests } from './storage/property-media-multipart-recovery.synthetic-test';
 import type { PropertyMediaR2Bucket } from './storage/property-media-multipart-r2';
 import { createPublicPropertyMediaHandler } from './storage/public-property-media-route';
 import { createPrivatePropertyMediaHandler } from './storage/private-property-media-route';
@@ -257,6 +259,8 @@ interface WorkerEnv {
   YOUTUBE_OAUTH_CLIENT_SECRET?: string;
   YOUTUBE_OAUTH_REDIRECT_URI?: string;
   R2_MEDIA_BUCKET?: PropertyMediaR2Bucket;
+  // Recovery remains opt-in; enable only after staged R2/D1 acceptance.
+  PROPERTY_MEDIA_MULTIPART_RECOVERY_ENABLED?: string;
   // Diagnostic and synthetic routes are disabled unless explicitly enabled for local CI.
   PROTOTYPE_TEST_MODE?: string;
 }
@@ -6457,6 +6461,17 @@ app.post('/db/property-media-multipart-complete-route-test', async (context) => 
   }
 });
 
+app.post('/db/property-media-multipart-recovery-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = await runPropertyMediaMultipartRecoverySyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'property-media-multipart-recovery', ...checks, realR2Accessed: false }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'failed', test: 'property-media-multipart-recovery', reason: error instanceof Error ? error.message : 'unknown error', realR2Accessed: false }, 500);
+  }
+});
+
 app.post('/db/property-media-multipart-abort-route-test', async (context) => {
   if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
   try {
@@ -7851,15 +7866,24 @@ export default {
     env: WorkerEnv,
     executionContext: { waitUntil(promise: Promise<unknown>): void },
   ) {
-    if (!env.FIREBASE_SERVICE_ACCOUNT_JSON) return;
-    try {
-      const sender = createFirebaseFcmHttpV1Sender({ serviceAccountJson: env.FIREBASE_SERVICE_ACCOUNT_JSON });
+    if (env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+      try {
+        const sender = createFirebaseFcmHttpV1Sender({ serviceAccountJson: env.FIREBASE_SERVICE_ACCOUNT_JSON });
+        executionContext.waitUntil(
+          processD1NotificationOutboxBatch({ db: env.DB as never, sender })
+            .catch((error) => console.error('Scheduled notification outbox processing failed', error instanceof Error ? error.message : 'unknown error')),
+        );
+      } catch (error) {
+        console.error('Scheduled notification sender configuration is invalid', error instanceof Error ? error.message : 'unknown error');
+      }
+    }
+    // Multipart recovery is deliberately opt-in and requires the private R2 binding.
+    if (env.PROPERTY_MEDIA_MULTIPART_RECOVERY_ENABLED === 'true' && env.R2_MEDIA_BUCKET) {
+      const store = createPropertyMediaMultipartD1Repository(env.DB as never);
       executionContext.waitUntil(
-        processD1NotificationOutboxBatch({ db: env.DB as never, sender })
-          .catch((error) => console.error('Scheduled notification outbox processing failed', error instanceof Error ? error.message : 'unknown error')),
+        processPropertyMediaMultipartRecoveryBatch({ store, bucket: env.R2_MEDIA_BUCKET })
+          .catch((error) => console.error('Scheduled multipart recovery failed', error instanceof Error ? error.message : 'unknown error')),
       );
-    } catch (error) {
-      console.error('Scheduled notification sender configuration is invalid', error instanceof Error ? error.message : 'unknown error');
     }
   },
 };
