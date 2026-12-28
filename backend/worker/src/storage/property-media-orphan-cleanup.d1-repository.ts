@@ -46,7 +46,6 @@ export function createPropertyMediaOrphanCleanupD1Repository(db: PropertyMediaOr
         WHERE "id" IN (
           SELECT i."id" FROM "PropertyMediaUploadIntent" i
           WHERE i."status"='PENDING' AND i."mediaKind"='IMAGE' AND julianday(i."expiresAt")<=julianday(?)
-            AND julianday(i."createdAt")<=julianday(?)
             AND NOT EXISTS (SELECT 1 FROM "PropertyImage" p WHERE p."objectKey"=i."objectKey")
             AND NOT EXISTS (SELECT 1 FROM "PropertyOriginalVideoAsset" v WHERE v."objectKey"=i."objectKey")
             AND NOT EXISTS (SELECT 1 FROM "PropertyMediaOrphanCleanupJob" j WHERE j."uploadIntentId"=i."id")
