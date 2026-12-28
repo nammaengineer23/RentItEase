@@ -101,7 +101,7 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
             ("status"='UPLOADING' AND julianday("expiresAt")<=julianday(?)))
             AND ("nextAttemptAt" IS NULL OR julianday("nextAttemptAt")<=julianday(?))
             AND ("leaseExpiresAt" IS NULL OR julianday("leaseExpiresAt")<=julianday(?))
-            AND ("status"!='UPLOADING' OR NOT EXISTS (
+            AND ("status" NOT IN ('UPLOADING','ABORTING') OR NOT EXISTS (
               SELECT 1 FROM "PropertyMediaMultipartPartClaim" p
               WHERE p."sessionId"="PropertyMediaMultipartSession"."id"
                 AND julianday(p."leaseExpiresAt")>julianday(?)))
