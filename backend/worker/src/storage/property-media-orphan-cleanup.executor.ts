@@ -68,6 +68,12 @@ export async function runOnePropertyMediaOrphanCleanup(input: {
 
   try {
     await input.beforeDelete?.(job);
+    // The pre-delete hook may yield long enough for the lease to expire or be reclaimed.
+    // Revalidate again at the last possible point before the irreversible R2 call.
+    const deleteNow = clock();
+    if (!Number.isFinite(deleteNow.getTime()) || !(await repo.isStillUnreferenced({ job, now: deleteNow.toISOString() }))) {
+      return { status: 'lease_lost', uploadIntentId: job.uploadIntentId };
+    }
     // Cloudflare R2 Bucket.delete is idempotent, including when the object is
     // already absent. The key comes only from the validated D1 job.
     await input.bucket.delete(job.objectKey);
