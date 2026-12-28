@@ -186,7 +186,7 @@ Runtime-specific relationship findings:
 
 The runtime inspection supersedes static assumptions where the SQL catalog provides more authoritative evidence. The Prisma schema is not a complete representation of all D1 foreign-key edges: the render-job FKs are present in SQL even though they are not represented as Prisma relations.
 
-The first implementation of the full catalog inspector used one Wrangler query per table/index and passed. A later optimization batches catalog queries in groups of two to stay below D1's compound-SELECT term limit. The full inventory and constraint suite passed on the per-table implementation; the batched implementation is separately checked by the current Worker CI run.
+The catalog inspector uses one Wrangler query per table for its column, foreign-key and index graph. This per-table implementation passed the complete Worker Prototype workflow on commit 6321c06fe8dd874a610f88a75ab6764cdf882dd4, including the isolated D1 constraint suite, migration rollback/retry/idempotency probe, and local Worker health/Prisma checks.
 
 ### Confirmed relationship hazards
 
