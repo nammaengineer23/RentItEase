@@ -299,13 +299,18 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     await intent(expiredLeaseIntentId, 'IMAGE', expiredLeaseKey);
     await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20, ownerId });
     let cleanupClock = new Date(now);
+    let expiredLeaseBeforeDeleteReached = false;
     const expiredLeaseDeletes: string[] = [];
     const expiredLeaseResult = await runOnePropertyMediaOrphanCleanup({
       db, workerId: 'cleanup-executor-expired-lease', uploadIntentId: expiredLeaseIntentId, now,
       clock: () => cleanupClock,
-      beforeDelete: async () => { cleanupClock = new Date(now.getTime() + 61_000); },
+      beforeDelete: async () => {
+        expiredLeaseBeforeDeleteReached = true;
+        cleanupClock = new Date(now.getTime() + 61_000);
+      },
       bucket: { delete: async (key) => { expiredLeaseDeletes.push(key); } },
     });
+    checks.expiredLeaseBeforeDeleteHookReached = expiredLeaseBeforeDeleteReached;
     checks.executorRevalidatesLeaseAfterPreDeleteWait = expiredLeaseResult.status === 'lease_lost' &&
       expiredLeaseDeletes.length === 0;
 
@@ -315,11 +320,13 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20, ownerId });
     let reclaimDuringWaitClock = new Date(now);
     let competingClaim: Awaited<ReturnType<typeof repo.claimNext>> = null;
+    let reclaimedDuringWaitHookReached = false;
     const reclaimedDuringWaitDeletes: string[] = [];
     const reclaimedDuringWaitResult = await runOnePropertyMediaOrphanCleanup({
       db, workerId: 'cleanup-executor-stale-worker', uploadIntentId: reclaimedDuringWaitIntentId, now,
       clock: () => reclaimDuringWaitClock,
       beforeDelete: async () => {
+        reclaimedDuringWaitHookReached = true;
         reclaimDuringWaitClock = new Date(now.getTime() + 61_000);
         competingClaim = await repo.claimNext({
           workerId: 'cleanup-executor-replacement-worker',
@@ -330,6 +337,8 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
       },
       bucket: { delete: async (key) => { reclaimedDuringWaitDeletes.push(key); } },
     });
+    checks.reclaimedDuringWaitHookReached = reclaimedDuringWaitHookReached;
+    checks.competingWorkerReclaimedLease = competingClaim !== null;
     checks.executorRejectsLeaseReclaimedByAnotherWorker = reclaimedDuringWaitResult.status === 'lease_lost' &&
       competingClaim !== null && reclaimedDuringWaitDeletes.length === 0;
 
