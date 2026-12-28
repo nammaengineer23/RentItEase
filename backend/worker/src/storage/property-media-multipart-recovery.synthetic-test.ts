@@ -55,7 +55,10 @@ export async function runPropertyMediaMultipartRecoverySyntheticTests(): Promise
     ],
     commitCompleted: async ({ session: value, workerId, byteSize, contentType }) => {
       if (value.leaseOwner !== workerId || byteSize !== value.expectedBytes || contentType !== value.contentType) return false;
-      commits++; value.status = 'COMPLETED'; value.leaseOwner = null; value.leaseExpiresAt = null;
+      commits++;
+      const persisted = [expired, complete].find((item) => item.id === value.id);
+      if (!persisted || persisted.leaseOwner !== workerId) return false;
+      persisted.status = 'COMPLETED'; persisted.leaseOwner = null; persisted.leaseExpiresAt = null;
       return true;
     },
     markAborted: async ({ sessionId, workerId }) => {
