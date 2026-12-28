@@ -34,7 +34,7 @@ The complete deletion policy must also account for every other User relation and
 
 - NestJS password login checks `isActive`; Google/Firebase login rejects users that are inactive or soft-deleted; phone OTP lookup filters for active users.
 - NestJS refresh-token rotation explicitly checks `isActive` and `deletedAt` before rotating, in the same transaction as refresh-token consumption/replacement.
-- NestJS `validateUser` in the inspected auth service selects only identity/profile fields and does not itself filter `isActive` or `deletedAt`. The JWT strategy/guard boundary must be checked before claiming that already-issued NestJS access JWTs stop working immediately after deactivation.
+- The NestJS JWT strategy performs a database lookup by JWT subject on every guarded request and rejects missing, inactive, or soft-deleted users. Already-issued access JWTs are therefore rejected on the next guarded request after the account-state change commits.
 - Worker access-JWT middleware resolves the JWT subject against the canonical D1/Prisma user row on each protected request. The canonical resolver rejects missing, inactive, soft-deleted, or invalid-role users. Lookup errors fail closed with HTTP 503.
 - Worker refresh-session resolution also uses the canonical account state; inactive or deleted users cannot refresh. This is not a Firebase token revocation mechanism.
 
@@ -47,7 +47,7 @@ Consequently, a database deactivation is not equivalent to disabling the linked 
 ## Compatibility gaps and required decisions
 
 1. **Deactivation session semantics:** Decide whether deactivation must revoke all RentItEase refresh sessions. Current NestJS behavior does not do so in the deactivation transaction, although refresh is rejected while the account is inactive. This leaves stored sessions until expiry/reactivation or another revocation event.
-2. **Already-issued access JWTs:** Verify the NestJS JWT strategy's database lookup and active/deleted predicates. Worker already checks canonical state per request; parity cannot be asserted until the NestJS request guard behavior is confirmed.
+2. **Already-issued access JWTs:** Resolved by direct JWT-strategy inspection: both NestJS and Worker re-check canonical account state on guarded requests. Keep regression tests for both stacks.
 3. **Firebase lifecycle:** Decide whether deactivation should disable the Firebase user and/or revoke Firebase refresh tokens, and whether reactivation should re-enable it. Define failure ordering and retry/reconciliation because Firebase Admin operations cannot participate in a PostgreSQL/D1 transaction.
 4. **Deletion ordering:** Hard deletion cascades database refresh tokens but does not remove the Firebase identity. Choose a durable deletion workflow (for example, pending deletion state/outbox, idempotent Firebase operation, retry/reconciliation, and final DB deletion) rather than pretending an external Firebase call is atomic with D1.
 5. **Retention and cascades:** Inventory all user-owned and user-referenced records, legal/financial retention requirements, audit-event retention, media objects, push-device tokens, and external provider identities before implementing hard deletion in D1.
@@ -67,7 +67,7 @@ Consequently, a database deactivation is not equivalent to disabling the linked 
 
 ## Boundary
 
-This audit does not add a D1 account-deactivation/deletion repository, endpoint, Firebase Admin operation, migration, or policy change. Worker account lifecycle remains unimplemented until the above semantics are agreed and the NestJS access-guard behavior and full user-relation retention inventory are verified.
+This audit does not add a D1 account-deactivation/deletion repository, endpoint, Firebase Admin operation, migration, or policy change. Worker account lifecycle remains unimplemented until the above semantics are agreed and retention requirements are approved. The NestJS access-guard behavior and Prisma User relation inventory have now been inspected.
 
 
 ## Follow-up verification: NestJS access JWTs and self-service deletion
@@ -83,3 +83,53 @@ The self-service `SettingsService.deleteAccount` path is a **soft-delete/anonymi
 
 **R2 migration implication:** do not port this post-transaction legacy storage deletion directly into the D1 account workflow. The D1 property media model stores private R2 object keys and the multipart recovery/orphan cleanup state machines are separate. Account deletion must first define a durable, owner-independent media cleanup queue that captures exact R2 object keys before account/property references are removed, preserves generated-reel and YouTube publication evidence, and only deletes eligible originals after the corresponding publication/retention policy is satisfied. No generic cascade or broad prefix delete is acceptable.
 
+
+
+## Prisma User relation inventory (source schema audit)
+
+The Prisma schema at this branch was parsed for every model with a direct `User` relation. The inventory below is a schema-level cascade map, not a legal-retention decision.
+
+| Related model | User relation behavior | Deletion implication |
+|---|---|---|
+| AppFeedback | Cascade | User hard-delete removes feedback. |
+| UserSettings | Cascade | Preferences are removed. |
+| UserDevice | Cascade | Push-device registrations are removed; associated outbox deliveries cascade through the device. |
+| NotificationOutbox | Cascade | Pending notification events are removed; delivery rows cascade through the event. |
+| Property | Cascade | Owned properties and their dependent records can be removed by hard delete. |
+| PropertyTermsAcceptance | Cascade | Terms evidence is removed on hard delete. |
+| SocialMarketingConsent | Cascade | Owner consent rows are removed; related posts may be affected by property/consent relationships. |
+| Favorite | Cascade | User favorites are removed. |
+| Review | Cascade | User reviews are removed. |
+| PropertyVisit | Cascade | Tenant visits and dependent booking rows can be removed. |
+| Booking | Cascade | Tenant booking history can be removed. |
+| Invoice | Cascade | Invoice rows are removed; this is a financial-retention blocker until policy/legal review. |
+| Membership | Cascade | Membership history is removed; this is a billing/entitlement-retention blocker until policy/legal review. |
+| PremiumListing | Cascade | User-associated premium listing rows are removed; property relations also cascade. |
+| Lease | Cascade | Tenant lease rows are removed; this is a contractual-retention blocker until policy/legal review. |
+| Notification | Cascade | User notifications are removed. |
+| Conversation | Cascade | Owner/tenant conversations are removed; messages cascade with the conversation. |
+| Message | Cascade | Sender-linked messages are removed by hard delete; self-service soft delete instead anonymizes message text. |
+| RefreshToken | Cascade | Application refresh sessions are removed. |
+| PasswordResetToken | Cascade | Password-reset tokens are removed. |
+| OtpCode | Cascade | OTP records are removed. |
+| PropertyEnquiry | Cascade | Sender-linked enquiries are removed; property deletion also cascades. |
+| AdminAuditLog | SetNull | Audit event remains while the deleted admin reference is nulled. |
+
+The User model also exposes relation collections for these models; the table records the corresponding relation field behavior from the owning model. Property deletion has a second-order cascade across property-linked media, amenities, visits, bookings, leases, social consent/posts, terms acceptances, and other property dependents. The Worker D1 schema additionally has original-video and generated-reel/publication records; those must be included in the D1 retention inventory independently of Prisma's legacy schema.
+
+### Self-service soft-delete behavior versus hard delete
+
+The inspected NestJS self-service path does not execute the User FK cascades. It anonymizes the User row and retains owned Property rows, booking/lease/membership/invoice history, and other domain records unless explicitly deleted in its transaction. It explicitly removes selected account-scoped rows (devices, refresh tokens, OTP/reset tokens, notifications, favorites, feedback, reviews, and settings), anonymizes authored messages, and revokes social marketing consent. It then attempts legacy storage deletion after commit.
+
+Do not describe this as a complete erasure of all personal data: retained property, transaction, lease, conversation, and audit-related records need field-level anonymization and retention review. Nor should a D1 implementation replace the soft-delete with a hard cascade.
+
+### Implementation blockers before D1 account lifecycle
+
+1. Approve retention and anonymization rules for invoices, payments, memberships, bookings, leases, enquiries, messages/conversations, terms acceptances, and admin audit events.
+2. Decide admin deactivation refresh-session revocation and reactivation semantics.
+3. Define Firebase disable/revoke/delete outbox operations and their retry/compensation policy.
+4. Define exact-key R2 cleanup records that are independent of User/Property foreign-key cascades. Keep original-video and generated-reel cleanup publication-aware; preserve YouTube IDs/URLs/publication timestamps and never delete based only on owner deletion.
+5. Define whether original uploads are retained, quarantined, or deleted after a confirmed published reel, and the retention window for generated reels and failed/unpublished media.
+6. Add serializable/conditional concurrency controls for account state, refresh rotation, and deletion workflow transitions.
+
+No D1 account lifecycle migration, endpoint, Firebase operation, or R2 deletion was added in this audit update.
