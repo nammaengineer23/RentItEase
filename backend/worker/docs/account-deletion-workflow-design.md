@@ -148,7 +148,7 @@ Important distinction: NotificationOutbox is a notification-delivery queue, not 
 | PropertyGeneratedReel | 0027 | Property and User FKs cascade. Stores objectKey and YouTube publication ID/URL/time. |
 | PropertyGeneratedReelUploadIntent | 0028 | Property and User FKs cascade. |
 | SocialMarketingConsent | 0029 | Property and User FKs cascade; consent revocation is represented by approved/revokedAt. |
-| PropertyReelRenderJob | 0030 | Render work with status, attempts and lease fields; the Worker Prisma model currently has no declared FK relations for its property/owner/source/output IDs. |
+| PropertyReelRenderJob | 0030 | Render work with status, attempts and lease fields; runtime D1 inspection confirms four FKs: Property CASCADE, User CASCADE, original-video asset CASCADE, generated-reel output SET NULL. |
 | YouTubeOAuthCredential | 0031 | User FK cascades; stores encrypted credential envelope, status and key version. |
 | YouTubeOAuthAuditEvent | 0032, rebuilt in 0035 | User FK cascades; credential FK uses ON DELETE SET NULL. This is not an independent retention-safe audit ledger for account deletion. |
 | YouTubeOAuthAuthorizationSession | 0033 | User FK cascades; one-time OAuth state and encrypted PKCE verifier. |
@@ -159,6 +159,34 @@ Important distinction: NotificationOutbox is a notification-delivery queue, not 
 | PropertyMediaMultipartPartClaim | 0041 | Session FK cascades; unique session/part claim with expiry. |
 
 Migration 0037 adds an AFTER DELETE trigger for pending IMAGE upload intents only. It queues an independent orphan-cleanup job after the upload expiry grace period. It does not create an account deletion manifest and does not make original-video or generated-reel deletion safe.
+
+
+### Isolated local D1 runtime inspection (2026-12-28)
+
+The Worker Prototype GitHub Actions job applied the complete migration directory to Wrangler's isolated local D1 database and ran `scripts/inspect-local-full-d1-catalog.mjs`. This was local-only: no remote D1 binding, live credentials, Firebase calls, or R2 binding/operations were used.
+
+Verified runtime results from successful Worker job run 52303535981 (catalog inspection step passed):
+- Source SQL migration files: 44.
+- Applied D1 migration records: 44; exact filename set matched the source migration directory.
+- SQLite catalog tables: 51, including Wrangler's `d1_migrations` ledger and isolated compatibility/probe tables.
+- Runtime indexes: 92, including explicit indexes and SQLite autoindexes.
+- Runtime foreign-key edges: 53.
+- `PRAGMA foreign_key_check`: zero violations.
+- Every table's columns, foreign-key actions, and index list were emitted in the job log. The property-specific catalog inspector also passed.
+- The full Worker job completed successfully, including the existing property CHECK/UNIQUE/FK constraint suite, Wrangler failed-migration rollback/retry/idempotency probe, and local Worker health/Prisma checks.
+
+Runtime-specific relationship findings:
+1. `PropertyReelRenderJob` has four actual D1 foreign keys, despite its Worker Prisma model not declaring relation fields: `propertyId -> Property.id ON DELETE CASCADE`; `ownerId -> User.id ON DELETE CASCADE`; `sourceVideoAssetId -> PropertyOriginalVideoAsset.id ON DELETE CASCADE`; and `outputGeneratedReelId -> PropertyGeneratedReel.id ON DELETE SET NULL`. Account deletion can erase render jobs through the owner cascade; property deletion can erase them through the property cascade. Deleting the source original-video asset also cascades the job.
+2. `PropertyGeneratedReelUploadIntent` has both owner and property FKs with ON DELETE CASCADE. This confirms the generated-reel upload intent is not an independent recovery ledger.
+3. `PropertyOriginalVideoAsset` has property and upload-intent FKs with ON DELETE CASCADE, but no direct owner FK. The upload intent itself has a property FK and no direct owner FK.
+4. `PropertyMediaMultipartSession` and `PropertyMediaOrphanCleanupJob` have zero foreign keys, as intended. Their part and part-claim child tables each have a session FK with ON DELETE CASCADE.
+5. `YouTubeOAuthAuditEvent.ownerId` has ON DELETE CASCADE; its credential FK uses ON DELETE SET NULL. It is not retained across physical User deletion.
+6. `YoutubePublicationAttempt` has owner and generated-reel FKs, both ON DELETE CASCADE.
+7. `AdminAuditLog.adminId` uses ON DELETE SET NULL, preserving the audit row.
+
+The runtime inspection supersedes static assumptions where the SQL catalog provides more authoritative evidence. The Prisma schema is not a complete representation of all D1 foreign-key edges: the render-job FKs are present in SQL even though they are not represented as Prisma relations.
+
+The first implementation of the full catalog inspector used one Wrangler query per table/index and passed. The current inspector was then optimized to batch catalog queries in groups of eight to avoid SQLite's compound-SELECT term limit; its validation is tracked separately in CI. The successful run above establishes the complete runtime inventory independently of that optimization.
 
 ### Confirmed relationship hazards
 
