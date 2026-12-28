@@ -1,0 +1,282 @@
+# D1 account deletion workflow design (proposal only)
+
+Status: architecture design; not implemented or activated. No D1 migration, endpoint, Firebase call, R2 operation, or account mutation is included.
+
+## Goals
+
+Provide a recoverable account-deletion process compatible with NestJS self-service soft-delete/anonymization, D1 account-state checks, private R2 media, and YouTube publication records. This is not a hard-delete design and must not cascade away financial, contractual, audit, or publication evidence. Never use broad R2 prefixes or delete original videos/reels merely because an owner requested deletion.
+
+## Proposed lifecycle
+
+ACTIVE -> DELETION_REQUESTED -> DEACTIVATION_COMMITTED -> EXTERNAL_IDENTITY_PENDING -> RETENTION_HOLD -> ANONYMIZATION_READY -> ANONYMIZED
+
+Exceptional states:
+- CANCELLED: only before deactivation commits; cancellation must not override an independent admin suspension.
+- BLOCKED_RETENTION: legal, financial, or contractual hold prevents removal.
+- RETRY_REQUIRED: provider operation failed; account remains deactivated.
+- MANUAL_REVIEW: inconsistent identity, media ownership, publication evidence, or retention classification.
+
+Never physically delete the canonical User row in this workflow. Any future purge policy requires separate approval.
+
+## Atomic request transaction (D1)
+
+1. Conditionally transition the canonical user using compare-and-set; reject conflicting requests.
+2. Set inactive/deleted state so access JWT checks fail on the next guarded request.
+3. Revoke every RentItEase refresh session in the same transaction. Reactivation must never revive old sessions.
+4. Revoke social marketing consent and stop queued/scheduled publishing.
+5. Snapshot immutable provider identifiers such as Firebase UID; never copy credentials or tokens.
+6. Insert idempotent workflow/outbox records in the same D1 batch.
+7. Capture exact R2 object keys and media IDs into an owner-independent cleanup manifest before references can be removed. The manifest is evidence, not deletion authorization.
+8. Preserve audit evidence with actor, request ID, policy version, and timestamps.
+
+Any failed D1 write rolls back the transaction. Never call Firebase or R2 inside it.
+
+## External identity outbox
+
+Use an idempotent outbox unique on request ID plus operation, with leases. Proposed operations:
+- FIREBASE_DISABLE_USER
+- FIREBASE_REVOKE_REFRESH_TOKENS
+
+Process one leased operation at a time with bounded attempts, exponential backoff, sanitized errors, and a durable manual-review state. Retries must be safe if Firebase completed an operation but the Worker crashed before acknowledging it.
+
+Do not delete the Firebase identity in this phase. Keep the UID for reconciliation and audit. Re-enable on cancellation/reactivation is not automatic and requires a separately authorized transition; old application sessions stay revoked.
+
+If Firebase UID is absent, mark NOT_REQUIRED; do not infer UID from email or phone. If Firebase is unavailable, the application account remains inactive and the outbox retryable.
+
+## Retention classification
+
+Each record class must receive RETAIN, ANONYMIZE, DELETE_AFTER_RETENTION, or MANUAL_REVIEW, with policy version and optional hold reference.
+
+Conservative proposal pending legal/product approval:
+- Invoices, payments, refunds, leases, bookings, memberships, premium purchases, and tax/accounting evidence: RETAIN under an approved schedule; no cascade deletion.
+- Admin audit logs and security events: RETAIN; preserve event integrity and use a stable tombstone actor reference where supported.
+- Terms acceptance and consent history: RETAIN as evidence; revoke current marketing consent immediately.
+- Messages, enquiries, reviews, feedback, and profile fields: ANONYMIZE only under an approved field-level policy; preserve safety/abuse evidence where required.
+- Device tokens, OTPs, password-reset tokens, refresh sessions, and ephemeral notifications: revoke/delete during the request transaction where safe.
+- Owned properties: immediately unpublish and disable availability; do not cascade-delete properties or dependent evidence.
+
+This is an engineering proposal, not legal advice or a statement of statutory retention periods. Product/legal approval is a prerequisite.
+
+## R2 cleanup manifest and publication safeguards
+
+Manifest is independent of User and Property foreign-key cascades and records:
+- cleanup item ID and deletion request ID;
+- exact canonical object key and bucket identity;
+- media category, property/media IDs, source row identity and snapshot timestamp;
+- media lifecycle/status and content metadata;
+- generated-reel ID and linked YouTube publication ID/URL/published timestamp, when applicable;
+- policy decision, not-before timestamp, lease/attempt metadata, and final outcome.
+
+Validate canonical object-key format and D1 ownership references. Never accept object keys from the client.
+
+Eligibility:
+- Property images: consider only after unpublishing, retention classification, reference checks, and approved grace period.
+- Original uploaded videos: never delete based only on account deletion; require a distinct approved retention rule and publication-aware check.
+- Generated reels: preserve when linked to confirmed YouTube publication unless explicit policy authorizes removal. Preserve YouTube evidence even if an object is eventually removed.
+- Unpublished, failed, or processing reels: hold for review or approved retention expiry; absence of a YouTube URL is not proof of safe deletion.
+- Missing/conflicting references, unknown media kind, active publication attempt, active upload/multipart lease, or policy gap means MANUAL_REVIEW, never deletion.
+
+Before any future object deletion, executor re-checks lease, exact key, canonical D1 references, media status, publication evidence, policy decision, and not-before time immediately before R2. Delete only the exact manifest key. Retain the manifest for an approved audit period. This design does not implement or enable an executor.
+
+## Concurrency and recovery
+
+- Request creation, session revocation, property unpublishing, consent revocation, and outbox insertion are one atomic D1 transaction.
+- Refresh rotation conditionally consumes a session only while the canonical user is ACTIVE. The request transaction makes subsequent rotations fail.
+- A refresh race has only safe outcomes: refresh completes before deactivation and is revoked by that transaction, or deactivation commits first and refresh cannot issue a replacement.
+- Outbox and manifest workers use compare-and-set leases. Stale workers revalidate immediately before external side effects.
+- Every external operation is idempotent or has a reconciliation query. Crash after provider success but before D1 acknowledgement must be recoverable.
+- Bounded exponential retries; exhausted retries move to MANUAL_REVIEW without reactivating the account.
+
+## API and authorization
+
+- A user may request deletion only for their own canonical account after recent authentication / step-up verification.
+- Admins may inspect status and resolve approved exceptions, but cannot bypass retention or publication guards.
+- Status responses expose safe state/timestamps only, never Firebase identifiers, R2 keys, tokens, or raw provider errors.
+- Duplicate requests are idempotent and return existing state.
+- Account remains inactive throughout pending, retry, and hold states.
+
+## Acceptance tests
+
+1. Atomic rollback if any request-transaction write fails.
+2. Request racing refresh rotation in both orderings; no usable session after request commit.
+3. Existing access JWT rejected after deactivation; Firebase exchange and refresh fail closed.
+4. Duplicate request and duplicate outbox delivery are idempotent.
+5. Firebase disable/revoke success, timeout, and success-before-worker-crash reconcile safely.
+6. Missing Firebase UID is marked not required.
+7. Retention holds block anonymization/purge; financial and lease evidence remains.
+8. Manifest survives User/Property reference changes and FK cascades.
+9. Exact-key validation rejects malformed, cross-owner, and noncanonical keys.
+10. Published reel, active publication attempt, original video, and unpublished reel follow separate rules.
+11. Active multipart/cleanup leases prevent conflicting actions; stale worker cannot perform R2 operation.
+12. All provider behavior is injected and synthetic; tests never contact live Firebase or R2.
+
+
+## Verified Worker D1 migration inventory (2026-12-28)
+
+This section records the SQL migration history on the Worker prototype branch. It is a source-controlled migration audit, not a remote D1 catalog query and not proof that migrations have been applied to any deployed database.
+
+### Existing canonical account tables
+
+| Table | Migration | Relevant relationship / behavior |
+|---|---|---|
+| User | 0011 | Canonical account row; unique email, Firebase UID and phone; active/deleted state. |
+| UserSettings | 0013 | User FK with ON DELETE CASCADE; one row per user. |
+| AppFeedback | 0013 | User FK with ON DELETE CASCADE. |
+| UserDevice | 0014 | User FK with ON DELETE CASCADE; device token unique. |
+| Notification | 0014 | User FK with ON DELETE CASCADE. |
+| RefreshToken | 0015 | User FK with ON DELETE CASCADE; indexed by userId. |
+| PasswordResetToken | 0015 | User FK with ON DELETE CASCADE. |
+| OtpCode | 0015 | User FK with ON DELETE CASCADE. |
+| AdminAuditLog | 0016 | adminId FK uses ON DELETE SET NULL, preserving audit rows when an admin account is deleted. |
+| NotificationOutbox | 0024 | User FK and optional Notification FK both use ON DELETE CASCADE; idempotency key unique. |
+| NotificationOutboxDelivery | 0024 | Outbox event and UserDevice FKs use ON DELETE CASCADE; unique event/device pair. |
+
+Important distinction: NotificationOutbox is a notification-delivery queue, not a Firebase account lifecycle outbox. No dedicated account deletion request or Firebase disable/revoke outbox table exists in the inspected migration directory.
+
+### Existing property, media and publication tables
+
+| Table | Migration | Relevant relationship / behavior |
+|---|---|---|
+| Property | 0017 | ownerId -> User.id ON DELETE CASCADE. |
+| PropertyAmenity | 0017 | Property and Amenity FKs both cascade. |
+| PropertyTermsAcceptance | 0018 | Property and User FKs both cascade; stores terms version and acceptedAt. |
+| PropertyImage | 0019 | Property FK cascades; stores private objectKey. |
+| Favorite, Review | 0021 | User and Property FKs cascade. |
+| PropertyVisit, PropertyEnquiry | 0022 | User and Property FKs cascade. |
+| PropertyMediaUploadIntent | 0025 | Property FK cascades; ownerId is stored but has no User FK in this SQL migration. |
+| PropertyOriginalVideoAsset | 0026 | Property and upload-intent FKs cascade; ownerId is stored but has no User FK. Stores YouTube publication metadata. |
+| PropertyGeneratedReel | 0027 | Property and User FKs cascade. Stores objectKey and YouTube publication ID/URL/time. |
+| PropertyGeneratedReelUploadIntent | 0028 | Property and User FKs cascade. |
+| SocialMarketingConsent | 0029 | Property and User FKs cascade; consent revocation is represented by approved/revokedAt. |
+| PropertyReelRenderJob | 0030 | Render work with status, attempts and lease fields; runtime D1 inspection confirms four FKs: Property CASCADE, User CASCADE, original-video asset CASCADE, generated-reel output SET NULL. |
+| YouTubeOAuthCredential | 0031 | User FK cascades; stores encrypted credential envelope, status and key version. |
+| YouTubeOAuthAuditEvent | 0032, rebuilt in 0035 | User FK cascades; credential FK uses ON DELETE SET NULL. This is not an independent retention-safe audit ledger for account deletion. |
+| YouTubeOAuthAuthorizationSession | 0033 | User FK cascades; one-time OAuth state and encrypted PKCE verifier. |
+| YoutubePublicationAttempt | 0034 | Generated-reel and User FKs cascade; unique attempt per asset. |
+| PropertyMediaOrphanCleanupJob | 0036 | Intentionally no User/Property/upload-intent FK; exact objectKey and lease fields survive cascades. |
+| PropertyMediaMultipartSession | 0038 plus 0042-0043 | Intentionally no User/Property/upload-intent FK; stores owner/property IDs, exact key, R2 upload ID, status, lease, expected bytes and recovery action. |
+| PropertyMediaMultipartPart | 0039, altered in 0040 | Session FK cascades; stores part number, ETag, byte size and upload claim fields. |
+| PropertyMediaMultipartPartClaim | 0041 | Session FK cascades; unique session/part claim with expiry. |
+
+Migration 0037 adds an AFTER DELETE trigger for pending IMAGE upload intents only. It queues an independent orphan-cleanup job after the upload expiry grace period. It does not create an account deletion manifest and does not make original-video or generated-reel deletion safe.
+
+
+### Isolated local D1 runtime inspection (2026-12-28)
+
+The Worker Prototype GitHub Actions job applied the complete migration directory to Wrangler's isolated local D1 database and ran `scripts/inspect-local-full-d1-catalog.mjs`. This was local-only: no remote D1 binding, live credentials, Firebase calls, or R2 binding/operations were used.
+
+Verified runtime results from successful Worker job run 52303535981 (catalog inspection step passed):
+- Source SQL migration files: 44.
+- Applied D1 migration records: 44; exact filename set matched the source migration directory.
+- SQLite catalog tables: 51, including Wrangler's `d1_migrations` ledger and isolated compatibility/probe tables.
+- Runtime indexes: 92, including explicit indexes and SQLite autoindexes.
+- Runtime foreign-key edges: 53.
+- `PRAGMA foreign_key_check`: zero violations.
+- Every table's columns, foreign-key actions, and index list were emitted in the job log. The property-specific catalog inspector also passed.
+- The full Worker job completed successfully, including the existing property CHECK/UNIQUE/FK constraint suite, Wrangler failed-migration rollback/retry/idempotency probe, and local Worker health/Prisma checks.
+
+Runtime-specific relationship findings:
+1. `PropertyReelRenderJob` has four actual D1 foreign keys, despite its Worker Prisma model not declaring relation fields: `propertyId -> Property.id ON DELETE CASCADE`; `ownerId -> User.id ON DELETE CASCADE`; `sourceVideoAssetId -> PropertyOriginalVideoAsset.id ON DELETE CASCADE`; and `outputGeneratedReelId -> PropertyGeneratedReel.id ON DELETE SET NULL`. Account deletion can erase render jobs through the owner cascade; property deletion can erase them through the property cascade. Deleting the source original-video asset also cascades the job.
+2. `PropertyGeneratedReelUploadIntent` has both owner and property FKs with ON DELETE CASCADE. This confirms the generated-reel upload intent is not an independent recovery ledger.
+3. `PropertyOriginalVideoAsset` has property and upload-intent FKs with ON DELETE CASCADE, but no direct owner FK. The upload intent itself has a property FK and no direct owner FK.
+4. `PropertyMediaMultipartSession` and `PropertyMediaOrphanCleanupJob` have zero foreign keys, as intended. Their part and part-claim child tables each have a session FK with ON DELETE CASCADE.
+5. `YouTubeOAuthAuditEvent.ownerId` has ON DELETE CASCADE; its credential FK uses ON DELETE SET NULL. It is not retained across physical User deletion.
+6. `YoutubePublicationAttempt` has owner and generated-reel FKs, both ON DELETE CASCADE.
+7. `AdminAuditLog.adminId` uses ON DELETE SET NULL, preserving the audit row.
+
+The runtime inspection supersedes static assumptions where the SQL catalog provides more authoritative evidence. The Prisma schema is not a complete representation of all D1 foreign-key edges: the render-job FKs are present in SQL even though they are not represented as Prisma relations.
+
+The current full catalog inspector uses one Wrangler query per table, with columns, foreign keys, and index lists returned together. It passed in Worker CI run 52305520859; attempts to batch multiple table PRAGMA inspections hit D1's compound-SELECT term limit and were discarded.
+
+### Confirmed relationship hazards
+
+1. Physical User deletion cascades through refresh sessions, reset tokens, OTPs, devices, notifications, notification outbox, properties, generated reels, social consent, OAuth credentials, OAuth audit events and OAuth authorization sessions. Property deletion separately cascades through property images, terms acceptances, original-video assets, generated reels, consent and publication attempts.
+2. AdminAuditLog is the exception in this group: its adminId becomes NULL rather than deleting the audit row. However, the row does not itself provide a durable account-deletion request ID or immutable account tombstone.
+3. PropertyMediaUploadIntent.ownerId and PropertyOriginalVideoAsset.ownerId are not User foreign keys in their SQL migrations. This helps those rows avoid a direct User cascade, but the upload intent and original-video asset still cascade from Property.
+4. PropertyMediaOrphanCleanupJob and PropertyMediaMultipartSession are deliberately independent of Property/User FKs. They are useful recovery precedents, but their schemas and executors have narrower media-operation semantics and must not be repurposed as a general account deletion queue.
+5. PropertyGeneratedReel and YoutubePublicationAttempt both cascade from User and Property. A hard delete can therefore erase publication evidence unless it is snapshotted first.
+6. YouTubeOAuthAuditEvent currently cascades from User despite its audit role. If account deletion is meant to preserve this evidence, its retention strategy must be addressed explicitly rather than assuming the table is append-only across account deletion.
+
+### Schema parity and catalog limitations
+
+- The current parity script reads every SQL file in backend/worker/migrations, but its manifest's strict column/index/foreign-key contract is scoped to the Property dependency graph and the listed property tables.
+- The Worker Prisma schema contains additional models and relation declarations beyond those whose SQL migration parity is covered by that property manifest.
+- The SQL migration directory contains 44 files, including isolated compatibility probes (with two separately numbered 0026 migrations). Probe tables such as UserScalarProbe, TokenUserProbe and AuthPortUserProbe are not canonical application User/auth tables and must not be mistaken for production account tables.
+- No live, staging, or remote D1 catalog was queried. To prove applied catalog state, a separately authorized synthetic/local D1 run should execute the full migration sequence and inspect PRAGMA table_list, table_info, foreign_key_list, index_list and index_info. Do not use production D1 for this verification.
+
+### Updated migration conclusion
+
+Do not add account-deletion tables until the retention policy and external identity semantics are approved. The current migration inventory confirms that the existing User, RefreshToken, SocialMarketingConsent, publication and media tables should be reused as source records. The missing logical capabilities remain:
+- a durable account deletion request/state record;
+- a Firebase disable/revoke outbox distinct from NotificationOutbox;
+- a retention decision/hold ledger;
+- an owner-independent account media manifest that snapshots exact keys and publication evidence before any cascade can remove source rows.
+
+The manifest must preserve source identifiers and publication evidence without creating cascading foreign keys to User or Property. The future implementation must remain a soft-deactivation/anonymization workflow; it must not physically delete User or automatically delete R2 originals/reels.
+
+## Implementation gates
+
+Do not implement until product/legal approves record-level retention and anonymization; product chooses Firebase disable/revoke and cancellation/reactivation semantics; media owner approves original-video and generated-reel retention; D1 schema inventory is reconciled with current media/social tables and foreign keys; and recent-auth/API authorization requirements are agreed.
+
+After approval, implement separately: D1 schema and repository tests; request transaction and refresh-race tests; Firebase outbox with fake provider; retention classification; media manifest capture; then a separately gated exact-key executor. No production enablement is implied by merging these steps.
+
+
+## Isolated local D1 runtime migration verification (2026-12-28)
+
+The Worker Prototype GitHub Actions job applied the complete source-controlled migration sequence to Wrangler's **local** D1 database and inspected the resulting SQLite catalog. This is runtime evidence, not just a static SQL-file review.
+
+- Source migration files discovered: **44**.
+- Rows recorded in local `d1_migrations`: **44**, with exact filename-set equality against the source directory.
+- Actual SQLite catalog: **51 tables**, **53 foreign-key constraints**, and **92 indexes** (including SQLite primary-key/unique autoindexes).
+- `PRAGMA foreign_key_check`: **0 violations**.
+- The 51-table total includes the intentionally retained synthetic compatibility/probe tables and `d1_migrations`; it is not a count of only production-domain tables.
+- The inspector emits the actual table columns, foreign-key targets/actions, index names/uniqueness/origin/partial status, and table DDL. It reads schema metadata only; no application rows are read.
+- Scope was Wrangler local D1 only. No remote D1 binding, production database, Firebase, or R2 operation was used.
+
+### Runtime-confirmed account and media relationships
+
+Selected results from `PRAGMA foreign_key_list`:
+
+| Child table.column | Parent | ON DELETE |
+|---|---|---|
+| `Property.ownerId` | `User.id` | CASCADE |
+| `RefreshToken.userId` | `User.id` | CASCADE |
+| `NotificationOutbox.userId` | `User.id` | CASCADE |
+| `PropertyGeneratedReel.ownerId` | `User.id` | CASCADE |
+| `PropertyGeneratedReel.propertyId` | `Property.id` | CASCADE |
+| `PropertyGeneratedReelUploadIntent.ownerId` | `User.id` | CASCADE |
+| `PropertyOriginalVideoAsset.propertyId` | `Property.id` | CASCADE |
+| `PropertyOriginalVideoAsset.uploadIntentId` | `PropertyMediaUploadIntent.id` | CASCADE |
+| `YoutubePublicationAttempt.ownerId` | `User.id` | CASCADE |
+| `YoutubePublicationAttempt.assetId` | `PropertyGeneratedReel.id` | CASCADE |
+| `YouTubeOAuthAuditEvent.ownerId` | `User.id` | CASCADE |
+| `YouTubeOAuthAuditEvent.credentialId` | `YouTubeOAuthCredential.id` | SET NULL |
+| `AdminAuditLog.adminId` | `User.id` | SET NULL |
+| `PropertyReelRenderJob.outputGeneratedReelId` | `PropertyGeneratedReel.id` | SET NULL |
+| `PropertyReelRenderJob.sourceVideoAssetId` | `PropertyOriginalVideoAsset.id` | CASCADE |
+
+Important corrections/confirmation from the actual catalog:
+
+- `PropertyOriginalVideoAsset.ownerId` is not a direct User FK; the asset is nevertheless deleted through its Property and upload-intent relationships.
+- `PropertyMediaUploadIntent.ownerId` is not a direct User FK; its Property FK cascades.
+- `PropertyGeneratedReelUploadIntent.ownerId` **is** a User FK with CASCADE.
+- `PropertyReelRenderJob` has four real D1 foreign keys, including owner/property and source/output links; the earlier schema-only note that its Worker model lacked declared relations must not be mistaken for absence of SQL constraints.
+- `PropertyMediaMultipartSession` and `PropertyMediaOrphanCleanupJob` have zero foreign keys, as intended, so recovery/cleanup records survive account/property cascades. Multipart parts and part claims each have a CASCADE FK to their multipart session.
+
+### Index and catalog observations
+
+The local catalog contains 92 indexes across all 51 tables. Relevant examples include:
+- `User`: five indexes (primary-key autoindex plus four unique/ordinary indexes).
+- `Property`: eight indexes, including owner/createdAt and public visibility/location query indexes.
+- `PropertyMediaMultipartSession`: seven indexes, including owner/status, status/nextAttemptAt, and status/expiry.
+- `PropertyMediaOrphanCleanupJob`: five indexes, including status/lease expiry and status/availableAt.
+- `YouTubeOAuthAuditEvent`: owner/createdAt and credential/createdAt indexes.
+- `YoutubePublicationAttempt`: owner/status index plus primary and unique autoindexes.
+
+The complete per-table column, FK, index, and DDL inventory is emitted in the successful CI job log by `scripts/inspect-local-full-d1-catalog.mjs`. The focused runtime report above is intentionally summarized here rather than copying the entire catalog into this design document.
+
+### Verification limitations and migration-design consequence
+
+This establishes that the **current checked-in migration sequence applies successfully to an isolated local D1 instance and produces a referentially consistent catalog**. It does not prove that any remote/staging D1 database has these migrations applied, nor does it validate data migration from PostgreSQL or application-level parity.
+
+No account-deletion migration should be authored yet. Runtime evidence strengthens the reason to avoid hard deletion: User and Property cascades can erase OAuth audit history, generated reels and publication attempts; existing cleanup records are not a general account media manifest or Firebase identity outbox. The next design step remains to obtain explicit retention/legal policy and define the account-deletion request, durable Firebase disable/revoke outbox, retention holds, and owner-independent media manifest before choosing new tables or FK actions.
