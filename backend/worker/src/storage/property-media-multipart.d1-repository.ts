@@ -101,11 +101,15 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
             ("status"='UPLOADING' AND julianday("expiresAt")<=julianday(?)))
             AND ("nextAttemptAt" IS NULL OR julianday("nextAttemptAt")<=julianday(?))
             AND ("leaseExpiresAt" IS NULL OR julianday("leaseExpiresAt")<=julianday(?))
+            AND ("status"!='UPLOADING' OR NOT EXISTS (
+              SELECT 1 FROM "PropertyMediaMultipartPartClaim" p
+              WHERE p."sessionId"="PropertyMediaMultipartSession"."id"
+                AND julianday(p."leaseExpiresAt")>julianday(?)))
             AND (? IS NULL OR "id"=?)
           ORDER BY COALESCE("nextAttemptAt","expiresAt"),"createdAt" LIMIT 1)
         AND ("leaseExpiresAt" IS NULL OR julianday("leaseExpiresAt")<=julianday(?))
         RETURNING ${SESSION_COLUMNS}`)
-        .bind(input.workerId, input.leaseExpiresAt, input.now, input.now, input.now, input.now,
+        .bind(input.workerId, input.leaseExpiresAt, input.now, input.now, input.now, input.now, input.now,
           input.sessionId ?? null, input.sessionId ?? null, input.now)
         .first<PropertyMediaMultipartSession>();
       return result;
