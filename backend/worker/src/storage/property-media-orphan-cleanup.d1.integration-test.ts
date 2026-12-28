@@ -294,7 +294,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
       afterResume?.status === 'COMPLETED' && afterResume.attempts === 2 &&
       deleteCalls === 2 && !physicallyPresent.has(restartKey);
 
-    const expiredLeaseIntentId = `executor-expired-lease-intent-${suffix}`;
+    const expiredLeaseIntentId = `expired-lease-${suffix}`;
     const expiredLeaseKey = `properties/${propertyId}/images/${expiredLeaseIntentId}.webp`;
     await intent(expiredLeaseIntentId, 'IMAGE', expiredLeaseKey);
     await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20, ownerId });
@@ -314,7 +314,7 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
     checks.executorRevalidatesLeaseAfterPreDeleteWait = expiredLeaseResult.status === 'lease_lost' &&
       expiredLeaseDeletes.length === 0;
 
-    const reclaimedDuringWaitIntentId = `executor-reclaimed-during-wait-${suffix}`;
+    const reclaimedDuringWaitIntentId = `reclaimed-wait-${suffix}`;
     const reclaimedDuringWaitKey = `properties/${propertyId}/images/${reclaimedDuringWaitIntentId}.webp`;
     await intent(reclaimedDuringWaitIntentId, 'IMAGE', reclaimedDuringWaitKey);
     await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20, ownerId });
