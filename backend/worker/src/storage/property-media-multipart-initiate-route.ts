@@ -16,7 +16,7 @@ export interface MultipartInitiateStore {
     };
     session: Omit<PropertyMediaMultipartSession,
       'status' | 'createdAt' | 'updatedAt' | 'completedAt' | 'abortedAt' | 'attempts' |
-      'nextAttemptAt' | 'leaseOwner' | 'leaseExpiresAt' | 'lastErrorCode'>;
+      'nextAttemptAt' | 'leaseOwner' | 'leaseExpiresAt' | 'lastErrorCode' | 'recoveryAction'>;
   }): Promise<void>;
 }
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
