@@ -595,3 +595,128 @@ This comparison uses the isolated Wrangler local D1 catalog audit: 44 migration 
 8. How are policy versions managed when in-flight operations are leased?
 
 No SQL, migration, Worker repository, endpoint, Firebase call, R2 binding or cleanup executor is created by this design section. Product/legal retention approval remains mandatory.
+
+
+## Schema-review decision record (pre-migration, 2026-12-28)
+
+Status: recommended engineering decisions for review. This is not legal/product approval and does not authorize SQL or implementation.
+
+### Decision summary
+
+| Topic | Recommended decision | Status |
+|---|---|---|
+| Parent request retention | Retain the request aggregate and workflow evidence; no ordinary cascade purge. A future purge requires a separate approved, auditable process. | Engineering default; duration needs legal approval. |
+| Open-request uniqueness | At most one non-terminal request per subject. Cancelled/completed requests are terminal; a later request gets a new ID and idempotency key. | Engineering default; product confirmation required. |
+| Event ledgers | Keep request-level workflow events and operation-attempt events as separate append-only ledgers. | Engineering decision. |
+| Firebase identifier | Restrict and snapshot Firebase UID before account mutation; retain while provider work/reconciliation is unresolved, then minimize under an approved schedule. | Retention period requires legal/privacy approval. |
+| Media versioning | Bind each manifest item to bucket identity, exact key and immutable captured fingerprint; never retarget an item. Capture provider version ID only if actually supported. | Engineering default; confirm bucket capability. |
+| Hold authority | Separate placement, review and release authority. Review date never auto-releases. Legal holds require designated Legal/Privacy authority. | Authority matrix requires approval. |
+
+### 1. Parent-record retention and FK semantics
+
+Decision:
+- AccountDeletionRequest is the durable parent aggregate. Its ID and immutable request facts are not deleted by ordinary account deletion, cancellation, completion or reactivation.
+- Child operation, decision, hold, manifest and event records use restrictive parent semantics (ON DELETE RESTRICT if implemented as SQL FKs). They must not cascade-delete when User, Property or source rows change.
+- Subject, actor, property, media and provider identifiers are scalar snapshots, not FKs to cascade-sensitive domain rows.
+- No general request-purge endpoint or background purge operation is in scope.
+- If law later requires workflow-evidence deletion, design a separate privileged, auditable purge workflow with its own holds, scope and non-identifying tombstone. Do not solve this by changing child FKs to CASCADE.
+
+Reason: the request explains why access was disabled, which external operations were attempted, and how retention/media decisions were reached. Cascading it destroys evidence needed to explain disputed or incomplete outcomes.
+
+Approval required: Legal/Privacy must approve retention duration and permitted identifying fields. Product must approve post-reactivation visibility of completed request history.
+
+### 2. Open-request uniqueness and idempotency
+
+Decision:
+- Permit at most one open request per subjectUserId.
+- Open states include REQUESTED, DEACTIVATED, MANUAL_REVIEW and any future retry/hold state while unresolved. A hold does not make a request terminal.
+- CANCELLED is terminal only when cancellation is allowed before deactivation commits. COMPLETED is terminal only after all required operations, category decisions and evidence checks reach approved terminal outcomes.
+- A later request after CANCELLED or COMPLETED gets a new requestId, idempotency key and pinned policy version. Never recycle a request.
+- Caller idempotency is scoped to subject and request kind. Same key returns the original request. A different key while an open request exists returns that request or a stable conflict; it never creates a second aggregate.
+- Enforce transactionally in D1. A partial unique index over subject and open states is preferred, with a compare-and-set check in request creation as defense in depth. Exact DDL is deferred.
+
+Reason: one active aggregate prevents workers from making conflicting decisions about the same identity and media.
+
+Approval required: Product confirms re-request after completion/reactivation and whether admin-assisted requests share the same uniqueness scope. Recommended default: subject-level uniqueness across self-service and admin-assisted requests.
+
+### 3. Event-ledger separation
+
+Decision: retain two append-only ledgers:
+- AccountDeletionWorkflowEvent: request state transitions and policy, decision, hold and inventory milestones.
+- AccountDeletionOperationEvent: operation claim, attempt, provider result classification, retry, reconciliation and terminal execution evidence.
+
+Operation events carry requestId and optional operationId; repository validation ensures the operation belongs to that request. Request events may have no operationId. Do not combine both into one polymorphic table in the first migration.
+
+Reason: the ledgers answer different questions and need distinct access, query and retention controls. Neither replaces AdminAuditLog; authorized human actions should also create the appropriate admin audit event correlated to the request.
+
+Integrity: append corrections as compensating events; do not overwrite history. Store stable event codes, actor/worker, timestamps, attempt, correlation ID and sanitized evidence references only. Never store raw provider payloads, credentials, tokens or unnecessary personal data.
+
+Status: engineering decision. Legal/Privacy still approves event retention and visibility.
+
+### 4. Firebase UID and provider identifier retention
+
+Decision:
+- Capture Firebase UID from the authenticated canonical account before any mutation that could anonymize User. Never derive it from email or phone.
+- Keep it only in a restricted request identity snapshot, not generic outbox payloads or user-visible status. Never store Firebase credentials, refresh tokens or raw provider responses.
+- Retain UID while disable/revoke is pending, retryable, uncertain or under manual review. Missing UID is explicitly NOT_REQUIRED; do not reconstruct it.
+- After disable and refresh-token revocation are independently confirmed and reconciliation is complete, mark UID eligible for minimization. Retain only for a legal/privacy-approved evidence period, then erase or use an approved non-reversible keyed reference if correlation is still necessary.
+- A plain hash is not sufficient anonymization. Any keyed reference needs separately controlled key and rotation/retention design.
+
+Reason: UID is needed to target the correct external identity during recovery; indefinite retention after confirmation is not justified by engineering alone.
+
+Approval required: Legal/Privacy specifies post-confirmation duration, storage protection, reader roles and whether pseudonymous evidence is sufficient. Security confirms provider semantics and what counts as independent confirmation.
+
+### 5. Media manifest identity and versioning
+
+Decision: each manifest item represents one exact object incarnation, not a mutable pointer to “latest media”.
+- Capture canonical bucket/account/environment identity, exact canonical object key, source type and scalar provenance, capture time, byte size, content type, and available checksum/provider metadata.
+- Capture an immutable storage version/generation ID only if the configured bucket/API actually exposes a reliable identifier. Do not assume versioning support.
+- Without such an ID, use the strongest available fingerprint (prefer cryptographic checksum; otherwise ETag plus size/content type and key). ETag alone is not a cryptographic content hash.
+- Re-HEAD/reconcile immediately before any future delete. If key, bucket or fingerprint differs, object is unexpectedly missing, or source evidence conflicts, stop and mark MANUAL_REVIEW.
+- Never retarget an existing item. A correction creates a superseding item and event.
+- If one object is referenced by multiple source rows, preserve every source reference in a child reference record; deduplication must not discard provenance.
+- Deletion requires an approved due DELETE_AFTER decision, no matching active hold, no live source/reference or active upload/render/publication lease, canonical key validation and a final fingerprint match.
+
+Reason: a key alone does not prove that bytes at that key are the same bytes originally inventoried.
+
+Approval required: confirm staging R2 bucket capabilities, fingerprint requirements and per-media retention rules. Original videos and generated reels remain separately gated; published reels require explicit policy and publication evidence.
+
+### 6. Hold authority, scope and release
+
+Decision:
+- A hold has a durable header, independently addressable scopes and append-only events. Multiple holds may overlap; every applicable active hold must be released before destructive action.
+- Scope types include whole request/account, category, record, property and media item. Scope IDs are scalar snapshots, not cascading FKs.
+- reviewAt schedules review only; it never expires or releases a hold.
+- Placement and release are separate authorized actions. Record actor, authority class, case/reference, reason, timestamp and sanitized evidence reference for each.
+- Legal, regulatory and investigation holds may be placed/released only by designated Legal/Privacy authority or documented delegate. Ordinary support/admin roles may request review but cannot release these holds.
+- Contract, payment, safety and third-party-rights holds require the designated domain owner, plus Legal/Privacy approval where the hold has legal effect.
+- Never delete original placement/scope history. Narrowing or release is a new event. Reinstatement requires fresh authority evidence.
+- Before every irreversible anonymization or media deletion, recheck all matching active scopes and authority under the current lease. A newly placed hold blocks a waiting worker.
+
+Reason: generic admin authority is insufficient for legal preservation; separation of duties prevents accidental or unauthorized destruction.
+
+Approval required: Product/Legal names authority roles, delegates, evidence requirements, emergency placement path, release quorum, review cadence and hold-event retention. Until approved, hold release remains disabled in implementation; unresolved cases go to manual review.
+
+### D1 reconciliation and migration-readiness outcome
+
+The isolated local D1 catalog remains unchanged and has no request, account-operation, category-decision, hold or account-media-manifest tables. Existing candidates remain source records or reusable operational patterns only:
+- User and RefreshToken support canonical account/session state, not the request aggregate.
+- NotificationOutbox is notification-only, not an identity-operation queue.
+- AdminAuditLog and YouTubeOAuthAuditEvent do not replace the two workflow ledgers; the latter is owner-cascading.
+- PropertyMediaOrphanCleanupJob is an IMAGE-only orphan queue, not an account manifest.
+- PropertyMediaMultipartSession/part claims provide lease/recovery patterns, not retention authorization.
+- Property, OAuth, publication, terms and media rows are cascade-sensitive source inventory and must be snapshotted before any future source mutation.
+- Prisma-only bookings, leases, invoices, memberships and conversations remain an explicit inventory gap until authoritative D1 representation is verified. Missing D1 tables must block completion, not imply empty categories.
+
+### Approval gates before any migration proposal
+
+1. Legal/Privacy approves retention periods and field-level anonymization/deletion for every category, including request/event/hold evidence and Firebase UID.
+2. Product approves repeat-request behavior, completion semantics, self-service/admin parity and user-visible status.
+3. Legal/Privacy approves hold authority/release matrix, emergency placement and any multi-approver rule.
+4. Security confirms Firebase disable/revoke semantics, UID access restrictions and reconciliation evidence.
+5. Storage owner confirms staging bucket identity, version/fingerprint capabilities and media-specific safeguards.
+6. Engineering verifies authoritative D1 coverage for every Prisma business category; unsupported categories remain blocking.
+7. Data governance approves event-ledger access/retention and any future workflow-evidence purge process.
+
+Until these gates are approved, this is a proposed design baseline only. No SQL, migration, schema file, endpoint, Worker operation, Firebase call, R2 binding or production mutation is created or authorized.
+\n
