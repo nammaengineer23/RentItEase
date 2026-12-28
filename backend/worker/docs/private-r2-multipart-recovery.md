@@ -6,7 +6,7 @@ The multipart recovery worker resumes durable D1 sessions for property images an
 
 ## Recovery decisions
 
-- An expired `UPLOADING` session is eligible for abort only after every active D1 part-upload claim lease has expired.
+- An expired `UPLOADING` session and a user-requested `ABORTING` session are eligible for R2 abort only after every active D1 part-upload claim lease has expired.
 - A `FAILED` session is recoverable only when D1 contains an explicit `recoveryAction` of `COMPLETE` or `ABORT`. The worker never infers an operation from `FAILED` alone.
 - `COMPLETING` and `ABORTING` sessions resume their already-selected operation.
 - Completion validates the contiguous D1 part receipt set and exact declared byte total, checks R2 with HEAD, completes the multipart upload only if the object is not already present, then verifies final size and content type before the atomic D1 media/intent/session commit.
