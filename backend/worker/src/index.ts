@@ -140,6 +140,8 @@ import type { RequestIdVariables } from './http/request-id-middleware';
 import { apiErrorHandler } from './http/api-error';
 import { authMeHandler } from './auth/auth-me-route';
 import { createAuthProfileUpdateHandler } from './auth/auth-profile-update-route';
+import { createGetUserSettingsHandler, createUpdateUserSettingsHandler } from './settings/user-settings-route';
+import { runUserSettingsSyntheticTests } from './settings/user-settings-route.synthetic-test';
 import { createAuthChangePasswordHandler } from './auth/auth-change-password-route';
 import { createAuthResetPasswordHandler } from './auth/auth-reset-password-route';
 import { D1PasswordResetRepository } from './auth/password-reset.d1-repository';
@@ -803,6 +805,39 @@ app.post('/properties',
 );
 
 // Favorites are private to the canonical authenticated account. Listing responses never expose private media keys or owner contact fields.
+// User preferences are private to the canonical authenticated account.
+const settingsAuth = createApplicationJwtMiddleware<WorkerEnv>({
+  resolveUser: async (userId, env) => {
+    const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+    try { return await resolveCanonicalApplicationUser(prisma, userId); }
+    finally { await prisma.$disconnect(); }
+  },
+});
+app.get('/settings', settingsAuth, async (context) => {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try {
+    return await createGetUserSettingsHandler({
+      getOrCreate: (userId) => prisma.userSettings.upsert({
+        where: { userId }, update: {}, create: { userId },
+      }),
+      update: async () => { throw new Error('Not used by settings GET route'); },
+    })(context);
+  } finally { await prisma.$disconnect(); }
+});
+app.patch('/settings', settingsAuth, async (context) => {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try {
+    return await createUpdateUserSettingsHandler({
+      getOrCreate: async () => { throw new Error('Not used by settings PATCH route'); },
+      update: (userId, input) => prisma.userSettings.upsert({
+        where: { userId },
+        update: input,
+        create: { userId, ...input },
+      }),
+    })(context);
+  } finally { await prisma.$disconnect(); }
+});
+
 const favoritesAuth = createApplicationJwtMiddleware<WorkerEnv>({
   resolveUser: async (userId, env) => {
     const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
@@ -5006,6 +5041,21 @@ app.post('/db/application-jwt-middleware-test', async (context) => {
     return context.json({
       status: 'unavailable',
       test: 'application-jwt-middleware',
+      reason: error instanceof Error ? error.message : String(error),
+    }, 500);
+  }
+});
+
+// Exercises authenticated user preference defaults, partial updates and validation using synthetic fixtures only.
+app.post('/db/user-settings-route-test', async (context) => {
+  try {
+    const checks = await runUserSettingsSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'user-settings-route', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({
+      status: 'unavailable',
+      test: 'user-settings-route',
       reason: error instanceof Error ? error.message : String(error),
     }, 500);
   }
