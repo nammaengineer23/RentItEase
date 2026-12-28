@@ -288,6 +288,21 @@ export async function runPropertyMediaOrphanCleanupD1IntegrationTests(
       afterResume?.status === 'COMPLETED' && afterResume.attempts === 2 &&
       deleteCalls === 2 && !physicallyPresent.has(restartKey);
 
+    const expiredLeaseIntentId = `executor-expired-lease-intent-${suffix}`;
+    const expiredLeaseKey = `properties/${propertyId}/images/${expiredLeaseIntentId}.webp`;
+    await intent(expiredLeaseIntentId, 'IMAGE', expiredLeaseKey);
+    await repo.enqueueExpired({ now: nowIso, graceCutoff, limit: 20, ownerId });
+    let cleanupClock = new Date(now);
+    const expiredLeaseDeletes: string[] = [];
+    const expiredLeaseResult = await runOnePropertyMediaOrphanCleanup({
+      db, workerId: 'cleanup-executor-expired-lease', uploadIntentId: expiredLeaseIntentId, now,
+      clock: () => cleanupClock,
+      beforeDelete: async () => { cleanupClock = new Date(now.getTime() + 61_000); },
+      bucket: { delete: async (key) => { expiredLeaseDeletes.push(key); } },
+    });
+    checks.executorRevalidatesLeaseAfterPreDeleteWait = expiredLeaseResult.status === 'lease_lost' &&
+      expiredLeaseDeletes.length === 0;
+
     const referencedIntentId = `executor-referenced-intent-${suffix}`;
     const referencedKey = `properties/${propertyId}/images/${referencedIntentId}.webp`;
     await intent(referencedIntentId, 'IMAGE', referencedKey);
