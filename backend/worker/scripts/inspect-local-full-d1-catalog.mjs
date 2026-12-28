@@ -82,19 +82,13 @@ for (const table of tables.map((item) => item.name).sort()) {
   ) AS graph`).find((row) => typeof row.graph === "string");
   assert.ok(encoded, `Missing catalog details for ${table}`);
   const detail = JSON.parse(encoded.graph);
-  const tableIndexes = detail.indexes ?? [];
-  for (const index of tableIndexes) {
-    const indexName = index.name.replaceAll("'", "''");
-    index.columns = jsonRows(
-      `SELECT json_group_array(name) AS columns FROM (SELECT name FROM pragma_index_info('${indexName}') ORDER BY seqno)`,
-      "columns"
-    );
-  }
   graph.push({
     table,
     columns: detail.columns ?? [],
     foreignKeys: detail.foreignKeys ?? [],
-    indexes: tableIndexes,
+    // PRAGMA index_list is the authoritative runtime inventory. Explicit
+    // index SQL and table DDL (including UNIQUE constraints) are retained below.
+    indexes: detail.indexes ?? [],
     createSql: tables.find((item) => item.name === table)?.sql ?? null
   });
 }
