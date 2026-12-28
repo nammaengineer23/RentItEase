@@ -34,6 +34,8 @@ import { createPropertyMediaMultipartD1Repository } from './storage/property-med
 import { processPropertyMediaMultipartRecoveryBatch } from './storage/property-media-multipart-recovery';
 import { runPropertyMediaMultipartRecoverySyntheticTests } from './storage/property-media-multipart-recovery.synthetic-test';
 import type { PropertyMediaR2Bucket } from './storage/property-media-multipart-r2';
+import { inspectPropertyMediaR2Readiness } from './storage/property-media-r2-config';
+import { runPropertyMediaR2ConfigSyntheticTests } from './storage/property-media-r2-config.synthetic-test';
 import { createPublicPropertyMediaHandler } from './storage/public-property-media-route';
 import { createPrivatePropertyMediaHandler } from './storage/private-property-media-route';
 import { createPrivateOriginalVideoHandler } from './storage/private-original-video-route';
@@ -6458,6 +6460,35 @@ app.post('/db/property-media-multipart-complete-route-test', async (context) => 
     return context.json({ status: passed ? 'ok' : 'failed', test: 'property-media-multipart-complete-route', ...checks, realR2Accessed: false }, passed ? 200 : 500);
   } catch (error) {
     return context.json({ status: 'failed', test: 'property-media-multipart-complete-route', reason: error instanceof Error ? error.message : 'unknown error', realR2Accessed: false }, 500);
+  }
+});
+
+app.get('/db/property-media-r2-readiness-test', async (context) => {
+  if (context.env.PROTOTYPE_TEST_MODE !== 'true') return context.json({ status: 'not_found' }, 404);
+  try {
+    const checks = runPropertyMediaR2ConfigSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    const readiness = inspectPropertyMediaR2Readiness(context.env);
+    return context.json({
+      status: passed ? 'ok' : 'failed',
+      test: 'private-r2-readiness',
+      ...checks,
+      configuredEnvironment: {
+        multipartBindingReady: readiness.multipartBindingReady,
+        signedUrlSigningReady: readiness.signedUrlSigningReady,
+        recoveryEnabled: readiness.recoveryEnabled,
+        privateMediaReady: readiness.privateMediaReady,
+        issueCount: readiness.issues.length,
+      },
+      credentialsExposed: false,
+      realR2Accessed: false,
+    }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({
+      status: 'failed', test: 'private-r2-readiness',
+      reason: error instanceof Error ? error.message : 'unknown error',
+      credentialsExposed: false, realR2Accessed: false,
+    }, 500);
   }
 });
 
