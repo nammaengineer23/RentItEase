@@ -13,12 +13,12 @@ const amenityId = `parity-amenity-${randomUUID()}`;
 function execute(sql) {
   return execFileSync("npx", [
     "wrangler", "d1", "execute", database, "--local", "--command", sql
-  ], { cwd: workerRoot, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 4 * 1024 * 1024 });
+  ], { cwd: workerRoot, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 4 * 1024 * 1024, timeout: 30_000 });
 }
 function queryJsonRows(sql, field) {
   const stdout = execFileSync("npx", [
     "wrangler", "d1", "execute", database, "--local", "--json", "--command", sql
-  ], { cwd: workerRoot, encoding: "utf8", maxBuffer: 4 * 1024 * 1024 });
+  ], { cwd: workerRoot, encoding: "utf8", maxBuffer: 4 * 1024 * 1024, timeout: 30_000 });
   const parsed = JSON.parse(stdout);
   const collect = (value, output = []) => {
     if (Array.isArray(value)) {
