@@ -551,10 +551,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<FilledButton>(connectButton).onPressed, isNotNull);
     await tester.tap(connectButton);
-    // Dispatch the tap in the fake-async widget-test zone first, then allow
-    // Dio's real asynchronous adapter handoff to run. Bound the wait so a
-    // regression reports a failure instead of hanging the entire test job.
+    // Confirm the button callback ran before diagnosing Dio's adapter handoff.
     await tester.pump();
+    expect(find.text('Opening Google…'), findsOneWidget);
+
+    // Dio's adapter handoff is asynchronous; bound the wait so regressions
+    // report a failure instead of hanging the entire test job.
     await tester.runAsync(
       () => adapter.postStarted.future.timeout(const Duration(seconds: 2)),
     );
