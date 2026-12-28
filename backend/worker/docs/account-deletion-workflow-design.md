@@ -173,7 +173,7 @@ Migration 0037 adds an AFTER DELETE trigger for pending IMAGE upload intents onl
 
 - The current parity script reads every SQL file in backend/worker/migrations, but its manifest's strict column/index/foreign-key contract is scoped to the Property dependency graph and the listed property tables.
 - The Worker Prisma schema contains additional models and relation declarations beyond those whose SQL migration parity is covered by that property manifest.
-- The SQL migration directory contains 43 files, including isolated compatibility probes. Probe tables such as UserScalarProbe, TokenUserProbe and AuthPortUserProbe are not canonical application User/auth tables and must not be mistaken for production account tables.
+- The SQL migration directory contains 44 files, including isolated compatibility probes (with two separately numbered 0026 migrations). Probe tables such as UserScalarProbe, TokenUserProbe and AuthPortUserProbe are not canonical application User/auth tables and must not be mistaken for production account tables.
 - No live, staging, or remote D1 catalog was queried. To prove applied catalog state, a separately authorized synthetic/local D1 run should execute the full migration sequence and inspect PRAGMA table_list, table_info, foreign_key_list, index_list and index_info. Do not use production D1 for this verification.
 
 ### Updated migration conclusion
