@@ -2140,9 +2140,9 @@ app.patch('/properties/:id',
       return await createUpdatePropertyHandler({
         findProperty: async (id) => prisma.property.findUnique({
           where: { id },
-          select: { id: true, ownerId: true, transactionType: true, price: true, askingPrice: true,
+          select: { id: true, ownerId: true, lifecycleStatus: true, transactionType: true, price: true, askingPrice: true,
             leaseTermMonths: true, leaseRenewalTerms: true, landArea: true, landAreaUnit: true, isVerified: true },
-        }) as Promise<{id:string;ownerId:string;transactionType:string;price:number;askingPrice:number|null;leaseTermMonths:number|null;leaseRenewalTerms:string|null;landArea:number|null;landAreaUnit:string|null;isVerified:boolean}|null>,
+        }) as Promise<{id:string;ownerId:string;lifecycleStatus:string;transactionType:string;price:number;askingPrice:number|null;leaseTermMonths:number|null;leaseRenewalTerms:string|null;landArea:number|null;landAreaUnit:string|null;isVerified:boolean}|null>,
         updateProperty: async ({ id, data }) => prisma.property.update({
           where: { id }, data: data as never,
           include: { owner: { select: { id: true, fullName: true, email: true, phone: true } },
