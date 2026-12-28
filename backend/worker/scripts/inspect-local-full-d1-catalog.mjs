@@ -77,19 +77,24 @@ for (const table of tables.map((item) => item.name).sort()) {
       'onUpdate',on_update,'onDelete',on_delete,'match',"match"
     )) FROM pragma_foreign_key_list('${escaped}')),
     'indexes', (SELECT json_group_array(json_object(
-      'name',ix.name,'unique',ix."unique",'origin',ix.origin,'partial',ix.partial,
-      'columns',(SELECT json_group_array(col.name) FROM (
-        SELECT name FROM pragma_index_info(ix.name) ORDER BY seqno
-      ) AS col)
+      'name',name,'unique',"unique",'origin',origin,'partial',partial
     )) FROM pragma_index_list('${escaped}'))
   ) AS graph`).find((row) => typeof row.graph === "string");
   assert.ok(encoded, `Missing catalog details for ${table}`);
   const detail = JSON.parse(encoded.graph);
+  const tableIndexes = detail.indexes ?? [];
+  for (const index of tableIndexes) {
+    const indexName = index.name.replaceAll("'", "''");
+    index.columns = jsonRows(
+      `SELECT json_group_array(name) AS columns FROM (SELECT name FROM pragma_index_info('${indexName}') ORDER BY seqno)`,
+      "columns"
+    );
+  }
   graph.push({
     table,
     columns: detail.columns ?? [],
     foreignKeys: detail.foreignKeys ?? [],
-    indexes: detail.indexes ?? [],
+    indexes: tableIndexes,
     createSql: tables.find((item) => item.name === table)?.sql ?? null
   });
 }
