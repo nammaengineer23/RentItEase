@@ -111,6 +111,28 @@ export function createPropertyMediaMultipartD1Repository(db: PropertyMediaMultip
       return result;
     },
 
+    /** Converts a claimed due session into its explicit recovery operation without releasing its lease. */
+    async prepareClaimedRecovery(input: {
+      sessionId: string; workerId: string; now: string;
+    }): Promise<PropertyMediaMultipartSession | null> {
+      assertIso(input.now, 'now');
+      return db.prepare(`UPDATE "PropertyMediaMultipartSession"
+        SET "status"=CASE
+              WHEN "status"='UPLOADING' THEN 'ABORTING'
+              WHEN "status"='FAILED' AND "recoveryAction"='COMPLETE' THEN 'COMPLETING'
+              WHEN "status"='FAILED' AND "recoveryAction"='ABORT' THEN 'ABORTING'
+              ELSE "status" END,
+            "recoveryAction"=CASE WHEN "status"='UPLOADING' THEN 'ABORT' ELSE NULL END,
+            "updatedAt"=?
+        WHERE "id"=? AND "leaseOwner"=? AND julianday("leaseExpiresAt")>julianday(?)
+          AND ("status" IN ('COMPLETING','ABORTING') OR
+            ("status"='FAILED' AND "recoveryAction" IN ('COMPLETE','ABORT')) OR
+            ("status"='UPLOADING' AND julianday("expiresAt")<=julianday(?)))
+        RETURNING ${SESSION_COLUMNS}`)
+        .bind(input.now, input.sessionId, input.workerId, input.now, input.now)
+        .first<PropertyMediaMultipartSession>();
+    },
+
     async transition(input: {
       sessionId: string; ownerId: string; from: PropertyMediaMultipartStatus[];
       to: PropertyMediaMultipartStatus; now: string;
