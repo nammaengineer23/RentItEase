@@ -2077,7 +2077,7 @@ app.get('/properties/:id', async (context) => {
   } finally { await prisma.$disconnect(); }
 });
 
-// Delete DB property and cascading references first; do not delete media from legacy Firebase/GCS.
+// Archive the property without cascading media or publication records.
 app.delete('/properties/:id',
   createApplicationJwtMiddleware<WorkerEnv>({
     resolveUser: async (userId, env) => {
