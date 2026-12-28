@@ -4,6 +4,45 @@ function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 
+async function verifyDeleteSignature(url: URL, secretAccessKey: string): Promise<boolean> {
+  const encoder = new TextEncoder();
+  const awsEncode = (value: string) => encodeURIComponent(value).replace(/[!'()*]/g, (character) =>
+    '%' + character.charCodeAt(0).toString(16).toUpperCase()
+  );
+  const date = url.searchParams.get('X-Amz-Date') ?? '';
+  const dateStamp = date.slice(0, 8);
+  const credential = url.searchParams.get('X-Amz-Credential') ?? '';
+  const scope = credential.split('/').slice(1).join('/');
+  const query = Array.from(url.searchParams.entries())
+    .filter(([key]) => key !== 'X-Amz-Signature')
+    .map(([key, value]) => [awsEncode(key), awsEncode(value)] as const)
+    .sort(([keyA, valueA], [keyB, valueB]) =>
+      keyA < keyB ? -1 : keyA > keyB ? 1 : valueA < valueB ? -1 : valueA > valueB ? 1 : 0
+    )
+    .map(([key, value]) => key + '=' + value)
+    .join('&');
+  const canonicalRequest = [
+    'DELETE', url.pathname, query, 'host:' + url.host + '\\n', 'host', 'UNSIGNED-PAYLOAD',
+  ].join('\\n');
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(canonicalRequest));
+  const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const stringToSign = ['AWS4-HMAC-SHA256', date, scope, hash].join('\\n');
+  const hmac = async (key: ArrayBuffer | Uint8Array, value: string) => {
+    const cryptoKey = await crypto.subtle.importKey(
+      'raw', key instanceof Uint8Array ? key : new Uint8Array(key),
+      { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'],
+    );
+    return crypto.subtle.sign('HMAC', cryptoKey, encoder.encode(value));
+  };
+  const dateKey = await hmac(encoder.encode('AWS4' + secretAccessKey), dateStamp);
+  const regionKey = await hmac(dateKey, 'auto');
+  const serviceKey = await hmac(regionKey, 's3');
+  const signingKey = await hmac(serviceKey, 'aws4_request');
+  const signature = Array.from(new Uint8Array(await hmac(signingKey, stringToSign)),
+    (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return signature === url.searchParams.get('X-Amz-Signature');
+}
+
 const config = {
   endpoint: 'https://account-id.r2.cloudflarestorage.com',
   bucket: 'rentitease-private-media',
@@ -35,6 +74,7 @@ export async function runR2PresignerSyntheticTests(): Promise<void> {
   assert(parsedDelete.pathname === '/' + config.bucket + '/' + key, 'DELETE URL must target exactly one private object');
   assert(parsedDelete.searchParams.get('X-Amz-Expires') === '60', 'DELETE URL must default to one-minute expiry');
   assert(parsedDelete.searchParams.get('X-Amz-Signature')?.length === 64, 'DELETE URL must include a SigV4 signature');
+  assert(await verifyDeleteSignature(parsedDelete, config.secretAccessKey), 'DELETE URL must contain a valid SigV4 signature');
 
   const invalidCases: Array<() => Promise<unknown>> = [
     () => createR2PresignedPutUrl(config, 'properties/../private.webp', 'image/webp', { now }),
