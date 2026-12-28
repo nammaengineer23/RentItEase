@@ -2143,11 +2143,18 @@ app.patch('/properties/:id',
           select: { id: true, ownerId: true, lifecycleStatus: true, transactionType: true, price: true, askingPrice: true,
             leaseTermMonths: true, leaseRenewalTerms: true, landArea: true, landAreaUnit: true, isVerified: true },
         }) as Promise<{id:string;ownerId:string;lifecycleStatus:string;transactionType:string;price:number;askingPrice:number|null;leaseTermMonths:number|null;leaseRenewalTerms:string|null;landArea:number|null;landAreaUnit:string|null;isVerified:boolean}|null>,
-        updateProperty: async ({ id, data }) => prisma.property.update({
-          where: { id }, data: data as never,
-          include: { owner: { select: { id: true, fullName: true, email: true, phone: true } },
-            amenities: { include: { amenity: true } }, reviews: true, images: true },
-        }),
+        updateProperty: async ({ id, data }) => {
+          const result = await prisma.property.updateMany({
+            where: { id, lifecycleStatus: { not: 'ARCHIVED' } },
+            data: data as never,
+          });
+          if (result.count !== 1) return null;
+          return prisma.property.findUnique({
+            where: { id },
+            include: { owner: { select: { id: true, fullName: true, email: true, phone: true } },
+              amenities: { include: { amenity: true } }, reviews: true, images: true },
+          });
+        },
       })(context);
     } finally { await prisma.$disconnect(); }
   },
