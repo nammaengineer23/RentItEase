@@ -719,4 +719,64 @@ The isolated local D1 catalog remains unchanged and has no request, account-oper
 7. Data governance approves event-ledger access/retention and any future workflow-evidence purge process.
 
 Until these gates are approved, this is a proposed design baseline only. No SQL, migration, schema file, endpoint, Worker operation, Firebase call, R2 binding or production mutation is created or authorized.
+
+
+## Prisma-to-Worker-D1 account data coverage audit (2026-12-28)
+
+Scope: source-level comparison of the current `backend/prisma/schema.prisma` model declarations against the 44 SQL migration files under `backend/worker/migrations`. Selected migration definitions were inspected for canonical User, Property, authentication, audit, notification, favorites/reviews and visits/enquiries. The prior isolated local D1 catalog run confirms the migration directory was applied locally, but this is not a remote/staging catalog inspection. A model name absent from the migration history is treated as NOT VERIFIED IN D1, not as proof that no equivalent representation exists anywhere.
+
+### Coverage relevant to account disposition
+
+| Prisma model/category | Worker D1 status from migration source | Account-deletion implication |
+|---|---|---|
+| User, RefreshToken, PasswordResetToken, OtpCode | Present in canonical migrations 0011 and 0015 | Existing account/session source. No request workflow or independent identity outbox. |
+| UserSettings, AppFeedback, UserDevice, Notification | Present in 0013/0014 | User-linked rows are cascade-sensitive; apply only approved field-level disposition. |
+| AdminAuditLog | Present in 0016; admin FK is SET NULL | Existing audit evidence, but not a request/operation event ledger. |
+| Property, PropertyAmenity, Amenity | Present in 0012/0017 | Property owner FK cascades from User; archive/unpublish and snapshot before any source mutation. |
+| PropertyTermsAcceptance, PropertyImage | Present in 0018/0019 | Both are property/user lifecycle-sensitive; preserve terms evidence and exact media provenance. |
+| Favorite, Review | Present in 0021 | User and Property FKs cascade; require independent retention/anonymization decisions. |
+| PropertyVisit, PropertyEnquiry | Present in 0022 | User and Property FKs cascade; visit has tenant identity, enquiry has sender identity. |
+| NotificationOutbox, NotificationOutboxDelivery | Present in 0024 | Notification delivery only; both have cascade relationships and must not be repurposed as account outbox. |
+| SocialMarketingConsent | Present in 0029 | Revoke consent promptly; preserve a minimal independent evidence record before any cascade-sensitive removal. |
+| PropertyMediaUploadIntent, PropertyOriginalVideoAsset, PropertyGeneratedReel, upload intents, render jobs, OAuth credentials/sessions/audit, publication attempts | Present in migrations 0025-0035 | Source-of-truth media/publication inventory exists but includes cascade-sensitive records. Preserve evidence before any future source mutation. |
+| PropertyMediaOrphanCleanupJob, multipart sessions/parts/claims | Present in 0036-0043 | Existing media recovery infrastructure only; not account-retention decisions or a general media manifest. |
+
+### Prisma models not represented by a corresponding canonical table in the inspected Worker migration set
+
+The following account-related/business models exist in the Prisma schema but were not found as corresponding canonical D1 table migrations in the inspected migration history:
+
+- Booking
+- Invoice
+- MembershipPlan
+- Membership
+- PremiumListing
+- Lease
+- Payment
+- RazorpayWebhookEvent
+- Conversation
+- Message
+
+These are material blockers. They may contain financial, contractual, tenant/owner, payment, communication or dispute evidence. Account deletion must not be marked complete, and no related records may be assumed absent, until their authoritative D1 representation and retention policy are verified.
+
+The following additional Prisma models were also not matched to canonical D1 migrations in the inspected set and require an explicit scope decision if they can contain or identify account activity:
+- SocialMediaPost
+- SocialMediaAuditEvent
+- SocialMediaSetting
+- SocialCampaign
+- SocialAccountConnection
+- SocialAnalyticsSnapshot
+
+Some Worker D1 tables are intentionally Worker-specific (for example YouTube OAuth/publication and media multipart/recovery tables) and therefore do not appear as same-named Prisma models. They were audited separately in the preceding migration inventory. Similar purpose or naming is not enough to claim semantic parity.
+
+### Important interpretation limits
+
+1. This is a model/migration-source comparison, not a complete row-level data inventory or a live staging D1 query.
+2. The presence of a Prisma model does not prove production PostgreSQL data has been migrated into D1.
+3. A similarly named Worker table does not prove equivalent fields, lifecycle semantics, indexes, constraints or retention behavior.
+4. A category may be marked NOT_APPLICABLE only after authoritative inventory confirms there are no relevant rows and the category is in scope. Missing schema or connector access means INVENTORY_GAP / MANUAL_REVIEW.
+5. Before migration design, engineering must map each missing model to an explicit decision: port to D1, retain in an authoritative external system with a verifiable adapter, or exclude from the D1 account workflow with a documented and approved rationale. No category may silently disappear from the completion gate.
+
+### Result
+
+The current Worker D1 schema is not yet a complete account/business-data inventory for the Prisma domain. The immediate next prerequisite is a model-by-model ownership and data-location reconciliation for the ten financial/contract/conversation models above, followed by the six social models. This audit proposes no schema additions and does not authorize a migration.
 \n
