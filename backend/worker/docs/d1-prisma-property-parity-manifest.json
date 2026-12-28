@@ -1,0 +1,1262 @@
+{
+  "manifestVersion": 1,
+  "status": "prototype_inventory_not_migration_approval",
+  "scope": "Property dependency graph comparison between the current Worker D1 migration history and backend/prisma/schema.prisma",
+  "sources": {
+    "prismaSchema": "backend/prisma/schema.prisma",
+    "workerMigrationsDirectory": "backend/worker/migrations",
+    "currentD1PropertyMigrations": [
+      "backend/worker/migrations/0017_create_canonical_property.sql",
+      "backend/worker/migrations/0018_create_property_terms_acceptance.sql",
+      "backend/worker/migrations/0019_create_property_image.sql",
+      "backend/worker/migrations/0021_create_favorites_and_reviews.sql",
+      "backend/worker/migrations/0022_create_property_visits_and_enquiries.sql"
+    ]
+  },
+  "currentD1PropertyGraph": {
+    "parent": {
+      "table": "Property",
+      "references": [
+        {
+          "table": "User",
+          "column": "ownerId",
+          "targetColumn": "id",
+          "onDelete": "CASCADE",
+          "onUpdate": "CASCADE"
+        }
+      ]
+    },
+    "dependants": [
+      {
+        "table": "PropertyAmenity",
+        "migration": "0017_create_canonical_property.sql",
+        "foreignKeys": [
+          {
+            "column": "propertyId",
+            "target": "Property.id",
+            "onDelete": "CASCADE",
+            "onUpdate": "CASCADE"
+          },
+          {
+            "column": "amenityId",
+            "target": "Amenity.id",
+            "onDelete": "CASCADE",
+            "onUpdate": "CASCADE"
+          }
+        ],
+        "preserve": [
+          "composite primary key",
+          "all property/amenity links"
+        ],
+        "sharedParent": "Amenity"
+      },
+      {
+        "table": "PropertyTermsAcceptance",
+        "migration": "0018_create_property_terms_acceptance.sql",
+        "foreignKeys": [
+          {
+            "column": "propertyId",
+            "target": "Property.id",
+            "onDelete": "CASCADE",
+            "onUpdate": "CASCADE"
+          },
+          {
+            "column": "ownerId",
+            "target": "User.id",
+            "onDelete": "CASCADE",
+            "onUpdate": "CASCADE"
+          }
+        ],
+        "preserve": [
+          "every acceptance id",
+          "ownerId",
+          "termsVersion",
+          "acceptedAt"
+        ]
+      },
+      {
+        "table": "PropertyImage",
+        "migration": "0019_create_property_image.sql",
+        "foreignKeys": [
+          {
+            "column": "propertyId",
+            "target": "Property.id",
+            "onDelete": "CASCADE",
+            "onUpdate": "CASCADE"
+          }
+        ],
+        "preserve": [
+          "every image id",
+          "private objectKey",
+          "isPrimary",
+          "displayOrder",
+          "createdAt",
+          "section",
+          "verified contentType",
+          "verified byteSize"
+        ]
+      },
+      {
+        "table": "Favorite",
+        "migration": "0021_create_favorites_and_reviews.sql",
+        "foreignKeys": [
+          {
+            "column": "userId",
+            "target": "User.id",
+            "onDelete": "CASCADE",
+            "onUpdate": "CASCADE"
+          },
+          {
+            "column": "propertyId",
+            "target": "Property.id",
+            "onDelete": "CASCADE",
+            "onUpdate": "CASCADE"
+          }
+        ],
+        "preserve": [
+          "every favorite id",
+          "userId",
+          "propertyId",
+          "createdAt",
+          "unique user/property constraint"
+        ]
+      },
+      {
+        "table": "Review",
+        "migration": "0021_create_favorites_and_reviews.sql",
+        "foreignKeys": [
+          {
+            "column": "userId",
+            "target": "User.id",
+            "onDelete": "CASCADE",
+            "onUpdate": "CASCADE"
+          },
+          {
+            "column": "propertyId",
+            "target": "Property.id",
+            "onDelete": "CASCADE",
+            "onUpdate": "CASCADE"
+          }
+        ],
+        "preserve": [
+          "every review id",
+          "rating",
+          "comment",
+          "userId",
+          "propertyId",
+          "createdAt",
+          "updatedAt",
+          "unique user/property constraint"
+        ]
+      }
+    ],
+    "note": "This describes tables created by the current Worker migration history, not a claim about any remote or live D1 database catalog. Favorite and Review are now included in the isolated Worker migration history; no production database is changed.",
+    "catalogExpectations": {
+      "Property": {
+        "columnCount": 50,
+        "indexes": [
+          "Property_dailyRentEnabled_idx",
+          "Property_transactionType_isAvailable_createdAt_idx",
+          "Property_transactionType_city_isAvailable_idx",
+          "Property_isVerified_isAvailable_createdAt_idx",
+          "Property_isVerified_isAvailable_city_createdAt_idx",
+          "Property_ownerId_createdAt_idx",
+          "Property_latitudeMicrodegrees_longitudeMicrodegrees_isVerified_isAvailable_idx"
+        ],
+        "foreignKeyCount": 1,
+        "columns": [
+          "id",
+          "title",
+          "description",
+          "pricePaise",
+          "transactionType",
+          "askingPricePaise",
+          "priceNegotiable",
+          "leaseTermMonths",
+          "leaseRenewalTerms",
+          "landArea",
+          "landAreaUnit",
+          "siteFrontage",
+          "siteFacing",
+          "roadAccess",
+          "zoning",
+          "layoutApprovalDetails",
+          "surveyReference",
+          "documentReviewStatus",
+          "dailyRentEnabled",
+          "dailyRentPaise",
+          "address",
+          "city",
+          "state",
+          "country",
+          "pincode",
+          "bedrooms",
+          "bathrooms",
+          "balconies",
+          "floor",
+          "totalFloors",
+          "area",
+          "propertyType",
+          "furnishing",
+          "parking",
+          "petFriendly",
+          "securityDepositPaise",
+          "isAvailable",
+          "isVerified",
+          "lifecycleStatus",
+          "ownerId",
+          "createdAt",
+          "updatedAt",
+          "landmark",
+          "latitudeMicrodegrees",
+          "locality",
+          "longitudeMicrodegrees",
+          "displayOrder",
+          "viewCount",
+          "videoUrl",
+          "videoPublicId"
+        ],
+        "indexColumns": {
+          "Property_dailyRentEnabled_idx": [
+            "dailyRentEnabled"
+          ],
+          "Property_transactionType_isAvailable_createdAt_idx": [
+            "transactionType",
+            "isAvailable",
+            "createdAt"
+          ],
+          "Property_transactionType_city_isAvailable_idx": [
+            "transactionType",
+            "city",
+            "isAvailable"
+          ],
+          "Property_isVerified_isAvailable_createdAt_idx": [
+            "isVerified",
+            "isAvailable",
+            "createdAt"
+          ],
+          "Property_isVerified_isAvailable_city_createdAt_idx": [
+            "isVerified",
+            "isAvailable",
+            "city",
+            "createdAt"
+          ],
+          "Property_ownerId_createdAt_idx": [
+            "ownerId",
+            "createdAt"
+          ],
+          "Property_latitudeMicrodegrees_longitudeMicrodegrees_isVerified_isAvailable_idx": [
+            "latitudeMicrodegrees",
+            "longitudeMicrodegrees",
+            "isVerified",
+            "isAvailable"
+          ]
+        },
+        "checkConstraints": [
+          "\"pricePaise\" BETWEEN -9999999999 AND 9999999999",
+          "\"transactionType\" IN ('RENT','LEASE','SALE','SITE_RENT','SITE_LEASE','SITE_SALE')",
+          "\"askingPricePaise\" IS NULL OR \"askingPricePaise\" BETWEEN -999999999999 AND 999999999999",
+          "\"documentReviewStatus\" IN ('NOT_SUBMITTED','SUBMITTED','UNDER_REVIEW','VERIFIED','REJECTED')",
+          "\"dailyRentPaise\" IS NULL OR \"dailyRentPaise\" BETWEEN -9999999999 AND 9999999999",
+          "\"propertyType\" IN ('APARTMENT','HOUSE','LAND','VILLA','STUDIO','ROOM','PG')",
+          "\"furnishing\" IN ('UNFURNISHED','SEMI_FURNISHED','FULLY_FURNISHED')",
+          "\"securityDepositPaise\" BETWEEN -9999999999 AND 9999999999",
+          "\"lifecycleStatus\" IN ('DRAFT','SUBMITTED','VERIFIED','PUBLISHED','BOOKED','OCCUPIED','UNAVAILABLE','ARCHIVED')",
+          "\"latitudeMicrodegrees\" IS NULL OR \"latitudeMicrodegrees\" BETWEEN -90000000 AND 90000000",
+          "\"longitudeMicrodegrees\" IS NULL OR \"longitudeMicrodegrees\" BETWEEN -180000000 AND 180000000"
+        ],
+        "columnContracts": {
+          "id": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 1,
+            "default": null
+          },
+          "pricePaise": {
+            "type": "BIGINT",
+            "notnull": 1,
+            "pk": 0,
+            "default": null
+          },
+          "transactionType": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 0,
+            "default": "'RENT'"
+          },
+          "ownerId": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 0,
+            "default": null
+          },
+          "priceNegotiable": {
+            "type": "BOOLEAN",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          },
+          "documentReviewStatus": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 0,
+            "default": "'NOT_SUBMITTED'"
+          },
+          "dailyRentEnabled": {
+            "type": "BOOLEAN",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          },
+          "balconies": {
+            "type": "INTEGER",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          },
+          "floor": {
+            "type": "INTEGER",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          },
+          "totalFloors": {
+            "type": "INTEGER",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          },
+          "parking": {
+            "type": "BOOLEAN",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          },
+          "petFriendly": {
+            "type": "BOOLEAN",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          },
+          "isAvailable": {
+            "type": "BOOLEAN",
+            "notnull": 1,
+            "pk": 0,
+            "default": "1"
+          },
+          "isVerified": {
+            "type": "BOOLEAN",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          },
+          "lifecycleStatus": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 0,
+            "default": "'DRAFT'"
+          },
+          "displayOrder": {
+            "type": "INTEGER",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          },
+          "viewCount": {
+            "type": "INTEGER",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          }
+        }
+      },
+      "PropertyAmenity": {
+        "columnCount": 2,
+        "indexes": [],
+        "foreignKeyCount": 2,
+        "columns": [
+          "propertyId",
+          "amenityId"
+        ],
+        "primaryKeyColumns": [
+          "propertyId",
+          "amenityId"
+        ],
+        "columnContracts": {
+          "propertyId": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 1
+          },
+          "amenityId": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 2
+          }
+        }
+      },
+      "PropertyTermsAcceptance": {
+        "columnCount": 5,
+        "indexes": [
+          "PropertyTermsAcceptance_propertyId_acceptedAt_idx",
+          "PropertyTermsAcceptance_ownerId_acceptedAt_idx"
+        ],
+        "foreignKeyCount": 2,
+        "columns": [
+          "id",
+          "propertyId",
+          "ownerId",
+          "termsVersion",
+          "acceptedAt"
+        ],
+        "indexColumns": {
+          "PropertyTermsAcceptance_propertyId_acceptedAt_idx": [
+            "propertyId",
+            "acceptedAt"
+          ],
+          "PropertyTermsAcceptance_ownerId_acceptedAt_idx": [
+            "ownerId",
+            "acceptedAt"
+          ]
+        },
+        "columnContracts": {
+          "id": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 1
+          },
+          "acceptedAt": {
+            "type": "DATETIME",
+            "notnull": 1,
+            "pk": 0,
+            "default": "CURRENT_TIMESTAMP"
+          }
+        }
+      },
+      "PropertyImage": {
+        "columnCount": 9,
+        "indexes": [
+          "PropertyImage_propertyId_displayOrder_idx"
+        ],
+        "foreignKeyCount": 1,
+        "columns": [
+          "id",
+          "objectKey",
+          "isPrimary",
+          "displayOrder",
+          "propertyId",
+          "createdAt",
+          "section",
+          "contentType",
+          "byteSize"
+        ],
+        "indexColumns": {
+          "PropertyImage_propertyId_displayOrder_idx": [
+            "propertyId",
+            "displayOrder"
+          ]
+        },
+        "uniqueIndexes": {
+          "PropertyImage_objectKey_key": [
+            "objectKey"
+          ]
+        },
+        "checkConstraints": [
+          "\"section\" IN ('HALL','KITCHEN','BEDROOM','BATHROOM','BALCONY','DINING','LIVING_ROOM','EXTERIOR','PARKING','OTHER')"
+        ],
+        "columnContracts": {
+          "id": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 1
+          },
+          "objectKey": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 0
+          },
+          "isPrimary": {
+            "type": "BOOLEAN",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          },
+          "displayOrder": {
+            "type": "INTEGER",
+            "notnull": 1,
+            "pk": 0,
+            "default": "0"
+          },
+          "createdAt": {
+            "type": "DATETIME",
+            "notnull": 1,
+            "pk": 0,
+            "default": "CURRENT_TIMESTAMP"
+          },
+          "section": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 0,
+            "default": "'OTHER'"
+          },
+          "contentType": {
+            "type": "TEXT",
+            "notnull": 0,
+            "pk": 0
+          },
+          "byteSize": {
+            "type": "BIGINT",
+            "notnull": 0,
+            "pk": 0
+          }
+        }
+      },
+      "Favorite": {
+        "columnCount": 4,
+        "indexes": [
+          "Favorite_userId_createdAt_idx"
+        ],
+        "foreignKeyCount": 2,
+        "columns": [
+          "id",
+          "userId",
+          "propertyId",
+          "createdAt"
+        ],
+        "indexColumns": {
+          "Favorite_userId_createdAt_idx": [
+            "userId",
+            "createdAt"
+          ]
+        },
+        "uniqueIndexes": {
+          "Favorite_userId_propertyId_key": [
+            "userId",
+            "propertyId"
+          ]
+        },
+        "columnContracts": {
+          "id": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 1
+          },
+          "createdAt": {
+            "type": "DATETIME",
+            "notnull": 1,
+            "pk": 0,
+            "default": "CURRENT_TIMESTAMP"
+          }
+        }
+      },
+      "Review": {
+        "columnCount": 7,
+        "indexes": [
+          "Review_propertyId_idx",
+          "Review_propertyId_createdAt_idx"
+        ],
+        "foreignKeyCount": 2,
+        "columns": [
+          "id",
+          "rating",
+          "comment",
+          "userId",
+          "propertyId",
+          "createdAt",
+          "updatedAt"
+        ],
+        "indexColumns": {
+          "Review_propertyId_idx": [
+            "propertyId"
+          ],
+          "Review_propertyId_createdAt_idx": [
+            "propertyId",
+            "createdAt"
+          ]
+        },
+        "uniqueIndexes": {
+          "Review_userId_propertyId_key": [
+            "userId",
+            "propertyId"
+          ]
+        },
+        "columnContracts": {
+          "id": {
+            "type": "TEXT",
+            "notnull": 1,
+            "pk": 1
+          },
+          "rating": {
+            "type": "INTEGER",
+            "notnull": 1,
+            "pk": 0
+          },
+          "comment": {
+            "type": "TEXT",
+            "notnull": 0,
+            "pk": 0
+          },
+          "createdAt": {
+            "type": "DATETIME",
+            "notnull": 1,
+            "pk": 0,
+            "default": "CURRENT_TIMESTAMP"
+          },
+          "updatedAt": {
+            "type": "DATETIME",
+            "notnull": 1,
+            "pk": 0
+          }
+        }
+      }
+    }
+  },
+  "prismaPropertyDirectDependantsNotYetCreatedByCurrentWorkerMigrations": [
+    "Booking",
+    "Conversation",
+    "Lease",
+    "PremiumListing",
+    "SocialMediaPost"
+  ],
+  "prismaPropertyTransitiveDependantsNotYetCreatedByCurrentWorkerMigrations": [
+    "Invoice",
+    "Message",
+    "Payment",
+    "SocialAnalyticsSnapshot"
+  ],
+  "representationDifferences": [
+    {
+      "area": "money",
+      "prisma": "Decimal currency columns",
+      "workerD1": "integer paise in BigInt columns",
+      "requiredParity": "exact decimal parsing, bounds, nullable semantics, and API JSON number contract"
+    },
+    {
+      "area": "property images",
+      "prisma": "PropertyImage imageUrl and optional publicId in the inspected NestJS schema",
+      "workerD1": "private R2 objectKey",
+      "requiredParity": "preserve private object identity; do not expose permanent public media URLs"
+    },
+    {
+      "area": "coordinates",
+      "prisma": "Decimal latitude/longitude",
+      "workerD1": "signed integer microdegrees",
+      "requiredParity": "document precision and round-trip conversion"
+    }
+  ],
+  "explicitNonGoals": [
+    "Does not assert that all Prisma Property dependants currently exist in Worker D1.",
+    "Does not introspect or describe a remote/staging/production D1 database.",
+    "Does not authorize a table rebuild, migration application, deployment, or architecture cutover."
+  ],
+  "prismaPropertyDependencyGraph": {
+    "models": [
+      "Property",
+      "PropertyAmenity",
+      "PropertyImage",
+      "PropertyTermsAcceptance",
+      "SocialMarketingConsent",
+      "SocialMediaPost",
+      "Favorite",
+      "Review",
+      "PropertyVisit",
+      "Booking",
+      "PremiumListing",
+      "Lease",
+      "Conversation",
+      "PropertyEnquiry",
+      "Payment",
+      "Invoice",
+      "Message",
+      "SocialAnalyticsSnapshot"
+    ],
+    "edges": [
+      {
+        "model": "Booking",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Booking",
+        "field": "tenant",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "tenantId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Booking",
+        "field": "visit",
+        "target": "PropertyVisit",
+        "relationName": null,
+        "fields": [
+          "visitId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Conversation",
+        "field": "owner",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "ownerId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Conversation",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Conversation",
+        "field": "tenant",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "tenantId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Favorite",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Favorite",
+        "field": "user",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "userId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Invoice",
+        "field": "membership",
+        "target": "Membership",
+        "relationName": null,
+        "fields": [
+          "membershipId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "SetNull",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Invoice",
+        "field": "payment",
+        "target": "Payment",
+        "relationName": null,
+        "fields": [
+          "paymentId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "SetNull",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Invoice",
+        "field": "user",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "userId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Lease",
+        "field": "booking",
+        "target": "Booking",
+        "relationName": null,
+        "fields": [
+          "bookingId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Lease",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Lease",
+        "field": "tenant",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "tenantId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Message",
+        "field": "conversation",
+        "target": "Conversation",
+        "relationName": null,
+        "fields": [
+          "conversationId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Message",
+        "field": "sender",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "senderId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Payment",
+        "field": "booking",
+        "target": "Booking",
+        "relationName": null,
+        "fields": [
+          "bookingId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PremiumListing",
+        "field": "membership",
+        "target": "Membership",
+        "relationName": null,
+        "fields": [
+          "membershipId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "DEFAULT",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PremiumListing",
+        "field": "membershipPlan",
+        "target": "MembershipPlan",
+        "relationName": null,
+        "fields": [
+          "membershipPlanId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "DEFAULT",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PremiumListing",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PremiumListing",
+        "field": "user",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "userId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Property",
+        "field": "owner",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "ownerId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PropertyAmenity",
+        "field": "amenity",
+        "target": "Amenity",
+        "relationName": null,
+        "fields": [
+          "amenityId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PropertyAmenity",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PropertyEnquiry",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PropertyEnquiry",
+        "field": "sender",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "senderId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PropertyImage",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PropertyTermsAcceptance",
+        "field": "owner",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "ownerId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PropertyTermsAcceptance",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PropertyVisit",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "PropertyVisit",
+        "field": "tenant",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "tenantId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Review",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "Review",
+        "field": "user",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "userId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "SocialAnalyticsSnapshot",
+        "field": "post",
+        "target": "SocialMediaPost",
+        "relationName": null,
+        "fields": [
+          "postId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "SocialMarketingConsent",
+        "field": "owner",
+        "target": "User",
+        "relationName": null,
+        "fields": [
+          "ownerId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "SocialMarketingConsent",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "SocialMediaPost",
+        "field": "consent",
+        "target": "SocialMarketingConsent",
+        "relationName": null,
+        "fields": [
+          "consentId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "DEFAULT",
+        "onUpdate": "DEFAULT"
+      },
+      {
+        "model": "SocialMediaPost",
+        "field": "property",
+        "target": "Property",
+        "relationName": null,
+        "fields": [
+          "propertyId"
+        ],
+        "references": [
+          "id"
+        ],
+        "onDelete": "Cascade",
+        "onUpdate": "DEFAULT"
+      }
+    ],
+    "scope": "direct Property dependants plus transitive Property-child dependants and their FK edges to shared parent models"
+  },
+  "propertyScalarParity": {
+    "description": "Canonical NestJS Property scalar fields compared with Worker Property scalar fields. Shared names must retain nullability; renamed representations are explicitly mapped and type/nullability checked.",
+    "renamedFields": [
+      {
+        "canonical": "price",
+        "worker": "pricePaise",
+        "canonicalType": "Decimal",
+        "workerType": "BigInt",
+        "optional": false
+      },
+      {
+        "canonical": "askingPrice",
+        "worker": "askingPricePaise",
+        "canonicalType": "Decimal",
+        "workerType": "BigInt",
+        "optional": true
+      },
+      {
+        "canonical": "dailyRent",
+        "worker": "dailyRentPaise",
+        "canonicalType": "Decimal",
+        "workerType": "BigInt",
+        "optional": true
+      },
+      {
+        "canonical": "securityDeposit",
+        "worker": "securityDepositPaise",
+        "canonicalType": "Decimal",
+        "workerType": "BigInt",
+        "optional": false
+      },
+      {
+        "canonical": "latitude",
+        "worker": "latitudeMicrodegrees",
+        "canonicalType": "Decimal",
+        "workerType": "Int",
+        "optional": true
+      },
+      {
+        "canonical": "longitude",
+        "worker": "longitudeMicrodegrees",
+        "canonicalType": "Decimal",
+        "workerType": "Int",
+        "optional": true
+      }
+    ],
+    "note": "This static check verifies field inventory, mapped types, and nullability only; it does not prove conversion correctness, range equivalence, API serialization parity, or D1 runtime catalog parity."
+  },
+  "prismaPropertyDirectDependantsCreatedByCurrentWorkerMigrations": [
+    "PropertyEnquiry",
+    "PropertyVisit",
+    "SocialMarketingConsent"
+  ]
+}

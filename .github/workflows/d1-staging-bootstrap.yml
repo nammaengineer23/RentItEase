@@ -1,0 +1,167 @@
+name: RentItEase - Bootstrap isolated staging D1
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rentitease-staging-d1-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  bootstrap:
+    name: Create and migrate fresh staging D1
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend/worker
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      D1_DATABASE_NAME: rentitease-staging
+    steps:
+      - name: Checkout migration branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate Cloudflare credentials and account identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${CLOUDFLARE_API_TOKEN}" || -z "${CLOUDFLARE_ACCOUNT_ID}" ]]; then
+            echo "::error::Configure CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in GitHub Actions secrets."
+            exit 1
+          fi
+          npx --yes wrangler@4.169.1 whoami 2>&1 | tee /tmp/wrangler-whoami.txt
+          if ! grep -Fq "${CLOUDFLARE_ACCOUNT_ID}" /tmp/wrangler-whoami.txt; then
+            echo "::error::Authenticated Wrangler account does not match CLOUDFLARE_ACCOUNT_ID. No D1 resource was created."
+            exit 1
+          fi
+          echo "Cloudflare account identity confirmed."
+
+      - name: Create a new isolated D1 database (refuse existing name)
+        id: create
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database"
+          listing="$(mktemp)"
+          response="$(mktemp)"
+          trap 'rm -f "$listing" "$response"' EXIT
+          # Filter server-side by the intended database name so the safety
+          # check is not limited to the first page of a large D1 account.
+          curl --silent --show-error --fail-with-body --get \
+            --data-urlencode "name=${D1_DATABASE_NAME}" \
+            --data-urlencode "per_page=1000" \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "$api" > "$listing"
+          jq -e '.success == true and (.result | type == "array")' "$listing" > /dev/null
+          if jq -e --arg name "${D1_DATABASE_NAME}" '.result[]? | select(.name == $name)' "$listing" > /dev/null; then
+            echo "::error::A D1 database named ${D1_DATABASE_NAME} already exists. Refusing to reuse or mutate it. Review its UUID and provision a separately approved fresh target."
+            exit 1
+          fi
+          jq -n --arg name "${D1_DATABASE_NAME}" '{name:$name}' > /tmp/d1-create-payload.json
+          curl --silent --show-error --fail-with-body \
+            -X POST \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "Content-Type: application/json" \
+            --data @/tmp/d1-create-payload.json \
+            "$api" > "$response"
+          jq -e '.success == true and (.result.uuid | type == "string" and length > 20)' "$response" > /dev/null
+          database_id="$(jq -r '.result.uuid' "$response")"
+          echo "::add-mask::${database_id}"
+          echo "database_id=${database_id}" >> "$GITHUB_OUTPUT"
+          echo "Created a new D1 database. UUID is masked in workflow logs."
+
+      - name: Apply all reviewed migrations to the new staging database
+        env:
+          D1_DATABASE_ID: ${{ steps.create.outputs.database_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${D1_DATABASE_ID}"
+          test "${D1_DATABASE_ID}" != "00000000-0000-0000-0000-000000000001"
+          config=".wrangler.staging-bootstrap.jsonc"
+          trap 'rm -f "$config"' EXIT
+          node --input-type=module - "$config" "${D1_DATABASE_NAME}" "${D1_DATABASE_ID}" <<'NODE'
+          import fs from "node:fs";
+          const [output, databaseName, databaseId] = process.argv.slice(2);
+          const source = fs.readFileSync("wrangler.jsonc", "utf8");
+          const nameMatches = source.match(/"database_name"\s*:/g) ?? [];
+          const idMatches = source.match(/"database_id"\s*:/g) ?? [];
+          if (nameMatches.length !== 1 || idMatches.length !== 1) {
+            throw new Error("Expected exactly one D1 binding in the prototype config; refusing ambiguous rewrite.");
+          }
+          const rewritten = source
+            .replace(/"database_name"\s*:\s*"[^"]+"/, '"database_name": ' + JSON.stringify(databaseName))
+            .replace(/"database_id"\s*:\s*"[^"]+"/, '"database_id": ' + JSON.stringify(databaseId));
+          if (rewritten.includes("00000000-0000-0000-0000-000000000001")) {
+            throw new Error("Prototype placeholder UUID remains in generated staging config.");
+          }
+          fs.writeFileSync(output, rewritten, { flag: "wx" });
+          NODE
+          expected_count="$(find migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
+          test "$expected_count" = "44"
+          npx --yes wrangler@4.169.1 d1 migrations list "${D1_DATABASE_NAME}" --remote --config "$config" | tee /tmp/d1-pending-migrations.txt
+          while IFS= read -r migration; do
+            grep -Fq "$migration" /tmp/d1-pending-migrations.txt || {
+              echo "::error::Expected migration is not pending on the newly created database: $migration"
+              exit 1
+            }
+          done < <(find migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sort)
+          npx --yes wrangler@4.169.1 d1 migrations apply "${D1_DATABASE_NAME}" --remote --config "$config"
+
+      - name: Verify migration ledger, schema catalog, and foreign keys
+        env:
+          D1_DATABASE_ID: ${{ steps.create.outputs.database_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected_file="$(mktemp)"
+          query_file="$(mktemp)"
+          response_file="$(mktemp)"
+          trap 'rm -f "$expected_file" "$query_file" "$response_file"' EXIT
+          find migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sort > "$expected_file"
+          test "$(wc -l < "$expected_file" | tr -d ' ')" = "44"
+          query_api="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${D1_DATABASE_ID}/query"
+          run_query() {
+            local sql="$1"
+            jq -n --arg sql "$sql" '{sql:$sql}' > "$query_file"
+            curl --silent --show-error --fail-with-body \
+              -X POST \
+              -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+              -H "Content-Type: application/json" \
+              --data @"$query_file" \
+              "$query_api" > "$response_file"
+            jq -e '.success == true and .result[0].success == true' "$response_file" > /dev/null
+          }
+
+          run_query "SELECT name FROM d1_migrations ORDER BY name;"
+          jq -r '.result[0].results[].name' "$response_file" | sort > /tmp/d1-applied-migrations.txt
+          diff -u "$expected_file" /tmp/d1-applied-migrations.txt
+
+          run_query "SELECT COUNT(*) AS table_count FROM sqlite_master WHERE type='table';"
+          table_count="$(jq -r '.result[0].results[0].table_count' "$response_file")"
+          test "$table_count" -gt 0
+
+          run_query "PRAGMA foreign_key_check;"
+          jq -e '.result[0].results | length == 0' "$response_file" > /dev/null
+          echo "Verified exact 44-file migration ledger, non-empty schema catalog, and zero foreign-key violations."
+      - name: Record safe staging bootstrap summary
+        if: success()
+        env:
+          D1_DATABASE_ID: ${{ steps.create.outputs.database_id }}
+        shell: bash
+        run: |
+          echo "Database: ${D1_DATABASE_NAME}"
+          echo "Database UUID: ${D1_DATABASE_ID}"
+          echo "Migrations applied: 44"
+          echo "No Worker deployment, Neon access, production access, data import, scheduler activation, or social publishing was performed."

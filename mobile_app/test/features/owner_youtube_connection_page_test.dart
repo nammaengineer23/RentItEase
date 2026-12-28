@@ -546,8 +546,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(adapter.getCount, 1);
 
-    await tester.tap(find.text('Connect YouTube'));
+    final connectButton = find.widgetWithText(FilledButton, 'Connect YouTube');
+    await tester.ensureVisible(connectButton);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(connectButton).onPressed, isNotNull);
+    await tester.tap(connectButton);
+    // Confirm the button callback ran before diagnosing Dio's adapter handoff.
     await tester.pump();
+    expect(find.text('Opening Google…'), findsOneWidget);
+
+    // Keep Dio's future chain inside the widget-test fake-async zone.
+    // runAsync would wait in a different zone while this request is queued
+    // by the fake clock, so advance a bounded number of frames instead.
+    for (var attempt = 0;
+        attempt < 10 && !adapter.postStarted.isCompleted;
+        attempt++) {
+      await tester.pump(const Duration(milliseconds: 1));
+    }
+    expect(adapter.postStarted.isCompleted, isTrue);
     expect(adapter.postCount, 1);
 
     await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
@@ -615,6 +631,7 @@ class _YoutubeApiAdapter implements HttpClientAdapter {
   int getCount = 0;
   int deleteCount = 0;
   int postCount = 0;
+  final Completer<void> postStarted = Completer<void>();
   String? lastDeletePath;
 
   @override
@@ -624,7 +641,10 @@ class _YoutubeApiAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     if (options.method.toUpperCase() == 'GET') getCount++;
-    if (options.method.toUpperCase() == 'POST') postCount++;
+    if (options.method.toUpperCase() == 'POST') {
+      postCount++;
+      if (!postStarted.isCompleted) postStarted.complete();
+    }
     if (options.method.toUpperCase() == 'DELETE') {
       deleteCount++;
       lastDeletePath = options.path;
