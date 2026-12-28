@@ -58,7 +58,7 @@ jobs:
           trap 'rm -f "$listing" "$response"' EXIT
           curl --silent --show-error --fail-with-body \
             -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-            "$api" > "$listing"
+            "$api?per_page=1000" > "$listing"
           jq -e '.success == true' "$listing" > /dev/null
           if jq -e --arg name "${D1_DATABASE_NAME}" '.result[]? | select(.name == $name)' "$listing" > /dev/null; then
             echo "::error::A D1 database named ${D1_DATABASE_NAME} already exists. Refusing to reuse or mutate it. Review its UUID and provision a separately approved fresh target."
@@ -112,34 +112,54 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          expected_count="$(find migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
+          test "$expected_count" = "44"
+          query_api="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${D1_DATABASE_ID}/query"
+          query_file="$(mktemp)"
+          response_file="$(mktemp)"
+          trap 'rm -f "$query_file" "$response_file"' EXIT
+          run_query() {
+            local sql="$1"
+            jq -n --arg sql "$sql" '{sql:$sql}' > "$query_file"
+            curl --silent --show-error --fail-with-body \
+              -X POST \
+              -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+              -H "Content-Type: application/json" \
+              --data @"$query_file" \
+              "$query_api" > "$response_file"
+            jq -e '.success == true and .result[0].success == true' "$response_file" > /dev/null
+          }
+
+          # Wrangler's list command reports pending migrations, so verify all 44 are pending before applying.
           config=".wrangler.staging-bootstrap.jsonc"
-          trap 'rm -f "$config"' EXIT
           node --input-type=module - "$config" "${D1_DATABASE_NAME}" "${D1_DATABASE_ID}" <<'NODE'
           import fs from "node:fs";
           const [output, databaseName, databaseId] = process.argv.slice(2);
           const source = fs.readFileSync("wrangler.jsonc", "utf8");
           const rewritten = source
-            .replace(/"database_name"\s*:\s*"[^"]+"/, '"database_name": ' + JSON.stringify(databaseName))
-            .replace(/"database_id"\s*:\s*"[^"]+"/, '"database_id": ' + JSON.stringify(databaseId));
+            .replace(/"database_name"\\s*:\\s*"[^"]+"/, '"database_name": ' + JSON.stringify(databaseName))
+            .replace(/"database_id"\\s*:\\s*"[^"]+"/, '"database_id": ' + JSON.stringify(databaseId));
+          if (rewritten.includes("00000000-0000-0000-0000-000000000001")) throw new Error("Placeholder D1 UUID remains.");
           fs.writeFileSync(output, rewritten, { flag: "wx" });
           NODE
-          expected_count="$(find migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
-          test "$expected_count" = "44"
-          npx --yes wrangler@4.169.1 d1 migrations list "${D1_DATABASE_NAME}" --remote --config "$config" | tee /tmp/d1-migrations-list.txt
+          trap 'rm -f "$query_file" "$response_file" "$config"' EXIT
+          npx --yes wrangler@4.169.1 d1 migrations list "${D1_DATABASE_NAME}" --remote --config "$config" | tee /tmp/d1-pending-migrations.txt
           while IFS= read -r migration; do
-            grep -Fq "$migration" /tmp/d1-migrations-list.txt || {
-              echo "::error::Migration missing from remote ledger output: $migration"
+            grep -Fq "$migration" /tmp/d1-pending-migrations.txt || {
+              echo "::error::Expected migration is not pending on the newly created database: $migration"
               exit 1
             }
-          done < <(find migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sort)
-          npx --yes wrangler@4.169.1 d1 execute "${D1_DATABASE_NAME}" --remote --config "$config" --command "SELECT COUNT(*) AS migration_count FROM d1_migrations; SELECT COUNT(*) AS table_count FROM sqlite_master WHERE type='table'; PRAGMA foreign_key_check;" | tee /tmp/d1-remote-verification.txt
-          grep -Eq '44' /tmp/d1-remote-verification.txt
-          if grep -Eiq 'foreign key constraint failed|no such table: d1_migrations|error:' /tmp/d1-remote-verification.txt; then
-            echo "::error::Remote D1 verification reported a schema or foreign-key failure."
-            exit 1
-          fi
-          echo "Remote staging migration ledger and basic schema/FK checks completed."
+          done < <(find migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\\n' | sort)
 
+          # Query the exact database UUID returned by Cloudflare, not a name-based lookup.
+          run_query "SELECT name FROM d1_migrations ORDER BY name;"
+          jq -e '.result[0].results | length == 0' "$response_file" > /dev/null
+          run_query "SELECT COUNT(*) AS table_count FROM sqlite_master WHERE type='table';"
+          table_count="$(jq -r '.result[0].results[0].table_count' "$response_file")"
+          test "$table_count" -gt 0
+          run_query "PRAGMA foreign_key_check;"
+          jq -e '.result[0].results | length == 0' "$response_file" > /dev/null
+          echo "Fresh D1 is empty before migration; schema catalog query and foreign-key check are healthy."
       - name: Record safe staging bootstrap summary
         if: success()
         env:
