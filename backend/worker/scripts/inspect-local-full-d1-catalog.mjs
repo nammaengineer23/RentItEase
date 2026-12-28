@@ -66,28 +66,31 @@ const requiredTables = [
 for (const name of requiredTables) assert.ok(tableNames.has(name), `Missing canonical D1 table ${name}`);
 
 const graph = [];
-for (const table of tables.map((item) => item.name).sort()) {
-  const escaped = table.replaceAll("'", "''");
-  const encoded = query(`SELECT json_object(
-    'columns', (SELECT json_group_array(json_object(
+for (const item of tables) {
+  const escaped = item.name.replaceAll("'", "''");
+  const tableLiteral = item.name.replaceAll("'", "''");
+  const graphSql = `SELECT json_object(
+    'table','${tableLiteral}',
+    'columns',(SELECT json_group_array(json_object(
       'cid',cid,'name',name,'type',type,'notnull',"notnull",'default',dflt_value,'pk',pk
     )) FROM pragma_table_info('${escaped}')),
-    'foreignKeys', (SELECT json_group_array(json_object(
+    'foreignKeys',(SELECT json_group_array(json_object(
       'id',id,'seq',seq,'table',"table",'from',"from",'to',"to",
       'onUpdate',on_update,'onDelete',on_delete,'match',"match"
     )) FROM pragma_foreign_key_list('${escaped}')),
-    'indexes', (SELECT json_group_array(json_object(
+    'indexes',(SELECT json_group_array(json_object(
       'name',name,'unique',"unique",'origin',origin,'partial',partial
     )) FROM pragma_index_list('${escaped}'))
-  ) AS graph`).find((row) => typeof row.graph === "string");
-  assert.ok(encoded, `Missing catalog details for ${table}`);
-  const detail = JSON.parse(encoded.graph);
+  ) AS graph`;
+  const row = query(graphSql).find((result) => typeof result.graph === "string");
+  assert.ok(row, `Missing catalog graph row for ${item.name}`);
+  const detail = JSON.parse(row.graph);
   graph.push({
-    table,
+    table: detail.table,
     columns: detail.columns ?? [],
     foreignKeys: detail.foreignKeys ?? [],
     indexes: detail.indexes ?? [],
-    createSql: tables.find((item) => item.name === table)?.sql ?? null
+    createSql: item.sql ?? null
   });
 }
 assert.equal(graph.length, tables.length, "Did not inspect every migrated D1 table");
