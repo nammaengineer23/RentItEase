@@ -4,7 +4,7 @@ import { ApiError } from '../http/api-error';
 type Principal = { id: string; role: string };
 type PropertyContext = Context<{ Variables: { applicationUser: Principal } }>;
 type ExistingProperty = {
-  id: string; ownerId: string; transactionType: string; price: number;
+  id: string; ownerId: string; lifecycleStatus: string; transactionType: string; price: number;
   askingPrice: number | null; leaseTermMonths: number | null; leaseRenewalTerms: string | null;
   landArea: number | null; landAreaUnit: string | null; isVerified: boolean;
 };
@@ -83,6 +83,7 @@ export function createUpdatePropertyHandler(store:UpdatePropertyStore){
   const id=context.req.param('id');if(!id||id.length>128)bad('A valid property ID is required.');
   const property=await store.findProperty(id);if(!property)throw new ApiError('not_found','Property not found.');
   const isAdmin=user.role==='ADMIN';
+  if(property.lifecycleStatus==='ARCHIVED')throw new ApiError('conflict','Archived properties cannot be edited or resubmitted.');
   if(property.ownerId!==user.id&&!isAdmin)throw new ApiError('forbidden','You are not allowed to update this property.');
   const body=await context.req.json().catch(()=>null);
   const data=validatePatch(body,property,isAdmin);
