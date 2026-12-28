@@ -56,10 +56,14 @@ jobs:
           listing="$(mktemp)"
           response="$(mktemp)"
           trap 'rm -f "$listing" "$response"' EXIT
-          curl --silent --show-error --fail-with-body \
+          # Filter server-side by the intended database name so the safety
+          # check is not limited to the first page of a large D1 account.
+          curl --silent --show-error --fail-with-body --get \
+            --data-urlencode "name=${D1_DATABASE_NAME}" \
+            --data-urlencode "per_page=1000" \
             -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-            "$api?per_page=1000" > "$listing"
-          jq -e '.success == true' "$listing" > /dev/null
+            "$api" > "$listing"
+          jq -e '.success == true and (.result | type == "array")' "$listing" > /dev/null
           if jq -e --arg name "${D1_DATABASE_NAME}" '.result[]? | select(.name == $name)' "$listing" > /dev/null; then
             echo "::error::A D1 database named ${D1_DATABASE_NAME} already exists. Refusing to reuse or mutate it. Review its UUID and provision a separately approved fresh target."
             exit 1
@@ -91,14 +95,14 @@ jobs:
           import fs from "node:fs";
           const [output, databaseName, databaseId] = process.argv.slice(2);
           const source = fs.readFileSync("wrangler.jsonc", "utf8");
-          const nameMatches = source.match(/"database_name"\s*:/g) ?? [];
-          const idMatches = source.match(/"database_id"\s*:/g) ?? [];
+          const nameMatches = source.match(/"database_name"\\s*:/g) ?? [];
+          const idMatches = source.match(/"database_id"\\s*:/g) ?? [];
           if (nameMatches.length !== 1 || idMatches.length !== 1) {
             throw new Error("Expected exactly one D1 binding in the prototype config; refusing ambiguous rewrite.");
           }
           const rewritten = source
-            .replace(/"database_name"\s*:\s*"[^"]+"/, '"database_name": ' + JSON.stringify(databaseName))
-            .replace(/"database_id"\s*:\s*"[^"]+"/, '"database_id": ' + JSON.stringify(databaseId));
+            .replace(/"database_name"\\s*:\\s*"[^"]+"/, '"database_name": ' + JSON.stringify(databaseName))
+            .replace(/"database_id"\\s*:\\s*"[^"]+"/, '"database_id": ' + JSON.stringify(databaseId));
           if (rewritten.includes("00000000-0000-0000-0000-000000000001")) {
             throw new Error("Prototype placeholder UUID remains in generated staging config.");
           }
@@ -112,7 +116,7 @@ jobs:
               echo "::error::Expected migration is not pending on the newly created database: $migration"
               exit 1
             }
-          done < <(find migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sort)
+          done < <(find migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\\n' | sort)
           npx --yes wrangler@4.169.1 d1 migrations apply "${D1_DATABASE_NAME}" --remote --config "$config"
 
       - name: Verify migration ledger, schema catalog, and foreign keys
@@ -125,7 +129,7 @@ jobs:
           query_file="$(mktemp)"
           response_file="$(mktemp)"
           trap 'rm -f "$expected_file" "$query_file" "$response_file"' EXIT
-          find migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sort > "$expected_file"
+          find migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\\n' | sort > "$expected_file"
           test "$(wc -l < "$expected_file" | tr -d ' ')" = "44"
           query_api="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${D1_DATABASE_ID}/query"
           run_query() {
