@@ -332,3 +332,96 @@ Deactivate access; revoke refresh sessions and active credentials; revoke market
 ### Approval record required before migrations
 
 Product/legal approval must be versioned and identify approvers, jurisdictions/legal basis, per-category action, exact duration and start event, hold conditions/release authority, field-level anonymization map, active-contract handling, Firebase policy, YouTube/source-media policy and audit retention. Only then should schema changes encode the approved policy. This draft authorizes no migration, endpoint, Firebase operation or R2 deletion.
+
+## Account-deletion state transitions and retention-hold decision flow (design only, 2026-12-28)
+
+This section refines the earlier lifecycle into independently recoverable state dimensions. It is intentionally schema-neutral: names below are logical states, not proposed SQL enum values or migration instructions. A single linear status is insufficient because Firebase reconciliation, category-specific retention holds, and media work can progress independently. A hold on an invoice or one media item must not accidentally keep credentials active, nor should an unrelated completed task override that hold.
+
+### State dimensions
+
+| Dimension | States | Meaning |
+|---|---|---|
+| Account request | ACTIVE, REQUESTED, DEACTIVATED, CANCELLED, COMPLETED, MANUAL_REVIEW | User-facing lifecycle. DEACTIVATED is the security boundary; COMPLETED means all required policy actions are resolved, not necessarily that every retained record is erased. |
+| External identity | NOT_REQUIRED, PENDING, DISABLE_PENDING, REVOKE_PENDING, CONFIRMED, RETRY_REQUIRED, MANUAL_REVIEW | Firebase/provider disable and refresh-token revocation progress. Keep disable and revoke outcomes separately auditable even if a compact public status is shown. |
+| Retention assessment (per category/record group) | UNASSESSED, RETAIN, ANONYMIZE_READY, DELETE_AFTER, HOLD, MANUAL_REVIEW, COMPLETED | A decision for each category, with policy version, reason code, reviewer/authority and timestamps. A category can be held while other categories progress. |
+| Media item | SNAPSHOTTED, QUARANTINED, HOLD, ELIGIBLE_AFTER, DELETE_PENDING, DELETED, PRESERVE, MANUAL_REVIEW | Exact-key media lifecycle. Existing upload/multipart and orphan-cleanup state machines remain authoritative for their own sessions; this is not permission to reuse their executor. |
+| Workflow operation | PENDING, LEASED, SUCCEEDED, RETRY_WAIT, FAILED_REQUIRES_REVIEW | Durable operation status for each idempotent action. Provider success must be reconciled before marking SUCCEEDED. |
+
+Do not overload User.isActive/deletedAt or a single deletionStatus field to represent all these dimensions. The canonical account is deactivated once; per-category and provider progress are separate. If the eventual API exposes one summary state, it must be derived deterministically from these dimensions and must not hide a hold or failed external identity action.
+
+### Allowed account-request transitions
+
+| From | To | Preconditions and required effects |
+|---|---|---|
+| ACTIVE | REQUESTED | Authenticated self-service request; recent-auth/step-up check; idempotency key; request and policy version recorded. No irreversible erasure occurs here. |
+| REQUESTED | DEACTIVATED | One atomic D1 transaction: compare-and-set canonical account state; revoke all app refresh sessions; revoke marketing consent; stop/cancel eligible future publication work; unpublish owner listings and block edits; snapshot Firebase UID and exact media/source references; create durable operation and retention-assessment records. If any required write fails, transaction rolls back and state remains REQUESTED/ACTIVE according to the actual committed state. |
+| REQUESTED | CANCELLED | Allowed only before deactivation transaction commits, and only if no independent suspension, fraud hold or admin restriction applies. |
+| DEACTIVATED | DEACTIVATED | Normal processing state while provider actions, retention decisions and category tasks progress. Retries and holds do not reactivate the account. |
+| DEACTIVATED | MANUAL_REVIEW | Identity mismatch, missing/corrupt ownership evidence, conflicting media references, unknown policy category, repeated provider failure, or inconsistent workflow state. |
+| DEACTIVATED | COMPLETED | Only when every required external identity operation is confirmed or explicitly NOT_REQUIRED; every category has an approved terminal decision; all due anonymization/deletion operations are verified; all holds are resolved or are explicitly classified as retained obligations under approved policy; and audit evidence is complete. |
+| MANUAL_REVIEW | DEACTIVATED | Authorized reviewer resolves the inconsistency with recorded evidence and a permitted next action. No direct transition to COMPLETED. |
+| DEACTIVATED / MANUAL_REVIEW | CANCELLED | Not allowed as a general rollback. After deactivation, restoration is a distinct, authorized reactivation workflow with fresh identity verification, new sessions, and explicit policy checks; it must not undo consent revocation, restore queued publishing, or revive old refresh tokens. |
+| COMPLETED | any active state | Not allowed. A later correction or erasure request creates a separately versioned workflow; it must not mutate the completed audit history. |
+
+The request transaction must be idempotent: repeated requests return the existing request state and do not create duplicate operations. Account deactivation is the immediate security action; it must not wait for legal retention assessment or Firebase availability.
+
+### Retention decision precedence
+
+Evaluate each category/record group in this order. Stop at the first applicable higher-priority condition:
+
+1. **Legal hold, court/regulatory request, active investigation, fraud/safety case, or documented dispute hold:** assign HOLD; record the authority/reference, scope, start time, review date and release authority. No anonymization or deletion for the held scope.
+2. **Active contract, tenancy, booking, payment, refund, deposit, tax/accounting or other approved business-record obligation:** assign RETAIN or HOLD according to the approved schedule. Do not erase the identity fields necessary to perform the obligation or resolve a dispute.
+3. **Third-party rights or shared record:** preserve other participants' rights and thread/transaction integrity. Prefer scoped author anonymization only if the approved policy allows it; never delete a shared conversation or property record wholesale.
+4. **Security, consent, audit or publication evidence requirement:** retain the minimum approved evidence, strip secrets, restrict access, and preserve event integrity. Consent revocation takes effect for future marketing immediately even while the revocation evidence is retained.
+5. **Approved anonymization rule exists and no higher-priority hold applies:** assign ANONYMIZE_READY with exact fields, transformation version, validation checks and due time.
+6. **Approved deletion rule exists, retention trigger has occurred, and no hold/reference/lease remains:** assign DELETE_AFTER or ELIGIBLE_AFTER with exact due time. A worker may execute only after revalidating the policy decision and source references immediately before the side effect.
+7. **No matching approved rule, ambiguous category, missing source, or uncertain ownership:** assign MANUAL_REVIEW. Unknown must never default to delete or anonymize.
+
+A hold is scoped by default to the affected records/category, not automatically the entire account. An account-wide hold is permitted only where the approved authority explicitly says so. A hold never restores login, refresh sessions, owner listing visibility, marketing consent or publishing permission.
+
+### Decision and execution flow
+
+1. **Authenticate and accept request.** Verify the canonical user, recent authentication, self-only authority, idempotency key and absence of conflicting state.
+2. **Commit deactivation boundary.** In one D1 transaction, deactivate the account, revoke application refresh sessions, revoke marketing consent, block new owner activity, unpublish listings, capture provider identifiers and exact media/source references, and enqueue durable work. Do not call Firebase or R2 inside the transaction.
+3. **Run independent safety operations.** Cancel future publication and prevent new uploads/renders using their own guarded transitions. Revoke Firebase identity/refresh tokens through an idempotent outbox. These operations continue even if a category is on retention hold.
+4. **Inventory before transformation.** Enumerate all records by canonical owner and relationship, including shared/third-party records and Prisma-only business categories not yet represented in the inspected D1 migrations. Reconcile counts and source identities; missing inventory or schema parity means MANUAL_REVIEW, not an empty category.
+5. **Assign category decisions.** Apply the precedence rules to each category/record group. Persist policy version, action, reason code, legal-hold reference, reviewer, decidedAt and notBefore. Require dual approval for exceptional overrides if product/legal policy specifies it.
+6. **Build media evidence manifest.** Snapshot exact bucket identity, canonical object key, source row/media ID, media type, property/owner IDs, object metadata, upload/render/publication state, YouTube evidence, active leases and retention decision. The manifest is owner-independent and survives User/Property cascades. Do not accept client-supplied keys.
+7. **Execute only due approved actions.** Anonymization uses an explicit field map and preserves required referential integrity. Media deletion uses exact manifest keys only. Re-check hold, due time, canonical references, active leases, publication evidence, policy version and current lease immediately before external effects. Never delete original video or generated reel under a generic account cleanup rule.
+8. **Verify and reconcile.** Read back database changes and provider outcomes; record before/after evidence without copying secrets. If a provider succeeded but acknowledgement was lost, reconcile by provider state rather than repeating a destructive operation blindly.
+9. **Close or retain.** Mark COMPLETED only when terminal conditions are met. A record classified RETAIN can be terminal for the workflow only when the approved policy defines its retention obligation and evidence is preserved. Outstanding holds or unresolved provider operations keep the request open or in MANUAL_REVIEW; the account stays deactivated.
+
+### Hold lifecycle and release controls
+
+- HOLD requires a non-empty reason code, scope, authority/source reference, createdAt, reviewAt and releaseAuthority. Sensitive legal details belong in a restricted evidence store, not a user-visible status response.
+- A hold can be placed by an authorized legal/compliance/admin process; a user or ordinary background worker cannot release it.
+- Release requires the designated authority, a recorded decision and a new evaluation under the currently approved policy version. Release does not itself authorize deletion; the retention decision must be recomputed and its due time checked.
+- Holds are additive. If one record has multiple holds, all must be released before any destructive action. A released hold must not erase the history of earlier holds.
+- A hold that expires or reaches reviewAt is a prompt for review, not automatic release.
+- Any new hold arriving after an item becomes eligible but before the final side effect must win: the executor must re-check the hold immediately before acting and stop if a hold is active.
+- If a hold arrives after an irreversible action has completed, preserve the operation evidence and route the incident to MANUAL_REVIEW; do not claim the action can be rolled back.
+
+### Required concurrency and failure invariants
+
+1. The deactivation transaction wins or loses atomically against refresh rotation; after it commits, no old or replacement application refresh session can be used.
+2. Duplicate request, outbox delivery, hold placement, hold release and category evaluation are idempotent with stable operation IDs.
+3. Every worker action uses a lease with expiry and compare-and-set ownership; stale workers revalidate the lease and hold state immediately before any provider/database/media side effect.
+4. Policy version is pinned to each decision. A policy change requires explicit re-evaluation; it must not silently change the meaning of an already leased deletion.
+5. Provider errors, unknown ownership, missing category inventory, incomplete D1 parity, active multipart/render/publication work, or mismatched media metadata fail closed to retry or MANUAL_REVIEW.
+6. No account lifecycle path performs a broad R2 prefix delete, hard-deletes User/Property, or cascades away publication/contract/audit evidence.
+7. Reactivation is separate from cancellation: it requires fresh authorization, a new session generation, explicit Firebase handling and a deliberate owner/listing/consent decision. Previously revoked consent and old sessions remain revoked.
+
+### Acceptance scenarios to add before implementation
+
+- Account deactivation commits while Firebase is unavailable; account remains blocked and the outbox retries.
+- A legal hold on one invoice does not prevent refresh revocation, listing unpublication or consent revocation, but blocks anonymization of the held invoice scope.
+- Two independent holds on one media item require both releases; review date passing does not auto-release either.
+- A new hold placed while a media worker is waiting prevents the exact-key delete at its final pre-effect check.
+- A shared conversation preserves the other participant's messages while the requesting author's approved fields are anonymized.
+- Active lease/booking/payment or dispute evidence moves only the affected category to RETAIN/HOLD and does not silently erase the property or account.
+- Missing D1 representation for a Prisma business category prevents COMPLETED and produces an explicit inventory gap.
+- Provider success followed by Worker crash is reconciled without duplicate or unsafe destructive calls.
+- A stale worker whose lease was reclaimed cannot anonymize rows or perform R2 operations.
+- Reactivation never restores old refresh sessions, marketing consent, scheduled publishing or previously removed listing visibility automatically.
+
+This state machine and hold flow are design artifacts only. They do not add D1 tables, migrations, endpoints, Firebase calls, R2 bindings or cleanup execution. Product/legal approval remains required for the policy values and authority model.
