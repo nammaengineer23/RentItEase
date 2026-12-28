@@ -1,0 +1,1044 @@
+generator client {
+  provider        = "prisma-client-js"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["driverAdapters"]
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model WorkerProbe {
+  id    Int    @id @default(autoincrement())
+  label String
+}
+
+// First real RentItEase model compatibility probe.
+// Mirrors backend/prisma/schema.prisma without importing production data.
+model AppDownload {
+  id        String   @id @default(cuid())
+  source    String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+
+// Second real RentItEase model compatibility probe.
+// Exercises nullable unique keys and DateTime defaults in SQLite/D1.
+model LandingVisit {
+  id         String   @id @default(cuid())
+  visitorId  String?  @unique
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([lastSeenAt])
+}
+
+
+// Third real RentItEase model compatibility probe.
+// Exercises required text fields, default counters, expiry timestamps and compound indexes.
+model AuthOtpChallenge {
+  id        String   @id @default(cuid())
+  target    String
+  purpose   String
+  otpHash   String
+  attempts  Int      @default(0)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([target, purpose])
+  @@index([expiresAt])
+}
+
+
+// Isolated OtpCode compatibility fixture; kept separate from canonical User.
+enum OtpPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+model OtpCodeUserProbe {
+  id       String        @id
+  otpCodes OtpCodeProbe[]
+}
+
+model OtpCodeProbe {
+  id        String          @id @default(cuid())
+  userId    String
+  email     String
+  otpHash   String
+  purpose   OtpPurpose
+  expiresAt DateTime
+  isUsed    Boolean         @default(false)
+  createdAt DateTime        @default(now())
+  user      OtpCodeUserProbe @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "OtpCodeCanonical_userId_idx")
+  @@index([email], map: "OtpCodeCanonical_email_idx")
+}
+
+// Canonical D1 User scalar foundation copied from the PostgreSQL User model.
+// Domain relations are added only with their corresponding complete D1 model slices.
+enum UserRole {
+  USER
+  OWNER
+  ADMIN
+}
+
+enum OwnerRequestStatus {
+  NONE
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model User {
+  id                 String             @id @default(uuid())
+  fullName           String
+  email              String             @unique
+  firebaseUid        String?            @unique
+  phone              String?            @unique
+  role               UserRole           @default(USER)
+  ownerRequestStatus OwnerRequestStatus @default(NONE)
+  ownerRequestedAt   DateTime?
+  ownerReviewedAt    DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  deletedAt          DateTime?
+  passwordHash       String
+  isActive           Boolean            @default(true)
+  photoUrl           String?
+
+  @@index([ownerRequestStatus])
+  settings     UserSettings?
+  appFeedback  AppFeedback[]
+
+  devices               UserDevice[]
+  notifications         Notification[]
+  notificationOutboxEvents NotificationOutbox[]
+  refreshTokens         RefreshToken[]
+  passwordResetTokens   PasswordResetToken[]
+  otpCodes              OtpCode[]
+  adminAuditLogs        AdminAuditLog[] @relation("AdminAuditLogs")
+  properties            Property[]
+  propertyTermsAcceptances PropertyTermsAcceptance[]
+  favorites             Favorite[]
+  reviews               Review[]
+  tenantVisits          PropertyVisit[] @relation("TenantVisits")
+  propertyEnquiries     PropertyEnquiry[]
+  generatedReels        PropertyGeneratedReel[]
+  generatedReelUploadIntents PropertyGeneratedReelUploadIntent[]
+  socialMarketingConsents SocialMarketingConsent[] @relation("UserSocialMarketingConsents")
+  youtubeOAuthCredentials YouTubeOAuthCredential[]
+  youtubeOAuthAuditEvents YouTubeOAuthAuditEvent[]
+  youtubeOAuthAuthorizationSessions YouTubeOAuthAuthorizationSession[]
+
+}
+
+
+// Fourth RentItEase compatibility probe: User scalar fields only.
+// Relations are intentionally excluded; they are assessed separately.
+enum UserRoleProbe {
+  USER
+  OWNER
+  ADMIN
+}
+
+enum OwnerRequestStatusProbe {
+  NONE
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model UserScalarProbe {
+  id                 String                 @id @default(uuid())
+  fullName           String
+  email              String                 @unique
+  firebaseUid        String?                @unique
+  phone              String?                @unique
+  role               UserRoleProbe         @default(USER)
+  ownerRequestStatus OwnerRequestStatusProbe @default(NONE)
+  ownerRequestedAt   DateTime?
+  ownerReviewedAt    DateTime?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  deletedAt          DateTime?
+  passwordHash       String
+  isActive           Boolean                @default(true)
+  photoUrl           String?
+
+  @@index([ownerRequestStatus])
+}
+
+
+// Isolated auth-token compatibility fixtures; these are not production auth models.
+model TokenUserProbe {
+  id                   String                 @id
+  passwordHash         String                 @default("initial-fixture-hash")
+  refreshTokens        RefreshTokenProbe[]
+  passwordResetTokens  PasswordResetTokenProbe[]
+}
+
+model RefreshTokenProbe {
+  id          String   @id @default(uuid())
+  expiresAt   DateTime
+  userId      String
+  createdAt   DateTime @default(now())
+  hashedToken String
+  browser     String?
+  deviceId    String?
+  deviceName  String?
+  ipAddress   String?
+  lastUsedAt  DateTime?
+  platform    String?
+  user        TokenUserProbe @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model PasswordResetTokenProbe {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      TokenUserProbe @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+
+// Production-shaped auth-port fixtures. These mirror the relevant production
+// User, RefreshToken, and PasswordResetToken scalar fields and constraints;
+// they remain isolated from the minimal compatibility fixtures above.
+enum AuthPortUserRoleProbe {
+  USER
+  OWNER
+  ADMIN
+}
+
+enum AuthPortOwnerRequestStatusProbe {
+  NONE
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model AuthPortUserProbe {
+  id                       String                       @id @default(uuid())
+  fullName                 String
+  email                    String                       @unique
+  firebaseUid              String?                      @unique
+  phone                    String?                      @unique
+  role                     AuthPortUserRoleProbe        @default(USER)
+  ownerRequestStatus       AuthPortOwnerRequestStatusProbe @default(NONE)
+  ownerRequestedAt         DateTime?
+  ownerReviewedAt          DateTime?
+  createdAt                DateTime                     @default(now())
+  updatedAt                DateTime                     @updatedAt
+  deletedAt                DateTime?
+  passwordHash             String
+  isActive                 Boolean                      @default(true)
+  photoUrl                 String?
+  refreshTokens            AuthPortRefreshTokenProbe[]
+  passwordResetTokens      AuthPortPasswordResetTokenProbe[]
+
+  @@index([ownerRequestStatus])
+}
+
+model AuthPortRefreshTokenProbe {
+  id          String            @id @default(uuid())
+  expiresAt   DateTime
+  userId      String
+  createdAt   DateTime          @default(now())
+  hashedToken String
+  browser     String?
+  deviceId    String?
+  deviceName  String?
+  ipAddress   String?
+  lastUsedAt  DateTime?
+  platform    String?
+  user        AuthPortUserProbe @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model AuthPortPasswordResetTokenProbe {
+  id        String            @id @default(cuid())
+  token     String            @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime          @default(now())
+  user      AuthPortUserProbe @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+
+// Canonical Amenity lookup model. PropertyAmenity relation is added with Property.
+model Amenity {
+  id         String            @id @default(cuid())
+  name       String            @unique
+  createdAt  DateTime          @default(now())
+  properties PropertyAmenity[]
+}
+
+// Canonical Property scalar foundation. Currency uses integer paise; coordinates
+// use signed integer microdegrees. Related domain models are staged separately.
+enum PropertyTransactionType {
+  RENT
+  LEASE
+  SALE
+  SITE_RENT
+  SITE_LEASE
+  SITE_SALE
+}
+
+enum PropertyDocumentReviewStatus {
+  NOT_SUBMITTED
+  SUBMITTED
+  UNDER_REVIEW
+  VERIFIED
+  REJECTED
+}
+
+enum PropertyType {
+  APARTMENT
+  HOUSE
+  LAND
+  VILLA
+  STUDIO
+  ROOM
+  PG
+}
+
+enum FurnishingType {
+  UNFURNISHED
+  SEMI_FURNISHED
+  FULLY_FURNISHED
+}
+
+enum PropertyLifecycleStatus {
+  DRAFT
+  SUBMITTED
+  VERIFIED
+  PUBLISHED
+  BOOKED
+  OCCUPIED
+  UNAVAILABLE
+  ARCHIVED
+}
+
+model Property {
+  id                    String                       @id @default(cuid())
+  title                 String
+  description           String
+  pricePaise            BigInt
+  transactionType       PropertyTransactionType      @default(RENT)
+  askingPricePaise      BigInt?
+  priceNegotiable       Boolean                      @default(false)
+  leaseTermMonths       Int?
+  leaseRenewalTerms     String?
+  landArea              Float?
+  landAreaUnit          String?
+  siteFrontage          Float?
+  siteFacing            String?
+  roadAccess            Boolean?
+  zoning                String?
+  layoutApprovalDetails String?
+  surveyReference       String?
+  documentReviewStatus  PropertyDocumentReviewStatus @default(NOT_SUBMITTED)
+  dailyRentEnabled      Boolean                      @default(false)
+  dailyRentPaise        BigInt?
+  address               String
+  city                  String
+  state                 String
+  country               String
+  pincode               String
+  bedrooms              Int
+  bathrooms             Int
+  balconies             Int                          @default(0)
+  floor                 Int                          @default(0)
+  totalFloors           Int                          @default(0)
+  area                  Float
+  propertyType          PropertyType
+  furnishing            FurnishingType
+  parking               Boolean                      @default(false)
+  petFriendly           Boolean                      @default(false)
+  securityDepositPaise  BigInt
+  isAvailable           Boolean                      @default(true)
+  isVerified            Boolean                      @default(false)
+  lifecycleStatus       PropertyLifecycleStatus      @default(DRAFT)
+  ownerId               String
+  createdAt             DateTime                     @default(now())
+  updatedAt             DateTime                     @updatedAt
+  landmark              String?
+  latitudeMicrodegrees  Int?
+  locality              String?
+  longitudeMicrodegrees Int?
+  displayOrder          Int                          @default(0)
+  viewCount             Int                          @default(0)
+  videoUrl              String?
+  videoPublicId         String?
+  owner                 User                         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  amenities             PropertyAmenity[]
+  termsAcceptances      PropertyTermsAcceptance[]
+  favorites             Favorite[]
+  reviews               Review[]
+  visits                PropertyVisit[]
+  enquiries             PropertyEnquiry[]
+  images                PropertyImage[]
+  mediaUploadIntents    PropertyMediaUploadIntent[]
+  originalVideoAssets   PropertyOriginalVideoAsset[]
+  generatedReels        PropertyGeneratedReel[]
+  generatedReelUploadIntents PropertyGeneratedReelUploadIntent[]
+
+  @@index([dailyRentEnabled])
+  @@index([transactionType, isAvailable, createdAt])
+  @@index([transactionType, city, isAvailable])
+  @@index([isVerified, isAvailable, createdAt])
+  @@index([isVerified, isAvailable, city, createdAt])
+  @@index([ownerId, createdAt])
+  @@index([latitudeMicrodegrees, longitudeMicrodegrees, isVerified, isAvailable])
+  socialMarketingConsent SocialMarketingConsent? @relation("PropertySocialMarketingConsent")
+}
+
+
+enum PropertyImageSection {
+  HALL
+  KITCHEN
+  BEDROOM
+  BATHROOM
+  BALCONY
+  DINING
+  LIVING_ROOM
+  EXTERIOR
+  PARKING
+  OTHER
+}
+
+// Persist only the private R2 object identity, never a public media URL.
+model PropertyImage {
+  id           String               @id @default(cuid())
+  objectKey    String               @unique
+  isPrimary    Boolean              @default(false)
+  displayOrder Int                  @default(0)
+  propertyId   String
+  createdAt    DateTime             @default(now())
+  section      PropertyImageSection @default(OTHER)
+  contentType  String?
+  byteSize     BigInt?
+  property     Property             @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId, displayOrder])
+}
+
+
+// Append-only submission evidence: create a new row for every submission/resubmission.
+
+enum OriginalVideoAssetStatus {
+  AVAILABLE
+  DELETE_PENDING
+  DELETED
+}
+
+// Original owner-uploaded video is distinct from generated reels and YouTube media.
+model PropertyOriginalVideoAsset {
+  id                    String                    @id @default(cuid())
+  propertyId            String
+  ownerId               String
+  uploadIntentId        String                    @unique
+  objectKey             String                    @unique
+  contentType           String
+  byteSize              BigInt
+  status                OriginalVideoAssetStatus  @default(AVAILABLE)
+  youtubePublicationId  String?
+  youtubeUrl            String?
+  youtubePublishedAt    DateTime?
+  originalDeletedAt     DateTime?
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+  property              Property                  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  uploadIntent          PropertyMediaUploadIntent  @relation(fields: [uploadIntentId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId, createdAt])
+  @@index([ownerId, status])
+  @@index([youtubePublicationId])
+}
+
+// Generated marketing reels are distinct from owner-uploaded original videos.
+
+// Owner authorization for social marketing is independent of generated-reel storage
+// and must be checked before any rendering or publishing workflow.
+model SocialMarketingConsent {
+  id               String    @id @default(cuid())
+  propertyId       String    @unique
+  ownerId          String
+  approved         Boolean   @default(false)
+  consentVersion   String    @default("1.0")
+  consentedAt      DateTime?
+  revokedAt        DateTime?
+  preparedVideoUrl String?
+  preparedCaption  String?
+  preparedTitle    String?
+  preparedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  owner            User      @relation("UserSocialMarketingConsents", fields: [ownerId], references: [id], onDelete: Cascade)
+  property         Property  @relation("PropertySocialMarketingConsent", fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+  @@index([approved])
+}
+
+model PropertyGeneratedReel {
+  id                   String   @id @default(cuid())
+  propertyId           String
+  ownerId              String
+  objectKey            String   @unique
+  contentType          String
+  byteSize             BigInt
+  status               String   @default("AVAILABLE")
+  youtubePublicationId String?
+  youtubeUrl           String?
+  youtubePublishedAt   DateTime?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  property             Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  owner                User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId, createdAt])
+  @@index([ownerId, status])
+  @@index([youtubePublicationId])
+}
+
+model PropertyReelRenderJob {
+  id                    String   @id
+  propertyId            String
+  ownerId               String
+  sourceVideoAssetId    String
+  consentVersion        String
+  idempotencyKey        String   @unique
+  status                String   @default("PENDING")
+  attempts              Int      @default(0)
+  maxAttempts           Int      @default(3)
+  availableAt           DateTime @default(now())
+  leaseToken            String?
+  leaseExpiresAt        DateTime?
+  rendererJobId         String?
+  outputGeneratedReelId String?
+  lastErrorCode         String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([status, availableAt])
+  @@index([propertyId, createdAt])
+  @@index([ownerId, createdAt])
+  @@index([leaseExpiresAt])
+}
+
+model PropertyGeneratedReelUploadIntent {
+  id          String   @id
+  propertyId  String
+  ownerId     String
+  objectKey   String   @unique
+  contentType String
+  status      String   @default("PENDING")
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+  completedAt DateTime?
+  byteSize    BigInt?
+  property    Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  owner       User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId, status])
+  @@index([ownerId, createdAt])
+  @@index([expiresAt])
+}
+
+model PropertyTermsAcceptance {
+  id           String   @id @default(cuid())
+  propertyId   String
+  ownerId      String
+  termsVersion String
+  acceptedAt   DateTime @default(now())
+  property     Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  owner        User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId, acceptedAt])
+  @@index([ownerId, acceptedAt])
+}
+
+model PropertyAmenity {
+  propertyId String
+  amenityId  String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  amenity    Amenity  @relation(fields: [amenityId], references: [id], onDelete: Cascade)
+
+  @@id([propertyId, amenityId])
+}
+
+
+model UserSettings {
+  id                 String   @id @default(uuid())
+  userId             String   @unique
+  pushNotifications  Boolean  @default(true)
+  emailNotifications Boolean  @default(true)
+  smsNotifications   Boolean  @default(false)
+  darkMode           Boolean  @default(false)
+  language           String   @default("en")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AppFeedback {
+  id         String   @id @default(cuid())
+  userId     String
+  rating     Int
+  comment    String?
+  platform   String?
+  appVersion String?
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([rating])
+  @@index([createdAt])
+}
+
+
+enum NotificationType {
+  VISIT_REQUEST
+  VISIT_APPROVED
+  VISIT_REJECTED
+  VISIT_COMPLETED
+  REVIEW_ADDED
+  FAVORITE_ADDED
+  PROPERTY_APPROVED
+  PROPERTY_REJECTED
+  GENERAL
+  CHAT_MESSAGE
+  VISIT_CANCELLED
+}
+
+model UserDevice {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  platform  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user             User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  outboxDeliveries NotificationOutboxDelivery[]
+
+  @@index([userId])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+  type      NotificationType @default(GENERAL)
+  relatedId String?
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  outboxEvent NotificationOutbox?
+
+  @@index([userId])
+  @@index([relatedId])
+  @@index([userId, isRead, createdAt])
+  @@index([userId, createdAt])
+}
+
+
+// Durable notification event queue; status fields remain strings for compatibility
+// with the canonical PostgreSQL outbox model and D1 delivery-state transitions.
+model NotificationOutbox {
+  id             String                       @id @default(cuid())
+  userId         String
+  notificationId String?                      @unique
+  idempotencyKey String                       @unique
+  title          String
+  body           String
+  data           Json?
+  status         String                       @default("PENDING")
+  attemptCount   Int                          @default(0)
+  maxAttempts    Int                          @default(8)
+  availableAt    DateTime                     @default(now())
+  lockedAt       DateTime?
+  lockToken      String?
+  lastError      String?
+  completedAt    DateTime?
+  createdAt      DateTime                     @default(now())
+  updatedAt      DateTime                     @updatedAt
+  user           User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notification   Notification?                @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  deliveries     NotificationOutboxDelivery[]
+
+  @@index([status, availableAt, createdAt])
+  @@index([lockedAt])
+  @@index([userId, createdAt])
+}
+
+model NotificationOutboxDelivery {
+  id            String             @id @default(cuid())
+  eventId       String
+  deviceId      String
+  status        String             @default("PENDING")
+  attemptCount  Int                @default(0)
+  nextAttemptAt DateTime           @default(now())
+  lastError     String?
+  sentAt        DateTime?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  event         NotificationOutbox @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  device        UserDevice         @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, deviceId])
+  @@index([eventId, status, nextAttemptAt])
+}
+
+
+// Canonical authentication records copied from the PostgreSQL User graph.
+model RefreshToken {
+  id          String   @id @default(uuid())
+  expiresAt   DateTime
+  userId      String
+  createdAt   DateTime @default(now())
+  hashedToken String
+  browser     String?
+  deviceId    String?
+  deviceName  String?
+  ipAddress   String?
+  lastUsedAt  DateTime?
+  platform    String?
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model OtpCode {
+  id        String     @id @default(cuid())
+  userId    String
+  email     String
+  otpHash   String
+  purpose   OtpPurpose
+  expiresAt DateTime
+  isUsed    Boolean    @default(false)
+  createdAt DateTime   @default(now())
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([email])
+}
+
+
+// Canonical administrative audit trail; deleting an admin preserves the audit row.
+model AdminAuditLog {
+  id         String   @id @default(cuid())
+  adminId    String?
+  action     String
+  resource   String
+  resourceId String?
+  before     Json?
+  after      Json?
+  ipAddress  String?
+  device     String?
+  reason     String?
+  createdAt  DateTime @default(now())
+  admin      User?    @relation("AdminAuditLogs", fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([adminId, createdAt])
+  @@index([resource, resourceId, createdAt])
+  @@index([action, createdAt])
+  @@index([createdAt])
+}
+
+
+// Canonical favorite relation. Unique per user/property; cascades with either parent.
+model Favorite {
+  id         String   @id @default(cuid())
+  userId     String
+  propertyId String
+  createdAt  DateTime @default(now())
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, propertyId])
+  @@index([userId, createdAt])
+}
+
+// Canonical property review. One review per user/property; timestamps are UTC.
+model Review {
+  id         String   @id @default(cuid())
+  rating     Int
+  comment    String?
+  userId     String
+  propertyId String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, propertyId])
+  @@index([propertyId])
+  @@index([propertyId, createdAt])
+}
+
+
+// Canonical property visit workflow foundation. Route/state-machine port follows separately.
+enum VisitStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  COMPLETED
+}
+
+model PropertyVisit {
+  id         String      @id @default(cuid())
+  propertyId String
+  tenantId   String
+  visitDate  DateTime
+  status     VisitStatus @default(PENDING)
+  notes      String?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  property   Property    @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  tenant     User        @relation("TenantVisits", fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId])
+  @@index([tenantId])
+  @@index([visitDate])
+  @@index([tenantId, createdAt])
+  @@index([propertyId, visitDate, status])
+}
+
+enum PropertyEnquiryStatus {
+  OPEN
+  CONTACTED
+  CLOSED
+}
+
+model PropertyEnquiry {
+  id         String                @id @default(cuid())
+  propertyId String
+  senderId   String
+  message    String
+  status     PropertyEnquiryStatus @default(OPEN)
+  createdAt  DateTime              @default(now())
+  updatedAt  DateTime              @updatedAt
+  property   Property              @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  sender     User                  @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId, status, createdAt])
+  @@index([senderId, createdAt])
+}
+
+
+// Short-lived upload intents keep private object keys server-side until finalize.
+enum PropertyMediaKind {
+  IMAGE
+  ORIGINAL_VIDEO
+}
+
+enum PropertyMediaUploadStatus {
+  PENDING
+  COMPLETED
+  EXPIRED
+  REJECTED
+}
+
+model PropertyMediaUploadIntent {
+  id          String                    @id @default(cuid())
+  propertyId  String
+  ownerId     String
+  objectKey   String                    @unique
+  mediaKind   PropertyMediaKind
+  contentType String
+  status      PropertyMediaUploadStatus @default(PENDING)
+  expiresAt   DateTime
+  createdAt   DateTime                  @default(now())
+  completedAt DateTime?
+  byteSize    BigInt?
+  property    Property                  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  originalVideoAsset PropertyOriginalVideoAsset?
+
+  @@index([propertyId, status, createdAt])
+  @@index([ownerId, status, expiresAt])
+  @@index([status, expiresAt])
+}
+
+// Durable R2 multipart state; deliberately has no cascading relation so cleanup survives deletion.
+model PropertyMediaMultipartSession {
+  id                 String   @id
+  uploadIntentId     String   @unique
+  r2UploadId         String   @unique
+  propertyId         String
+  ownerId            String
+  mediaKind          String
+  objectKey          String   @unique
+  contentType        String
+  partSize           Int
+  maxBytes           Int
+  expectedBytes      Int
+  expectedPartCount  Int
+  status             String   @default("UPLOADING")
+  expiresAt          DateTime
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime
+  completedAt        DateTime?
+  abortedAt          DateTime?
+  attempts           Int      @default(0)
+  nextAttemptAt      DateTime?
+  leaseOwner         String?
+  leaseExpiresAt     DateTime?
+  lastErrorCode      String?
+  recoveryAction     String?
+
+  @@index([status, expiresAt])
+  @@index([status, nextAttemptAt])
+  parts              PropertyMediaMultipartPart[]
+  @@index([ownerId, status])
+}
+
+model PropertyMediaMultipartPart {
+  id         String   @id
+  sessionId  String
+  partNumber Int
+  etag          String
+  byteSize      Int
+  status        String   @default("UPLOADED")
+  leaseOwner    String?
+  leaseExpiresAt DateTime?
+  createdAt     DateTime @default(now())
+  session       PropertyMediaMultipartSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, partNumber])
+  @@index([sessionId, partNumber])
+  @@index([status, leaseExpiresAt])
+}
+
+// Encrypted YouTube OAuth refresh-token envelopes; plaintext tokens and key material never enter D1.
+enum YouTubeOAuthCredentialStatus {
+  ACTIVE
+  REVOKED
+}
+
+model YouTubeOAuthCredential {
+  id               String                       @id @default(cuid())
+  ownerId          String
+  youtubeChannelId String                       @unique
+  channelTitle     String?
+  envelopeVersion  Int                          @default(1)
+  keyVersion       String
+  iv               String?
+  ciphertext       String?
+  status           YouTubeOAuthCredentialStatus @default(ACTIVE)
+  connectedAt      DateTime                     @default(now())
+  lastRefreshedAt  DateTime?
+  revokedAt        DateTime?
+  createdAt        DateTime                     @default(now())
+  updatedAt        DateTime                     @updatedAt
+  owner            User                         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  auditEvents      YouTubeOAuthAuditEvent[]
+
+  @@index([ownerId, status, updatedAt])
+  @@index([status, updatedAt])
+}
+
+
+enum YouTubeOAuthAuditEventType {
+  CONNECTED
+  REFRESHED
+  REFRESH_CONFLICT
+  ROTATED
+  DISCONNECT_REMOTE_CONFIRMED
+  DISCONNECT_REMOTE_REJECTED
+  DISCONNECT_REMOTE_UNAVAILABLE
+  LOCAL_REVOKED
+  REFRESH_UNAVAILABLE
+  ROTATION_CONFLICT
+  LOCAL_REVOKE_CONFLICT
+}
+
+enum YouTubeOAuthAuditOutcome {
+  SUCCESS
+  CONFLICT
+  REJECTED
+  UNAVAILABLE
+}
+
+model YouTubeOAuthAuditEvent {
+  id           String                    @id
+  ownerId      String
+  credentialId String?
+  eventType    YouTubeOAuthAuditEventType
+  outcome      YouTubeOAuthAuditOutcome
+  createdAt    DateTime                  @default(now())
+  owner        User                      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  credential   YouTubeOAuthCredential?   @relation(fields: [credentialId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId, createdAt])
+  @@index([credentialId, createdAt])
+}
+
+// Short-lived, one-time YouTube OAuth state. State is SHA-256 hashed and the
+// PKCE verifier is AES-GCM encrypted before it reaches D1.
+model YouTubeOAuthAuthorizationSession {
+  id              String   @id
+  ownerId         String
+  stateHash       String   @unique
+  envelopeVersion Int      @default(1)
+  keyVersion      String
+  iv              String
+  ciphertext      String
+  expiresAt       DateTime
+  consumedAt      DateTime?
+  createdAt       DateTime @default(now())
+  owner           User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, expiresAt])
+  @@index([expiresAt])
+}
+
+// Durable cleanup jobs survive property deletion and worker restarts. No relation is
+// declared intentionally: the R2 object still needs cleanup if its property is removed.
+model PropertyMediaOrphanCleanupJob {
+  id             String   @id
+  uploadIntentId String   @unique
+  propertyId     String
+  ownerId        String
+  mediaKind      String
+  objectKey      String   @unique
+  status         String   @default("PENDING")
+  availableAt    DateTime
+  leaseOwner     String?
+  leaseExpiresAt DateTime?
+  attempts       Int      @default(0)
+  lastErrorCode  String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime
+  completedAt    DateTime?
+
+  @@index([status, availableAt])
+  @@index([status, leaseExpiresAt])
+}

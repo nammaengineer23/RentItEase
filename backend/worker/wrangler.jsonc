@@ -1,0 +1,34 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rentitease-backend-worker-prototype",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-03",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "PROPERTY_MEDIA_MULTIPART_RECOVERY_ENABLED": "false"
+  },
+  "triggers": { "crons": ["* * * * *"] },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "rentitease-worker-prototype-local",
+      "database_id": "00000000-0000-0000-0000-000000000001",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "YOUTUBE_OAUTH_RECOVERY_JOURNAL",
+        "class_name": "YoutubeOAuthRefreshRecoveryJournal"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1-youtube-oauth-refresh-recovery-journal",
+      "new_sqlite_classes": ["YoutubeOAuthRefreshRecoveryJournal"]
+    }
+  ]
+}
