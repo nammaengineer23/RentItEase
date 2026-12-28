@@ -551,7 +551,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<FilledButton>(connectButton).onPressed, isNotNull);
     await tester.tap(connectButton);
-    await tester.pump();
+    await tester.runAsync(() => adapter.postStarted.future);
     expect(adapter.postCount, 1);
 
     await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
@@ -619,6 +619,7 @@ class _YoutubeApiAdapter implements HttpClientAdapter {
   int getCount = 0;
   int deleteCount = 0;
   int postCount = 0;
+  final Completer<void> postStarted = Completer<void>();
   String? lastDeletePath;
 
   @override
@@ -628,7 +629,10 @@ class _YoutubeApiAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     if (options.method.toUpperCase() == 'GET') getCount++;
-    if (options.method.toUpperCase() == 'POST') postCount++;
+    if (options.method.toUpperCase() == 'POST') {
+      postCount++;
+      if (!postStarted.isCompleted) postStarted.complete();
+    }
     if (options.method.toUpperCase() == 'DELETE') {
       deleteCount++;
       lastDeletePath = options.path;
