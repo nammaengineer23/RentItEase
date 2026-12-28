@@ -25,5 +25,8 @@ export async function runApprovePropertySyntheticTests():Promise<Record<string,b
  const nonAdminRejected=forbidden.status===403;
  const missing=await app.request('/admin/properties/missing/approve',{method:'PATCH',headers:{'content-type':'application/json'},body:'{}'});
  const missingRejected=missing.status===404;
- return {submittedPropertyPublishedAndOwnerPromoted:approval,repeatApprovalRejected:duplicateRejected,nonAdminDenied:nonAdminRejected,missingPropertyRejected:missingRejected};
+ propertyState='ARCHIVED';verified=false;available=false;
+ const archived=await app.request('/admin/properties/property-1/approve',{method:'PATCH',headers:{'content-type':'application/json'},body:'{}'});
+ const archivedCannotBeRepublished=archived.status===400&&propertyState==='ARCHIVED'&&!verified&&!available&&auditCount===1;
+ return {submittedPropertyPublishedAndOwnerPromoted:approval,repeatApprovalRejected:duplicateRejected,nonAdminDenied:nonAdminRejected,missingPropertyRejected:missingRejected,archivedPropertyCannotBeRepublished:archivedCannotBeRepublished};
 }
