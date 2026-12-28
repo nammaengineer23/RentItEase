@@ -57,9 +57,6 @@ export const validateUserSettingsUpdate: JsonValidator<UserSettingsInput> = (val
       result.language = input.language;
     }
   }
-  if (Object.keys(input).length === 0) {
-    issues.push({ path: '', message: 'At least one setting must be provided' });
-  }
   return issues.length ? { success: false, issues } : { success: true, data: result };
 };
 

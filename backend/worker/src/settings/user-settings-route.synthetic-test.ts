@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { apiErrorHandler } from '../http/api-error';
+import type { ApplicationJwtVariables } from '../auth/application-jwt-middleware';
 import {
   createGetUserSettingsHandler,
   createUpdateUserSettingsHandler,
@@ -7,7 +8,7 @@ import {
   type UserSettingsStore,
 } from './user-settings-route';
 
-const user = { id: 'user-a', role: 'USER' };
+const user = { id: 'user-a', fullName: 'Test User', email: 'test@example.invalid', phone: null, photoUrl: null, role: 'USER' as const };
 const defaults = (userId: string): UserSettingsRecord => ({
   id: 'settings-' + userId, userId, pushNotifications: true, emailNotifications: true,
   smsNotifications: false, darkMode: false, language: 'en',
@@ -31,7 +32,7 @@ export async function runUserSettingsSyntheticTests(): Promise<Record<string, bo
       return updated;
     },
   };
-  const app = new Hono<{ Variables: { applicationUser: typeof user } }>();
+  const app = new Hono<{ Variables: ApplicationJwtVariables }>();
   app.onError(apiErrorHandler);
   app.use('*', async (context, next) => { context.set('applicationUser', user); await next(); });
   app.get('/settings', createGetUserSettingsHandler(store));
@@ -68,10 +69,10 @@ export async function runUserSettingsSyntheticTests(): Promise<Record<string, bo
     partialUpdatePreservesUnspecifiedFields: updated.status === 200 && updatedBody.darkMode === true &&
       updatedBody.smsNotifications === true && updatedBody.language === 'hi' &&
       updatedBody.pushNotifications === true && updatedBody.emailNotifications === true,
-    nonBooleanPreferencesRejected: invalidType.status === 400,
-    languageLengthValidated: invalidLanguage.status === 400,
-    unknownFieldsRejected: unknown.status === 400,
-    emptyPatchRejected: empty.status === 400,
+    nonBooleanPreferencesRejected: invalidType.status === 422,
+    languageLengthValidated: invalidLanguage.status === 422,
+    unknownFieldsRejected: unknown.status === 422,
+    emptyPatchIsCompatibleNoOp: empty.status === 200,
     settingsAreUserScoped: otherUser.userId === 'user-b' && otherUser.darkMode === false &&
       records.get('user-a')?.darkMode === true,
   };
