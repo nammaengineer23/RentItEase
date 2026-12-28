@@ -68,3 +68,18 @@ Consequently, a database deactivation is not equivalent to disabling the linked 
 ## Boundary
 
 This audit does not add a D1 account-deactivation/deletion repository, endpoint, Firebase Admin operation, migration, or policy change. Worker account lifecycle remains unimplemented until the above semantics are agreed and the NestJS access-guard behavior and full user-relation retention inventory are verified.
+
+
+## Follow-up verification: NestJS access JWTs and self-service deletion
+
+The NestJS JWT strategy was inspected directly after the first audit. Its `validate(payload)` method performs a database lookup by `payload.sub` on every authenticated request and returns `null` when the user is missing, inactive, or has `deletedAt`. Therefore, already-issued NestJS access JWTs are rejected on the next guarded request after deactivation or soft deletion commits; they are not accepted merely because their JWT expiry has not elapsed. The earlier access-guard question is now resolved for the inspected NestJS strategy.
+
+A remaining session-policy concern is distinct from access-token rejection: admin deactivation does not delete RentItEase refresh-token rows. Refresh attempts are denied while `isActive=false`, but if the same account is later reactivated, those still-stored refresh sessions may become usable again unless another condition invalidates them. The D1 policy must explicitly choose whether deactivation revokes sessions permanently, rather than assuming the access-JWT check also revokes refresh sessions.
+
+The self-service `SettingsService.deleteAccount` path is a **soft-delete/anonymization**, not a hard delete:
+- It anonymizes the user's name/email/phone/password, sets `isActive=false` and `deletedAt`, resets owner-request status, revokes social marketing consent, anonymizes authored messages, and deletes selected account-scoped rows and refresh sessions in one PostgreSQL transaction.
+- It does not delete the User row or all related domain records. Owned Property rows remain in the database; public Worker/NestJS visibility checks must continue excluding properties whose owner is inactive or deleted.
+- Before the transaction, it collects legacy property `videoPublicId` and image `publicId` values. After the DB transaction, it calls the legacy `StorageService.deleteImage` for those IDs and for a narrowly validated profile-image key. This is not yet an R2-aware object-key cleanup workflow.
+
+**R2 migration implication:** do not port this post-transaction legacy storage deletion directly into the D1 account workflow. The D1 property media model stores private R2 object keys and the multipart recovery/orphan cleanup state machines are separate. Account deletion must first define a durable, owner-independent media cleanup queue that captures exact R2 object keys before account/property references are removed, preserves generated-reel and YouTube publication evidence, and only deletes eligible originals after the corresponding publication/retention policy is satisfied. No generic cascade or broad prefix delete is acceptable.
+
