@@ -66,8 +66,8 @@ const requiredTables = [
 for (const name of requiredTables) assert.ok(tableNames.has(name), `Missing canonical D1 table ${name}`);
 
 const graph = [];
-for (let offset = 0; offset < tables.length; offset += 8) {
-  const batch = tables.slice(offset, offset + 8);
+for (let offset = 0; offset < tables.length; offset += 4) {
+  const batch = tables.slice(offset, offset + 4);
   const graphQuery = batch.map((item) => {
     const escaped = item.name.replaceAll("'", "''");
     const tableLiteral = item.name.replaceAll("'", "''");
