@@ -555,11 +555,15 @@ void main() {
     await tester.pump();
     expect(find.text('Opening Google…'), findsOneWidget);
 
-    // Dio's adapter handoff is asynchronous; bound the wait so regressions
-    // report a failure instead of hanging the entire test job.
-    await tester.runAsync(
-      () => adapter.postStarted.future.timeout(const Duration(seconds: 2)),
-    );
+    // Keep Dio's future chain inside the widget-test fake-async zone.
+    // runAsync would wait in a different zone while this request is queued
+    // by the fake clock, so advance a bounded number of frames instead.
+    for (var attempt = 0;
+        attempt < 10 && !adapter.postStarted.isCompleted;
+        attempt++) {
+      await tester.pump(const Duration(milliseconds: 1));
+    }
+    expect(adapter.postStarted.isCompleted, isTrue);
     expect(adapter.postCount, 1);
 
     await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
