@@ -28,6 +28,7 @@ export async function runPropertyMediaMultipartRecoverySyntheticTests(): Promise
   let abortCalls = 0;
   let completeCalls = 0;
   let commits = 0;
+  let completionObjectExists = false;
   const store: PropertyMediaMultipartRecoveryStore = {
     claimDue: async ({ workerId, leaseExpiresAt }) => {
       const next = queue.shift();
@@ -72,11 +73,12 @@ export async function runPropertyMediaMultipartRecoverySyntheticTests(): Promise
       complete: async (parts) => {
         if (parts.length !== 2) throw new Error('expected full receipt list');
         completeCalls++;
+        completionObjectExists = true;
         return { key, size: 6 * 1024 * 1024, httpEtag: 'completed' };
       },
       abort: async () => { abortCalls++; },
     }),
-    head: async (key) => key.includes('complete-session')
+    head: async (key) => key.includes('complete-session') && completionObjectExists
       ? { size: 6 * 1024 * 1024, httpMetadata: { contentType: 'image/webp' } }
       : null,
   };
