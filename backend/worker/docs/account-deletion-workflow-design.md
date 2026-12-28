@@ -779,4 +779,60 @@ Some Worker D1 tables are intentionally Worker-specific (for example YouTube OAu
 ### Result
 
 The current Worker D1 schema is not yet a complete account/business-data inventory for the Prisma domain. The immediate next prerequisite is a model-by-model ownership and data-location reconciliation for the ten financial/contract/conversation models above, followed by the six social models. This audit proposes no schema additions and does not authorize a migration.
+
+
+## Ten-model authoritative data-location reconciliation and disposition (2026-12-28)
+
+### Evidence boundary
+
+The current Prisma datasource is PostgreSQL via `DATABASE_URL`. The NestJS service implementations for booking, lease, payment, invoice, membership, premium listing and chat call Prisma models directly; the application therefore treats PostgreSQL as its current application persistence layer for these records. Payment order creation additionally calls the Razorpay API, so payment state is split between the internal database mirror and Razorpay's external transaction system. The Worker D1 migration history has no canonical tables for the ten models below.
+
+This is a source/configuration audit, not a live query of PostgreSQL, Razorpay, Cloudflare D1 or production rows. It establishes where the code is designed to persist data, not whether production contains rows or whether a cutover/migration has already copied them. No production credentials or provider accounts were queried.
+
+### Per-model disposition
+
+| Model | Current authoritative location evidenced by code | External dependency / data role | Recommended target and disposition |
+|---|---|---|---|
+| Booking | PostgreSQL through NestJS Prisma `BookingService` | Internal rental workflow; linked to Property, tenant, visit, payment and lease | **Migrate to Worker D1.** Preserve booking lifecycle, parties, amount snapshots and relationships. |
+| Invoice | PostgreSQL through NestJS Prisma `InvoicesService` | Internal invoice records linked to user/payment; invoice numbering and status are app-managed | **Migrate to Worker D1.** Preserve issued invoice identity, amount/tax/status and payment linkage; apply financial retention policy. |
+| MembershipPlan | PostgreSQL through NestJS Prisma `MembershipService` | Internal product/catalog configuration | **Migrate to Worker D1.** Keep historical plan terms/version snapshots for memberships; do not rewrite old membership terms when a plan changes. |
+| Membership | PostgreSQL through NestJS Prisma `MembershipService` | Internal entitlement/billing lifecycle; can gate premium listing | **Migrate to Worker D1.** Retain entitlement and billing evidence under approved schedule; revoke active entitlement on account deactivation without deleting history. |
+| PremiumListing | PostgreSQL through NestJS Prisma `PremiumListingsService` | Internal property promotion lifecycle linked to property, membership and plan | **Migrate to Worker D1.** Deactivate future promotion on account closure; preserve past billing/entitlement evidence and property reference snapshots. |
+| Lease | PostgreSQL through NestJS Prisma `LeaseService` | Contractual rental record linked to booking, property and tenant; records dates, rent, deposit, signedAt and status | **Migrate to Worker D1.** Treat active/ended lease as a retention hold candidate; never cascade-delete or anonymize contract evidence without approved legal policy. |
+| Payment | PostgreSQL through NestJS Prisma `PaymentsService` | Razorpay order/payment IDs and status; provider API creates orders and verifies payment signature/webhook events | **Migrate internal payment mirror to Worker D1; retain Razorpay as external payment-system authority.** Reconcile D1 payment rows with Razorpay for capture/refund/dispute state. Never treat D1-only status as proof of settlement. |
+| RazorpayWebhookEvent | PostgreSQL through Prisma webhook persistence (model introduced by migration `20261003060000_add_razorpay_webhook_events`) | Razorpay is the webhook sender; event ID/idempotency and processing outcome are internal durable evidence | **Migrate webhook inbox/idempotency ledger to Worker D1.** Verify webhook signature before durable acceptance; preserve event ID, event type, received time, processing state and sanitized references. Do not retain raw sensitive payload indefinitely. |
+| Conversation | PostgreSQL through NestJS Prisma `ChatService` | Internal owner/tenant/property communication | **Migrate to Worker D1.** Preserve participant and property references independently of User/Property cascades; apply field-level anonymization and legal/dispute holds. |
+| Message | PostgreSQL through NestJS Prisma `ChatService` | Internal communication content, sender identity, read/edit/delete metadata | **Migrate to Worker D1.** Preserve only where policy/contract/dispute requires; otherwise apply approved content redaction/anonymization. Do not treat soft-delete as erasure. |
+
+### Disposition decision
+
+**Recommended: migrate all ten internal application records to Worker D1 as part of the backend cutover. Do not explicitly exclude any of the ten from account-deletion coverage.**
+
+Rationale:
+- The selected NestJS services are PostgreSQL/Prisma-backed, and no canonical Worker D1 migrations were found for these models.
+- Booking, lease, payment, invoice, membership and premium-listing state participates in core marketplace behavior; leaving it only in the retired NestJS/PostgreSQL path would split account lifecycle and business authorization across backends.
+- Conversation and message records are account-related personal data and must be included in the same account inventory even if the product later chooses a shorter retention or anonymization policy.
+- Razorpay remains the external payment provider and source for provider-side payment facts. That does not justify excluding the internal Payment or RazorpayWebhookEvent mirror: D1 must persist the app's durable mapping, idempotency and reconciliation evidence.
+
+### Migration ordering and dependency requirements (not SQL)
+
+1. Establish the authoritative PostgreSQL source, actual row counts and cutover/export plan before migration; current source code alone cannot prove production data location or completeness.
+2. Port the related booking/payment/invoice/lease graph with stable IDs and explicit relationship mapping. Do not create orphaned payment, invoice or lease records.
+3. Port membership plans before memberships; preserve plan terms/version snapshots; port premium listings with membership and property references.
+4. Port conversation parents before messages; preserve participant IDs and sender IDs as historical scalar references where account erasure must not cascade content unexpectedly.
+5. Port Razorpay webhook idempotency and payment reconciliation. Verify webhook signature and duplicate/replay behavior; reconcile provider-side order/payment/refund/dispute status before declaring cutover complete.
+6. Make account-deletion category assessment aware of active booking, lease, payment, invoice, membership, premium listing, conversation and message states. Unknown, inconsistent or unreconciled state must block completion.
+7. Do not dual-write casually. Any transition period needs an explicit single-writer authority, idempotent replication, reconciliation reports and rollback criteria. Do not allow NestJS PostgreSQL and Worker D1 to independently mutate the same lifecycle state.
+
+### Open evidence needed before implementation
+
+- Confirm production `DATABASE_URL` currently points to the authoritative PostgreSQL database and identify the managed host/project without exposing credentials.
+- Capture per-model row counts, null/orphan checks, FK integrity and recent-write watermark from a read-only source snapshot.
+- Confirm Razorpay account/environment, webhook configuration, event retention and available reconciliation APIs; do not share or log secrets.
+- Verify whether any Worker route or deployed staging system already persists these entities outside the migration directory. Source migration absence is not a live environment check.
+- Product/legal must still approve retention periods, anonymization fields, financial/contract retention, communication retention, and deletion completion criteria.
+
+### Outcome
+
+The model-level disposition is no longer “unknown”: all ten are recommended for D1 migration, with Razorpay remaining the external payment authority and D1 holding the internal application ledger/inbox. The actual production row location and volume remain unverified until a read-only inventory is authorized and performed. This is a design decision record only: no migration, SQL, data copy, provider call, production read, or infrastructure change was performed.
 \n
