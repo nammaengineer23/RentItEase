@@ -1,0 +1,22 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./booking-probe.db"
+}
+
+// Isolated compatibility probe only. This is not part of the application schema.
+model BookingMoneyProbe {
+  id                   String   @id
+  monthlyRentPaise     BigInt
+  securityDepositPaise BigInt
+  status               String
+  activePropertyKey    String?  @unique
+  visitId              String   @unique
+  createdAt            DateTime @default(now())
+
+  @@index([status])
+  @@index([createdAt])
+}
