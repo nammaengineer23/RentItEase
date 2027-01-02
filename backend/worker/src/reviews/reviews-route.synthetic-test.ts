@@ -9,10 +9,10 @@ export async function runReviewsSyntheticTests():Promise<Record<string,boolean>>
  try {
  let rows:ReviewRecord[]=[{...base}],completed=true,recent=0;
  const store:ReviewsStore={
-  async findProperty(id){return id==='property-1'?{id,ownerId:owner.id}:null;},
-  async hasCompletedVisit(){return completed;},
-  async findByUserAndProperty(pid,uid){return rows.find(r=>r.propertyId===pid&&r.userId===uid)??null;},
-  async countRecentByUser(){return recent;},
+  async findProperty(id){if(stage.startsWith('new-review'))stage='new-review: findProperty';return id==='property-1'?{id,ownerId:owner.id}:null;},
+  async hasCompletedVisit(){if(stage.startsWith('new-review'))stage='new-review: completed-visit lookup';return completed;},
+  async findByUserAndProperty(pid,uid){if(stage.startsWith('new-review'))stage='new-review: existing-review lookup';return rows.find(r=>r.propertyId===pid&&r.userId===uid)??null;},
+  async countRecentByUser(){if(stage.startsWith('new-review'))stage='new-review: recent-review count';return recent;},
   async create(input){const row={...base,...input,id:'review-'+(rows.length+1),user:{id:input.userId,fullName:'Tenant'}};rows.push(row);return row;},
   async update(id,input){const row=rows.find(r=>r.id===id)!;Object.assign(row,input);return row;},
   async findReview(id){return rows.find(r=>r.id===id)??null;},
@@ -43,8 +43,8 @@ export async function runReviewsSyntheticTests():Promise<Record<string,boolean>>
  stage='delete ownership';
  const deleteForbidden=await app.request('/reviews/review-1',{method:'DELETE',headers:{'x-user':'other'}});
  const ownDelete=await app.request('/reviews/review-1',{method:'DELETE'});
- stage='new-review rate limit';
- recent=10;const rateLimited=await app.request('/reviews/property-1',{method:'POST',headers:{'content-type':'application/json'},body:'{"rating":5}'});
+ stage='new-review: request start';
+ recent=10;const rateLimited=await app.request('/reviews/property-1',{method:'POST',headers:{'content-type':'application/json'},body:'{"rating":5}'});stage='new-review: response received';
  return {selfReviewRejected:self.status===400,completedVisitRequired:noVisit.status===400,existingReviewUpdated:updateExisting.status===200&&rows[0].rating===4&&rows[0].comment==='Good',publicPagination:list.status===200&&((await list.json()) as any).pagination.totalPages===1,publicStatsIncludeDistribution:stats.status===200&&((await stats.json()) as any).ratings[5]===0,ratingsValidated:badRating.status===400,onlyAuthorCanUpdate:forbidden.status===400&&ownUpdate.status===200,paginationBounded:badPage.status===400,onlyAuthorCanDelete:deleteForbidden.status===400&&ownDelete.status===200,newReviewRateLimited:rateLimited.status===400};
  } catch (error) {
   throw new Error(`Reviews synthetic stage '${stage}': ${error instanceof Error ? error.message : String(error)}`);
