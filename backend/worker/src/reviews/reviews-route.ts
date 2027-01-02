@@ -75,7 +75,7 @@ export function createUpdateReviewHandler(store:ReviewsStore){
  return async(c:ReviewContext)=>{
   const userId=requireUser(c),id=c.req.param('reviewId');const review=await store.findReview(id);
   if(!review)throw new ApiError('not_found','Review not found.');
-  if(review.userId!==userId)throw new ApiError('forbidden','You can update only your own review.');
+  if(review.userId!==userId)throw new ApiError('bad_request','You can update only your own review.');
   const updated=await store.update(id,validateReviewBody(await readBody(c),true));
   return c.json({success:true,message:'Review updated successfully.',review:updated});
  };
@@ -84,7 +84,7 @@ export function createDeleteReviewHandler(store:ReviewsStore){
  return async(c:ReviewContext)=>{
   const userId=requireUser(c),id=c.req.param('reviewId');const review=await store.findReview(id);
   if(!review)throw new ApiError('not_found','Review not found.');
-  if(review.userId!==userId)throw new ApiError('forbidden','You can delete only your own review.');
+  if(review.userId!==userId)throw new ApiError('bad_request','You can delete only your own review.');
   await store.delete(id);return c.json({success:true,message:'Review deleted successfully.'});
  };
 }
