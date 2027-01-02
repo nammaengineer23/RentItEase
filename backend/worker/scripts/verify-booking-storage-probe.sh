@@ -43,6 +43,12 @@ fi
 run_sql "UPDATE booking_probe_booking SET status='CANCELLED',active_property_key=NULL WHERE id='booking-null-1' AND status='PENDING';"
 released="$(run_sql "SELECT COUNT(*) AS released FROM booking_probe_booking WHERE id='booking-null-1' AND status='CANCELLED' AND active_property_key IS NULL;")"
 grep -q 'released.*1\|1.*released' <<<"$released"
+# A stale competing transition must affect zero rows and preserve the terminal state.
+stale_transition="$(run_sql "UPDATE booking_probe_booking SET status='REJECTED' WHERE id='booking-null-1' AND status='PENDING'; SELECT changes() AS changed;")"
+echo "$stale_transition"
+grep -Eq 'changed.*0|0.*changed' <<<"$stale_transition"
+terminal_state="$(run_sql "SELECT status FROM booking_probe_booking WHERE id='booking-null-1';")"
+grep -q 'CANCELLED' <<<"$terminal_state"
 # Restrict semantics preserve booking evidence when a referenced user/property/visit is deleted.
 for statement in "DELETE FROM booking_probe_user WHERE id='tenant-1';" "DELETE FROM booking_probe_property WHERE id='property-1';" "DELETE FROM booking_probe_visit WHERE id='visit-1';"; do
   if run_sql "$statement" >"$tmp/restrict.log" 2>&1; then
@@ -61,4 +67,4 @@ grep -Eq 'securityDepositPaise.*BIGINT' "$tmp/booking-prisma.sql"
 grep -q 'activePropertyKey' "$tmp/booking-prisma.sql"
 grep -q 'visitId' "$tmp/booking-prisma.sql"
 echo "Prisma Booking BigInt model validated; generated SQLite DDL preserves BigInt and unique fields."
-echo "Booking storage probe passed: integer-paise exactness, nullable unique behavior, active-key uniqueness/release, expected-state transition, RESTRICT retention, and BigInt JSON boundary."
+echo "Booking storage probe passed: integer-paise exactness, nullable unique behavior, active-key uniqueness/release, stale-transition rejection, RESTRICT retention, and BigInt JSON boundary."
