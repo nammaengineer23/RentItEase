@@ -62,7 +62,8 @@ const workerModelBlocks = [...workerPrismaSchema.matchAll(/^model\s+(\w+)\s*\{([
 const workerModelNames = new Set(workerModelBlocks.map((match) => match[1]));
 for (const table of [
   manifest.currentD1PropertyGraph.parent.table,
-  ...manifest.currentD1PropertyGraph.dependants.map((item) => item.table)
+  ...manifest.currentD1PropertyGraph.dependants.map((item) => item.table),
+  ...(manifest.currentD1PropertyGraph.workerOnlyDependants ?? []).map((item) => item.table)
 ]) {
   const model = workerModelBlocks.find((match) => match[1] === table);
   assert.ok(model, `Worker Prisma schema is missing D1 table model: ${table}`);
@@ -205,6 +206,7 @@ const actualDirectPropertyDependants = modelBlocks
 const currentTables = [
   manifest.currentD1PropertyGraph.parent.table,
   ...manifest.currentD1PropertyGraph.dependants.map((item) => item.table),
+  ...(manifest.currentD1PropertyGraph.workerOnlyDependants ?? []).map((item) => item.table),
 ];
 for (const table of currentTables) {
   assert.match(allMigrationSql, new RegExp('CREATE\\s+TABLE\\s+"?' + table + '"?', "i"), `D1 migration history no longer creates expected table: ${table}`);
