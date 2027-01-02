@@ -4,12 +4,14 @@ on:
   push:
     branches:
       - migration/cloudflare-workers-d1-prototype
+      - integration/worker-d1-assets-mainline
     paths:
       - "backend/worker/**"
       - ".github/workflows/backend-worker-prototype.yml"
   pull_request:
     branches:
       - migration/cloudflare-workers-d1-prototype
+      - integration/worker-d1-assets-mainline
     paths:
       - "backend/worker/**"
       - ".github/workflows/backend-worker-prototype.yml"
@@ -713,3 +715,16 @@ jobs:
           grep -q '"softDeletedUserRejected":"verified"' /tmp/application-jwt-d1-middleware.json
           grep -q '"unknownUserRejected":"verified"' /tmp/application-jwt-d1-middleware.json
           grep -q '"syntheticRowsAndSecretOnly":true' /tmp/application-jwt-d1-middleware.json
+
+          user_settings_status=$(curl --silent --show-error --output /tmp/user-settings-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/user-settings-route-test)
+          cat /tmp/user-settings-route.json
+          test "$user_settings_status" = "200"
+          grep -q '"status":"ok"' /tmp/user-settings-route.json
+          grep -q '"test":"user-settings-route"' /tmp/user-settings-route.json
+          grep -q '"legacyDefaultsArePreserved":true' /tmp/user-settings-route.json
+          grep -q '"partialUpdatePreservesUnspecifiedFields":true' /tmp/user-settings-route.json
+          grep -q '"nonBooleanPreferencesRejected":true' /tmp/user-settings-route.json
+          grep -q '"languageLengthValidated":true' /tmp/user-settings-route.json
+          grep -q '"unknownFieldsRejected":true' /tmp/user-settings-route.json
+          grep -q '"emptyPatchIsCompatibleNoOp":true' /tmp/user-settings-route.json
+          grep -q '"settingsAreUserScoped":true' /tmp/user-settings-route.json
