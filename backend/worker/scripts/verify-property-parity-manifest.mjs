@@ -236,7 +236,7 @@ for (const model of prismaOnlyModels) {
 
 assert.ok(prismaModels.has("Property"), "Canonical Prisma Property model is missing");
 assert.ok(prismaModels.has("PropertyAmenity"), "Canonical Prisma PropertyAmenity model is missing");
-assert.ok(prismaModels.has("PropertyTermsAcceptance"), "Canonical Prisma PropertyTermsAcceptance model is missing");
+assert.ok(workerModelNames.has("PropertyTermsAcceptance"), "Worker Prisma PropertyTermsAcceptance model is missing");
 assert.ok(prismaModels.has("PropertyImage"), "Canonical Prisma PropertyImage model is missing");
 
 console.log(JSON.stringify({
