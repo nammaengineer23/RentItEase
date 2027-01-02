@@ -4,12 +4,15 @@ on:
   push:
     branches:
       - migration/cloudflare-workers-d1-prototype
+      - integration/worker-d1-assets-mainline
+      - feature/worker-settings-routes
     paths:
       - "backend/worker/**"
       - ".github/workflows/backend-worker-prototype.yml"
   pull_request:
     branches:
       - migration/cloudflare-workers-d1-prototype
+      - integration/worker-d1-assets-mainline
     paths:
       - "backend/worker/**"
       - ".github/workflows/backend-worker-prototype.yml"
@@ -304,13 +307,10 @@ jobs:
           cat /tmp/r2-presigner.json
           test "$r2_presigner_status" = "200"
           grep -q '"status":"ok"' /tmp/r2-presigner.json
-          grep -q '"sigV4QueryFields":"verified"' /tmp/r2-presigner.json
-          grep -q '"encodedObjectPath":"verified"' /tmp/r2-presigner.json
-          grep -q '"boundedExpiry":"verified"' /tmp/r2-presigner.json
-          grep -q '"traversalRejected":"verified"' /tmp/r2-presigner.json
-          grep -q '"insecureEndpointRejected":"verified"' /tmp/r2-presigner.json
-          grep -q '"secretNotIncludedInUrl":"verified"' /tmp/r2-presigner.json
-          grep -q '"signatureFormat":"verified"' /tmp/r2-presigner.json
+          grep -q '"test":"private-r2-presigner"' /tmp/r2-presigner.json
+          grep -q '"getUrlIsShortLivedAndScoped":true' /tmp/r2-presigner.json
+          grep -q '"putUrlBindsContentType":true' /tmp/r2-presigner.json
+          grep -q '"unsafeKeysAndInputsRejected":true' /tmp/r2-presigner.json
           grep -q '"syntheticCredentialsOnly":true' /tmp/r2-presigner.json
 
           firebase_token_status=$(curl --silent --show-error --output /tmp/firebase-id-token.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/firebase-id-token-test)
@@ -713,3 +713,32 @@ jobs:
           grep -q '"softDeletedUserRejected":"verified"' /tmp/application-jwt-d1-middleware.json
           grep -q '"unknownUserRejected":"verified"' /tmp/application-jwt-d1-middleware.json
           grep -q '"syntheticRowsAndSecretOnly":true' /tmp/application-jwt-d1-middleware.json
+
+          user_settings_status=$(curl --silent --show-error --output /tmp/user-settings-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/user-settings-route-test)
+          cat /tmp/user-settings-route.json
+          test "$user_settings_status" = "200"
+          grep -q '"status":"ok"' /tmp/user-settings-route.json
+          grep -q '"test":"user-settings-route"' /tmp/user-settings-route.json
+          grep -q '"legacyDefaultsArePreserved":true' /tmp/user-settings-route.json
+          grep -q '"partialUpdatePreservesUnspecifiedFields":true' /tmp/user-settings-route.json
+          grep -q '"nonBooleanPreferencesRejected":true' /tmp/user-settings-route.json
+          grep -q '"languageLengthValidated":true' /tmp/user-settings-route.json
+          grep -q '"unknownFieldsRejected":true' /tmp/user-settings-route.json
+          grep -q '"emptyPatchIsCompatibleNoOp":true' /tmp/user-settings-route.json
+          grep -q '"settingsAreUserScoped":true' /tmp/user-settings-route.json
+ 
+          reviews_status=$(curl --silent --show-error --output /tmp/reviews-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/reviews-route-test)
+          cat /tmp/reviews-route.json
+          test "$reviews_status" = "200"
+          grep -q '"status":"ok"' /tmp/reviews-route.json
+          grep -q '"test":"reviews-route"' /tmp/reviews-route.json
+          grep -q '"selfReviewRejected":true' /tmp/reviews-route.json
+          grep -q '"completedVisitRequired":true' /tmp/reviews-route.json
+          grep -q '"existingReviewUpdated":true' /tmp/reviews-route.json
+          grep -q '"publicPagination":true' /tmp/reviews-route.json
+          grep -q '"publicStatsIncludeDistribution":true' /tmp/reviews-route.json
+          grep -q '"ratingsValidated":true' /tmp/reviews-route.json
+          grep -q '"onlyAuthorCanUpdate":true' /tmp/reviews-route.json
+          grep -q '"paginationBounded":true' /tmp/reviews-route.json
+          grep -q '"onlyAuthorCanDelete":true' /tmp/reviews-route.json
+          grep -q '"newReviewRateLimited":true' /tmp/reviews-route.json
