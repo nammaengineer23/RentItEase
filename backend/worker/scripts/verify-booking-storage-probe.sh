@@ -28,17 +28,19 @@ echo "$money"
 grep -q '9999999999' <<<"$money"
 grep -q '125050' <<<"$money"
 # Multiple NULL unique values are accepted; duplicate non-NULL reservation keys are rejected.
-run_sql "INSERT INTO booking_probe_booking(id,property_id,tenant_id,visit_id,active_property_key,monthly_rent_paise,security_deposit_paise,status) VALUES ('booking-null-1','property-1','tenant-1','visit-1',NULL,125050,125050,'PENDING');"
-if run_sql "INSERT INTO booking_probe_booking(id,property_id,tenant_id,visit_id,active_property_key,monthly_rent_paise,security_deposit_paise,status) VALUES ('booking-null-2','property-1','tenant-2','visit-2',NULL,125050,125050,'PENDING');" >"$tmp/null-unique.log" 2>&1; then
-  echo "Expected duplicate visit booking to fail"
-  exit 1
-fi
-if run_sql "INSERT INTO booking_probe_booking(id,property_id,tenant_id,visit_id,active_property_key,monthly_rent_paise,security_deposit_paise,status) VALUES ('booking-duplicate-key','property-1','tenant-2','visit-2','property-1',125050,125050,'PENDING');" >"$tmp/active-key.log" 2>&1; then
+run_sql "INSERT INTO booking_probe_booking(id,property_id,tenant_id,visit_id,active_property_key,monthly_rent_paise,security_deposit_paise,status) VALUES ('booking-null-1','property-1','tenant-1','visit-1',NULL,125050,125050,'PENDING'),('booking-null-2','property-1','tenant-2','visit-2',NULL,125050,125050,'PENDING');"
+# SQLite/D1 permits multiple NULLs in a nullable unique key, but rejects duplicate non-NULL keys.
+run_sql "UPDATE booking_probe_booking SET active_property_key='property-1' WHERE id='booking-null-1';"
+if run_sql "UPDATE booking_probe_booking SET active_property_key='property-1' WHERE id='booking-null-2';" >"$tmp/active-key.log" 2>&1; then
   echo "Expected duplicate active property key to fail"
   exit 1
 fi
+if run_sql "INSERT INTO booking_probe_booking(id,property_id,tenant_id,visit_id,active_property_key,monthly_rent_paise,security_deposit_paise,status) VALUES ('booking-duplicate-visit','property-1','tenant-2','visit-1',NULL,125050,125050,'PENDING');" >"$tmp/duplicate-visit.log" 2>&1; then
+  echo "Expected duplicate visit booking to fail"
+  exit 1
+fi
 # Terminal transition releases the reservation; an expected-state update cannot overwrite a terminal state.
-run_sql "UPDATE booking_probe_booking SET active_property_key='property-1' WHERE id='booking-null-1'; UPDATE booking_probe_booking SET status='CANCELLED',active_property_key=NULL WHERE id='booking-null-1' AND status='PENDING';"
+run_sql "UPDATE booking_probe_booking SET status='CANCELLED',active_property_key=NULL WHERE id='booking-null-1' AND status='PENDING';"
 released="$(run_sql "SELECT COUNT(*) AS released FROM booking_probe_booking WHERE id='booking-null-1' AND status='CANCELLED' AND active_property_key IS NULL;")"
 grep -q 'released.*1\|1.*released' <<<"$released"
 # Restrict semantics preserve booking evidence when a referenced user/property/visit is deleted.
