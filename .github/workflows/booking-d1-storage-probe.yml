@@ -1,0 +1,27 @@
+name: Booking D1 Storage Probe
+on:
+  pull_request:
+    branches:
+      - integration/worker-d1-assets-mainline
+    paths:
+      - "backend/worker/probes/booking-storage-probe.sql"
+      - "backend/worker/scripts/verify-booking-storage-probe.sh"
+      - ".github/workflows/booking-d1-storage-probe.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  booking-storage-probe:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend/worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Worker dependencies
+        run: npm install --no-audit --no-fund
+      - name: Verify isolated Booking storage semantics on disposable local D1
+        run: bash scripts/verify-booking-storage-probe.sh
