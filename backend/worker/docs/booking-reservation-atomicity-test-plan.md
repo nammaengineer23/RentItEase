@@ -42,6 +42,20 @@ The reservation token is a probe-only concurrency primitive to test the two-stat
 7. **Stale release:** after another lifecycle actor changes the property away from BOOKED, attempt terminal release. Assert the newer property lifecycle is not overwritten.
 8. **Rollback during release:** force a failure in one statement of the release batch. Assert both booking status/key and property lifecycle remain unchanged.
 
+## Isolated harness boundary
+
+The Worker entrypoint already contains prototype-only D1 integration routes guarded by `PROTOTYPE_TEST_MODE`. For Booking, prefer a dedicated probe entrypoint and Wrangler config rather than adding another diagnostic route to the main application Worker. This keeps the synthetic reservation test surface out of the application bundle and avoids coupling the fixture to the full application migrations.
+
+The dedicated local harness should:
+
+- Bind only a disposable local D1 database and apply only `booking-storage-probe.sql`.
+- Expose a single test invocation to the CI runner, then exit; do not deploy this entrypoint or enable a public Worker URL.
+- Run with a temporary Wrangler persistence directory and a fixed local-only database ID.
+- Fail closed if configured for remote execution; the script should never accept a remote flag or Cloudflare credentials.
+- Return named assertions for successful reservation, failed precondition, failed-insert rollback, contention, terminal release, stale release, and failed-release rollback.
+
+This is preferable to placing Booking probe routes behind the main Worker’s prototype flag: the latter would still enlarge the application Worker’s test surface and could be accidentally configured in a non-test environment.
+
 ## Acceptance criteria
 
 - Tests run in CI against disposable local D1 only.
