@@ -5,6 +5,7 @@ on:
     branches:
       - migration/cloudflare-workers-d1-prototype
       - integration/worker-d1-assets-mainline
+      - feature/worker-settings-routes
     paths:
       - "backend/worker/**"
       - ".github/workflows/backend-worker-prototype.yml"
