@@ -142,6 +142,8 @@ import { authMeHandler } from './auth/auth-me-route';
 import { createAuthProfileUpdateHandler } from './auth/auth-profile-update-route';
 import { createGetUserSettingsHandler, createUpdateUserSettingsHandler } from './settings/user-settings-route';
 import { runUserSettingsSyntheticTests } from './settings/user-settings-route.synthetic-test';
+import { createDeleteReviewHandler, createListReviewsHandler, createReviewHandler, createReviewStatsHandler, createUpdateReviewHandler } from './reviews/reviews-route';
+import { runReviewsSyntheticTests } from './reviews/reviews-route.synthetic-test';
 import { createAuthChangePasswordHandler } from './auth/auth-change-password-route';
 import { createAuthResetPasswordHandler } from './auth/auth-reset-password-route';
 import { D1PasswordResetRepository } from './auth/password-reset.d1-repository';
@@ -838,6 +840,98 @@ app.patch('/settings', settingsAuth, async (context) => {
   } finally { await prisma.$disconnect(); }
 });
 
+// Reviews use canonical D1 Review and PropertyVisit records; public reads expose reviewer names only.
+const reviewsAuth = createApplicationJwtMiddleware<WorkerEnv>({
+  resolveUser: async (userId, env) => {
+    const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
+    try { return await resolveCanonicalApplicationUser(prisma, userId); }
+    finally { await prisma.$disconnect(); }
+  },
+});
+app.post('/reviews/:propertyId', reviewsAuth, async (context) => {
+  const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+  try {
+    const store = {
+      findProperty: (id: string) => prisma.property.findUnique({ where: { id }, select: { id: true, ownerId: true } }),
+      hasCompletedVisit: async (propertyId: string, userId: string) => Boolean(await prisma.propertyVisit.findFirst({
+        where: { propertyId, tenantId: userId, status: 'COMPLETED' }, select: { id: true },
+      })),
+      findByUserAndProperty: (propertyId: string, userId: string) => prisma.review.findUnique({
+        where: { userId_propertyId: { userId, propertyId } }, include: { user: { select: { id: true, fullName: true } } },
+      }),
+      countRecentByUser: (userId: string, since: Date) => prisma.review.count({ where: { userId, createdAt: { gte: since } } }),
+      create: (input: { propertyId: string; userId: string; rating: number; comment: string | null }) => prisma.review.create({
+        data: input, include: { user: { select: { id: true, fullName: true } } },
+      }),
+      update: (id: string, input: { rating?: number; comment?: string | null }) => prisma.review.update({
+        where: { id }, data: input, include: { user: { select: { id: true, fullName: true } } },
+      }),
+      findReview: (id: string) => prisma.review.findUnique({ where: { id }, include: { user: { select: { id: true, fullName: true } } } }),
+      delete: async (id: string) => { await prisma.review.delete({ where: { id } }); },
+      list: (propertyId: string, skip: number, take: number) => prisma.review.findMany({
+        where: { propertyId }, include: { user: { select: { id: true, fullName: true } } },
+        orderBy: { createdAt: 'desc' }, skip, take,
+      }),
+      count: (propertyId: string) => prisma.review.count({ where: { propertyId } }),
+      average: async (propertyId: string) => (await prisma.review.aggregate({ where: { propertyId }, _avg: { rating: true } }))._avg.rating,
+      distribution: async (propertyId: string) => {
+        const groups = await prisma.review.groupBy({ by: ['rating'], where: { propertyId }, _count: { rating: true } });
+        return groups.map((group) => ({ rating: group.rating, count: group._count.rating }));
+      },
+    };
+    return await createReviewHandler(store)(context);
+  } finally { await prisma.$disconnect(); }
+});
+for (const method of ['get', 'patch', 'delete'] as const) {
+  if (method === 'get') {
+    app.get('/reviews/:propertyId/stats', async (context) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+      try {
+        const store = {
+          count: (propertyId: string) => prisma.review.count({ where: { propertyId } }),
+          average: async (propertyId: string) => (await prisma.review.aggregate({ where: { propertyId }, _avg: { rating: true } }))._avg.rating,
+          distribution: async (propertyId: string) => (await prisma.review.groupBy({ by: ['rating'], where: { propertyId }, _count: { rating: true } })).map((g) => ({ rating: g.rating, count: g._count.rating })),
+        } as never;
+        return await createReviewStatsHandler(store)(context);
+      } finally { await prisma.$disconnect(); }
+    });
+    app.get('/reviews/:propertyId', async (context) => {
+      const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+      try {
+        const store = {
+          list: (propertyId: string, skip: number, take: number) => prisma.review.findMany({
+            where: { propertyId }, include: { user: { select: { id: true, fullName: true } } },
+            orderBy: { createdAt: 'desc' }, skip, take,
+          }),
+          count: (propertyId: string) => prisma.review.count({ where: { propertyId } }),
+          average: async (propertyId: string) => (await prisma.review.aggregate({ where: { propertyId }, _avg: { rating: true } }))._avg.rating,
+        } as never;
+        return await createListReviewsHandler(store)(context);
+      } finally { await prisma.$disconnect(); }
+    });
+  }
+  if (method === 'patch') app.patch('/reviews/:reviewId', reviewsAuth, async (context) => {
+    const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+    try {
+      const store = {
+        findReview: (id: string) => prisma.review.findUnique({ where: { id }, include: { user: { select: { id: true, fullName: true } } } }),
+        update: (id: string, input: { rating?: number; comment?: string | null }) => prisma.review.update({ where: { id }, data: input, include: { user: { select: { id: true, fullName: true } } } }),
+      } as never;
+      return await createUpdateReviewHandler(store)(context);
+    } finally { await prisma.$disconnect(); }
+  });
+  if (method === 'delete') app.delete('/reviews/:reviewId', reviewsAuth, async (context) => {
+    const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
+    try {
+      const store = {
+        findReview: (id: string) => prisma.review.findUnique({ where: { id } }),
+        delete: async (id: string) => { await prisma.review.delete({ where: { id } }); },
+      } as never;
+      return await createDeleteReviewHandler(store)(context);
+    } finally { await prisma.$disconnect(); }
+  });
+}
+ 
 const favoritesAuth = createApplicationJwtMiddleware<WorkerEnv>({
   resolveUser: async (userId, env) => {
     const prisma = new PrismaClient({ adapter: new PrismaD1(env.DB as never) });
@@ -5043,6 +5137,17 @@ app.post('/db/application-jwt-middleware-test', async (context) => {
       test: 'application-jwt-middleware',
       reason: error instanceof Error ? error.message : String(error),
     }, 500);
+  }
+});
+
+// Exercises Reviews validation, eligibility, ownership and public aggregation with synthetic fixtures only.
+app.post('/db/reviews-route-test', async (context) => {
+  try {
+    const checks = await runReviewsSyntheticTests();
+    const passed = Object.values(checks).every((value) => value === true);
+    return context.json({ status: passed ? 'ok' : 'failed', test: 'reviews-route', ...checks }, passed ? 200 : 500);
+  } catch (error) {
+    return context.json({ status: 'unavailable', test: 'reviews-route', reason: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
 
