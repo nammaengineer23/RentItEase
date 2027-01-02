@@ -31,6 +31,7 @@ export async function runReviewsSyntheticTests():Promise<Record<string,boolean>>
  completed=false;const noVisit=await app.request('/reviews/property-1',{method:'POST',headers:{'content-type':'application/json'},body:'{"rating":5}'});completed=true;
  stage='existing-review update';
  const updateExisting=await app.request('/reviews/property-1',{method:'POST',headers:{'content-type':'application/json'},body:'{"rating":4}'});
+ const existingReviewUpdated=updateExisting.status===200&&rows[0]?.rating===4&&rows[0]?.comment==='Good';
  stage='public list and stats';
  const list=await app.request('/reviews/property-1?page=1&limit=20'),stats=await app.request('/reviews/property-1/stats');
  stage='rating validation';
@@ -45,7 +46,7 @@ export async function runReviewsSyntheticTests():Promise<Record<string,boolean>>
  const ownDelete=await app.request('/reviews/review-1',{method:'DELETE'});
  stage='new-review: request start';
  recent=10;const rateLimited=await app.request('/reviews/property-1',{method:'POST',headers:{'content-type':'application/json'},body:'{"rating":5}'});stage='new-review: response received';
- return {selfReviewRejected:self.status===400,completedVisitRequired:noVisit.status===400,existingReviewUpdated:updateExisting.status===200&&rows[0].rating===4&&rows[0].comment==='Good',publicPagination:list.status===200&&((await list.json()) as any).pagination.totalPages===1,publicStatsIncludeDistribution:stats.status===200&&((await stats.json()) as any).ratings[5]===0,ratingsValidated:badRating.status===400,onlyAuthorCanUpdate:forbidden.status===400&&ownUpdate.status===200,paginationBounded:badPage.status===400,onlyAuthorCanDelete:deleteForbidden.status===400&&ownDelete.status===200,newReviewRateLimited:rateLimited.status===400};
+ return {selfReviewRejected:self.status===400,completedVisitRequired:noVisit.status===400,existingReviewUpdated,publicPagination:list.status===200&&((await list.json()) as any).pagination.totalPages===1,publicStatsIncludeDistribution:stats.status===200&&((await stats.json()) as any).ratings[5]===0,ratingsValidated:badRating.status===400,onlyAuthorCanUpdate:forbidden.status===400&&ownUpdate.status===200,paginationBounded:badPage.status===400,onlyAuthorCanDelete:deleteForbidden.status===400&&ownDelete.status===200,newReviewRateLimited:rateLimited.status===400};
  } catch (error) {
   throw new Error(`Reviews synthetic stage '${stage}': ${error instanceof Error ? error.message : String(error)}`);
  }
