@@ -25,7 +25,7 @@ export async function runReviewsSyntheticTests():Promise<Record<string,boolean>>
  app.post('/reviews/:propertyId',createReviewHandler(store));app.get('/reviews/:propertyId',createListReviewsHandler(store));app.get('/reviews/:propertyId/stats',createReviewStatsHandler(store));app.patch('/reviews/:reviewId',createUpdateReviewHandler(store));app.delete('/reviews/:reviewId',createDeleteReviewHandler(store));
  const self=await app.request('/reviews/property-1',{method:'POST',headers:{'content-type':'application/json','x-user':'owner'},body:'{"rating":5}'});
  completed=false;const noVisit=await app.request('/reviews/property-1',{method:'POST',headers:{'content-type':'application/json'},body:'{"rating":5}'});completed=true;
- const updateExisting=await app.request('/reviews/property-1',{method:'POST',headers:{'content-type':'application/json'},body:'{"rating":4,"comment":"Updated"}'});
+ const updateExisting=await app.request('/reviews/property-1',{method:'POST',headers:{'content-type':'application/json'},body:'{"rating":4}'});
  const list=await app.request('/reviews/property-1?page=1&limit=20'),stats=await app.request('/reviews/property-1/stats');
  const badRating=await app.request('/reviews/property-1',{method:'POST',headers:{'content-type':'application/json'},body:'{"rating":6}'});
  const forbidden=await app.request('/reviews/review-1',{method:'PATCH',headers:{'content-type':'application/json','x-user':'other'},body:'{"rating":2}'});
@@ -34,5 +34,5 @@ export async function runReviewsSyntheticTests():Promise<Record<string,boolean>>
  const deleteForbidden=await app.request('/reviews/review-1',{method:'DELETE',headers:{'x-user':'other'}});
  const ownDelete=await app.request('/reviews/review-1',{method:'DELETE'});
  recent=10;const rateLimited=await app.request('/reviews/property-1',{method:'POST',headers:{'content-type':'application/json'},body:'{"rating":5}'});
- return {selfReviewRejected:self.status===400,completedVisitRequired:noVisit.status===400,existingReviewUpdated:updateExisting.status===200&&rows[0].rating===4,publicPagination:list.status===200&&((await list.json()) as any).pagination.totalPages===1,publicStatsIncludeDistribution:stats.status===200&&((await stats.json()) as any).ratings[5]===0,ratingsValidated:badRating.status===400,onlyAuthorCanUpdate:forbidden.status===400&&ownUpdate.status===200,paginationBounded:badPage.status===400,onlyAuthorCanDelete:deleteForbidden.status===400&&ownDelete.status===200,newReviewRateLimited:rateLimited.status===400};
+ return {selfReviewRejected:self.status===400,completedVisitRequired:noVisit.status===400,existingReviewUpdated:updateExisting.status===200&&rows[0].rating===4&&rows[0].comment==='Good',publicPagination:list.status===200&&((await list.json()) as any).pagination.totalPages===1,publicStatsIncludeDistribution:stats.status===200&&((await stats.json()) as any).ratings[5]===0,ratingsValidated:badRating.status===400,onlyAuthorCanUpdate:forbidden.status===400&&ownUpdate.status===200,paginationBounded:badPage.status===400,onlyAuthorCanDelete:deleteForbidden.status===400&&ownDelete.status===200,newReviewRateLimited:rateLimited.status===400};
 }
