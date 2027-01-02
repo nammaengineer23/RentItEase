@@ -51,30 +51,6 @@
         "sharedParent": "Amenity"
       },
       {
-        "table": "PropertyTermsAcceptance",
-        "migration": "0018_create_property_terms_acceptance.sql",
-        "foreignKeys": [
-          {
-            "column": "propertyId",
-            "target": "Property.id",
-            "onDelete": "CASCADE",
-            "onUpdate": "CASCADE"
-          },
-          {
-            "column": "ownerId",
-            "target": "User.id",
-            "onDelete": "CASCADE",
-            "onUpdate": "CASCADE"
-          }
-        ],
-        "preserve": [
-          "every acceptance id",
-          "ownerId",
-          "termsVersion",
-          "acceptedAt"
-        ]
-      },
-      {
         "table": "PropertyImage",
         "migration": "0019_create_property_image.sql",
         "foreignKeys": [
@@ -609,14 +585,39 @@
           }
         }
       }
-    }
+    },
+    "workerOnlyDependants": [
+      {
+        "table": "PropertyTermsAcceptance",
+        "migration": "0018_create_property_terms_acceptance.sql",
+        "foreignKeys": [
+          {
+            "column": "propertyId",
+            "target": "Property.id",
+            "onDelete": "CASCADE",
+            "onUpdate": "CASCADE"
+          },
+          {
+            "column": "ownerId",
+            "target": "User.id",
+            "onDelete": "CASCADE",
+            "onUpdate": "CASCADE"
+          }
+        ],
+        "preserve": [
+          "every acceptance id",
+          "ownerId",
+          "termsVersion",
+          "acceptedAt"
+        ]
+      }
+    ]
   },
   "prismaPropertyDirectDependantsNotYetCreatedByCurrentWorkerMigrations": [
     "Booking",
     "Conversation",
     "Lease",
     "PremiumListing",
-    "PropertyTermsAcceptance",
     "SocialMediaPost"
   ],
   "prismaPropertyTransitiveDependantsNotYetCreatedByCurrentWorkerMigrations": [
@@ -664,7 +665,6 @@
       "PropertyAmenity",
       "PropertyEnquiry",
       "PropertyImage",
-      "PropertyTermsAcceptance",
       "PropertyVisit",
       "Review",
       "SocialAnalyticsSnapshot",
@@ -1038,34 +1038,6 @@
       },
       {
         "model": "PropertyImage",
-        "field": "property",
-        "target": "Property",
-        "relationName": null,
-        "fields": [
-          "propertyId"
-        ],
-        "references": [
-          "id"
-        ],
-        "onDelete": "Cascade",
-        "onUpdate": "DEFAULT"
-      },
-      {
-        "model": "PropertyTermsAcceptance",
-        "field": "owner",
-        "target": "User",
-        "relationName": null,
-        "fields": [
-          "ownerId"
-        ],
-        "references": [
-          "id"
-        ],
-        "onDelete": "Cascade",
-        "onUpdate": "DEFAULT"
-      },
-      {
-        "model": "PropertyTermsAcceptance",
         "field": "property",
         "target": "Property",
         "relationName": null,
