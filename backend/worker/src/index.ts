@@ -848,7 +848,7 @@ const reviewsAuth = createApplicationJwtMiddleware<WorkerEnv>({
     finally { await prisma.$disconnect(); }
   },
 });
-app.post('/reviews/:propertyId', reviewsAuth, async (context) => {
+app.post('/reviews/:propertyId', createAuthRateLimitMiddleware((context) => context.env.DB as never, '/reviews/create', 5), reviewsAuth, async (context) => {
   const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
   try {
     const store = {
@@ -910,7 +910,7 @@ for (const method of ['get', 'patch', 'delete'] as const) {
       } finally { await prisma.$disconnect(); }
     });
   }
-  if (method === 'patch') app.patch('/reviews/:reviewId', reviewsAuth, async (context) => {
+  if (method === 'patch') app.patch('/reviews/:reviewId', createAuthRateLimitMiddleware((context) => context.env.DB as never, '/reviews/update', 10), reviewsAuth, async (context) => {
     const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
     try {
       const store = {
@@ -920,7 +920,7 @@ for (const method of ['get', 'patch', 'delete'] as const) {
       return await createUpdateReviewHandler(store)(context);
     } finally { await prisma.$disconnect(); }
   });
-  if (method === 'delete') app.delete('/reviews/:reviewId', reviewsAuth, async (context) => {
+  if (method === 'delete') app.delete('/reviews/:reviewId', createAuthRateLimitMiddleware((context) => context.env.DB as never, '/reviews/delete', 10), reviewsAuth, async (context) => {
     const prisma = new PrismaClient({ adapter: new PrismaD1(context.env.DB as never) });
     try {
       const store = {
