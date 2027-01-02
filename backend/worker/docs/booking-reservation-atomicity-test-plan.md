@@ -16,6 +16,21 @@ Use a disposable local D1 database and exercise the same Cloudflare Worker D1 AP
 - Keep the test harness and fixture isolated from `backend/worker/prisma/schema.prisma` and canonical migrations.
 - Never use `--remote`; use a temporary Wrangler local state directory and synthetic IDs only.
 
+## D1 batch algorithm to test
+
+The Worker already has a production-shaped D1 batch pattern in `src/storage/youtube-publish.d1-store.ts`: build prepared statements, call `db.batch(statements)`, then require each result to be successful with the expected `meta.changes`. Reuse that approach, but keep the Booking fixture isolated.
+
+For the reservation fixture, add a synthetic `reservationToken` column to the probe Property table (not the canonical schema). Each create attempt gets an unguessable per-attempt token:
+
+1. Statement A conditionally updates the property:
+   `UPDATE booking_probe_property SET lifecycle_status='BOOKED', is_available=0, reservation_token=? WHERE id=? AND lifecycle_status='PUBLISHED' AND is_available=1 AND reservation_token IS NULL`.
+2. Statement B inserts the booking with `active_property_key=propertyId` only by selecting from that property where `reservation_token=? AND lifecycle_status='BOOKED' AND is_available=0`. The insert must affect exactly one row.
+3. Execute A and B in one `db.batch([A, B])`. Accept only when both results succeed and each reports exactly one changed row. A batch error must reject the attempt; a zero-change result is a conflict and must never be reported as success.
+4. For a zero-change result in a batch that nevertheless commits, the token-gated insert ensures no booking row can be created unless statement A reserved the property for this attempt. If either statement throws (for example a duplicate visit), D1 batch transaction rollback must restore the property.
+5. Terminal release is also one batch: conditionally transition the booking from its expected active state and clear its active key; then restore the property only if its lifecycle is still BOOKED and its reservation token/property key still matches the booking. Require both changes to equal one. A stale lifecycle state must not be overwritten.
+
+The reservation token is a probe-only concurrency primitive to test the two-statement protocol. Before any canonical implementation, decide whether the canonical model should use a reservation token, a conditional property update plus insert-select, or a different single-winner invariant. Do not add this field to the application Prisma schema as part of this probe.
+
 ## Test cases
 
 1. **Successful create:** batch inserts one booking and reserves the property. Assert exactly one booking exists, property is BOOKED/unavailable, and the active reservation key equals the property ID.
