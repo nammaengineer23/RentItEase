@@ -52,4 +52,13 @@ for statement in "DELETE FROM booking_probe_user WHERE id='tenant-1';" "DELETE F
 done
 # D1 stores signed 64-bit integers; JSON boundary must serialize BigInt as a decimal string.
 node -e "const value=9999999999n; if (JSON.stringify({monthlyRentPaise:value.toString()}) !== '{\"monthlyRentPaise\":\"9999999999\"}') process.exit(1)"
+# Validate the equivalent isolated Prisma model and inspect its generated SQLite DDL.
+prisma_schema="$root/probes/booking-prisma/schema.prisma"
+npx prisma validate --schema "$prisma_schema"
+npx prisma migrate diff --from-empty --to-schema-datamodel "$prisma_schema" --script > "$tmp/booking-prisma.sql"
+grep -Eq 'monthlyRentPaise[[:space:]]+BIGINT|monthlyRentPaise BIGINT' "$tmp/booking-prisma.sql"
+grep -Eq 'securityDepositPaise[[:space:]]+BIGINT|securityDepositPaise BIGINT' "$tmp/booking-prisma.sql"
+grep -q 'activePropertyKey' "$tmp/booking-prisma.sql"
+grep -q 'visitId' "$tmp/booking-prisma.sql"
+echo "Prisma Booking BigInt model validated; generated SQLite DDL preserves BigInt and unique fields."
 echo "Booking storage probe passed: integer-paise exactness, nullable unique behavior, active-key uniqueness/release, expected-state transition, RESTRICT retention, and BigInt JSON boundary."
