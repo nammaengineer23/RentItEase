@@ -726,3 +726,19 @@ jobs:
           grep -q '"unknownFieldsRejected":true' /tmp/user-settings-route.json
           grep -q '"emptyPatchIsCompatibleNoOp":true' /tmp/user-settings-route.json
           grep -q '"settingsAreUserScoped":true' /tmp/user-settings-route.json
+ 
+          reviews_status=$(curl --silent --show-error --output /tmp/reviews-route.json --write-out '%{http_code}' --request POST http://127.0.0.1:8787/db/reviews-route-test)
+          cat /tmp/reviews-route.json
+          test "$reviews_status" = "200"
+          grep -q '"status":"ok"' /tmp/reviews-route.json
+          grep -q '"test":"reviews-route"' /tmp/reviews-route.json
+          grep -q '"selfReviewRejected":true' /tmp/reviews-route.json
+          grep -q '"completedVisitRequired":true' /tmp/reviews-route.json
+          grep -q '"existingReviewUpdated":true' /tmp/reviews-route.json
+          grep -q '"publicPagination":true' /tmp/reviews-route.json
+          grep -q '"publicStatsIncludeDistribution":true' /tmp/reviews-route.json
+          grep -q '"ratingsValidated":true' /tmp/reviews-route.json
+          grep -q '"onlyAuthorCanUpdate":true' /tmp/reviews-route.json
+          grep -q '"paginationBounded":true' /tmp/reviews-route.json
+          grep -q '"onlyAuthorCanDelete":true' /tmp/reviews-route.json
+          grep -q '"newReviewRateLimited":true' /tmp/reviews-route.json
