@@ -33,8 +33,8 @@ function validateReviewBody(value:unknown,partial:boolean):{rating?:number;comme
  if(b.rating!==undefined){if(!Number.isInteger(b.rating)||Number(b.rating)<1||Number(b.rating)>5)throw new ApiError('bad_request','Rating must be an integer from 1 to 5.');out.rating=b.rating as number;}
  else if(!partial)out.rating=5;
  if(b.comment!==undefined){if(b.comment!==null&&(typeof b.comment!=='string'||b.comment.length>2000))throw new ApiError('bad_request','Comment must be a string of at most 2000 characters.');out.comment=b.comment as string|null;}
- else if(!partial)out.comment=null;
- if(partial&&!Object.keys(out).length)throw new ApiError('bad_request','At least one review field must be supplied.');
+
+
  return out;
 }
 async function readBody(c:ReviewContext){try{return await c.req.json();}catch{throw new ApiError('bad_request','A valid JSON body is required.');}}
@@ -50,7 +50,7 @@ export function createReviewHandler(store:ReviewsStore){
   if(existing){const review=await store.update(existing.id,input);return c.json({success:true,message:'Review updated successfully.',review});}
   if(await store.countRecentByUser(userId,new Date(Date.now()-24*60*60*1000))>=10)throw new ApiError('bad_request','Daily review creation limit reached. Please try again later.');
   try{const review=await store.create({propertyId,userId,rating:input.rating??5,comment:input.comment??null});return c.json({success:true,message:'Review added successfully.',review},201);}
-  catch(error){if((error as {code?:string})?.code==='P2002')throw new ApiError('conflict','A review for this property already exists. Refresh and update it.');throw error;}
+  catch(error){if((error as {code?:string})?.code==='P2002'){const raced=await store.findByUserAndProperty(propertyId,userId);if(raced){const review=await store.update(raced.id,input);return c.json({success:true,message:'Review updated successfully.',review});}}throw error;}
  };
 }
 export function createListReviewsHandler(store:ReviewsStore){
