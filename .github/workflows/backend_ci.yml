@@ -52,3 +52,12 @@ jobs:
 
       - name: Unit Tests
         run: npm test -- --runInBand
+      - name: Install Worker dependencies for isolated Booking D1 probe
+        if: hashFiles('backend/worker/scripts/verify-booking-storage-probe.sh') != ''
+        working-directory: backend/worker
+        run: npm install --no-audit --no-fund
+
+      - name: Verify Booking storage semantics on disposable local D1
+        if: hashFiles('backend/worker/scripts/verify-booking-storage-probe.sh') != ''
+        working-directory: backend/worker
+        run: bash scripts/verify-booking-storage-probe.sh
